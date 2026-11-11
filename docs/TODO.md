@@ -2581,6 +2581,12 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   the work-unit commit and chained-PR discipline.
 - **Delivery:** `derive-v2-config.py` carries `work-unit-commits` and `chained-pr` from the live V1 root (the repo cannot read or re-author their bytes) and fails derivation when either is absent from both that root and `global-config/skills`, and V2 mode of the verifier now checks `$V2_CONFIG_ROOT/skills` instead of the V1 root.
 
+### Q137. Unhide the PM writers (odd-apply, gentle-ai-worker, gentle-ai-worker-local) on V2
+- **Status:** PLANNED (2026-11-11). Blocks Q102 P1b and P1c, and every pm-odd or pm-systematic unit that needs a writer.
+- **Evidence:** the Q102 P1a fix-round PM (`ses_e3316e49affe9u6mtjEMx4bamm`, msg_a2ef370821fa) could dispatch only advisors, `explore`, `gentle-ai-verify*` and `planner`. The live V2 `opencode.json` and `global-config/opencode.json` both set `hidden: true` on `odd-apply`, `gentle-ai-worker` and `gentle-ai-worker-local`, while `pm-odd`'s task permission allows all three. A hidden agent cannot be dispatched by name; this is the defect Q105 fixed for the Planner. Permissions are unchanged: `gentle-orchestrator` keeps `deny` on `odd-apply` and `gentle-ai-worker`, and the routing guard still flags non-PM dispatchers.
+- **Interim (Tier 2, 2026-11-11):** one direct `general` writer authorised for the P1a B1/B2 fix round only (WORKFLOW.md:146 tiny-fix path), with Planner Gate 2 and a Codex recheck; it is recorded as an exception in the Q102 P1 tracker Log.
+- **Description:** set `hidden: false` (or drop the key) for the three writers in `global-config/opencode.json`, with a test that fails while any PM-dispatchable writer is hidden (positive control: the current file fails). Then the digest re-pin, `derive --apply`, an owner restart of `secure-opencode-v2.service`, and a readback of the live root. Check whether other PM-only subagents are hidden too. Codex review before merge (it changes a permission-bearing config).
+
 ### Q136. OpenCode V2 2.2.7 breaks OpenChamber: API moved under /api
 - **Status:** OPEN (found 2026-11-11). **Source:** owner upgrade 2.2.5 -> 2.2.7.
 - **ROLLED BACK (2026-11-11):** owner restored 2.2.5 from `prefix.bak-2.2.5`; preflight no failing check (`v2 version: 2.2.5, exact pin`); owner confirms OpenChamber works again.
