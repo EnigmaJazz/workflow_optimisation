@@ -1,6 +1,6 @@
 # Paperclip to Orca bridge and the Orca agent setup
 
-**Status:** DRAFT for owner review (2026-11-11). Queue: Q119 (Paperclip spike), Q97 (Claude Code in
+**Status:** APPROVED by the owner (2026-11-12), with the section 8 decisions below. Queue: Q119 (Paperclip spike), Q97 (Claude Code in
 Orca), Q124 (Codex role). Parent: `docs/specs/multi-tier-orchestration.md`, sections 7 and 12.
 
 This is an implementation specification, not installation approval or deployed evidence.
@@ -382,7 +382,7 @@ concerns remain valid design risks. Corrections to the prior verdicts, not just 
   candidate is not macro completion; cost retries are immutable; pending approval is not consent.
   Configured reporting (C21) is not deployed proof. Section 8 choices remain open.
 
-## 8. Open questions for the owner
+## 8. Owner decisions (2026-11-12)
 
 1. Bridge language and home: Python script in this repository under `scripts/` (protected, owner
    commits), or its own small repository.
@@ -396,6 +396,13 @@ under `scripts/`, so it shares the test suite and the owner-commit control; (2) 
 comment wakes only; (3) split by direction: the bridge writes Paperclip status, comments and cost;
 Tier 2 writes repo trackers and Engram at unit boundaries; the bridge checks the issue's tracker
 reference exists before dispatching.
+
+**Decided (owner, 2026-11-12, verbatim):** "I approve the spec and the advised options for the 3 questions".
+So: (1) the bridge is a Python standard-library script under `scripts/` in this repository (protected;
+the owner commits it); (2) Paperclip wakes agents on assignment and comments only, with the heartbeat
+scheduler disabled (approval-triggered wakes still need the section 3 controls); (3) sync is split by
+direction: the bridge writes Paperclip status, comments and cost, Tier 2 writes repo trackers and Engram
+at unit boundaries, and the bridge checks that the issue's tracker reference exists before dispatching.
 
 ## 9. Review record
 
