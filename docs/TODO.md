@@ -2583,6 +2583,13 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   the work-unit commit and chained-PR discipline.
 - **Delivery:** `derive-v2-config.py` carries `work-unit-commits` and `chained-pr` from the live V1 root (the repo cannot read or re-author their bytes) and fails derivation when either is absent from both that root and `global-config/skills`, and V2 mode of the verifier now checks `$V2_CONFIG_ROOT/skills` instead of the V1 root.
 
+### Q144. `pm-odd` refuses commit-free proof units (ROUTE_DISPUTED)
+
+- **Status:** OPEN (2026-11-13). **Source:** Q102 P1b slices P (fix round), A and B.
+- **Description:** the staged-slice flow asks a master to prove a slice in a disposable clone and return a regeneration recipe, committing nothing (the owner commits). `pm-odd` returned `ROUTE_DISPUTED` on each such unit because its contract has no commit-free class, so the master fell back to a sandbox writer outside the PM route. The work was correct and Tier 2 re-verified it on the host, but the PM layer was skipped three times.
+- **Fix options:** add a commit-free "prove and report a patch" unit class to the `pm-odd` contract and route skills (and the guard's `ROUTE_STAGES` if it needs a stage), or state in the role files that proof units go to a sandbox writer directly. Must keep `ROUTE_STAGES`, `opencode.json` task permissions and the route skills in agreement.
+- **Prerequisites:** none. Related: the Planner Systematic-route deadlock seen on the P1b master (to be filed).
+
 ### Q143. The V1 verifier restores from a hard-coded checkout, not the one it is run from
 
 - **Status:** OPEN (2026-11-13). **Source:** incident during the Q142/P1b `gentle-ai sync`.
