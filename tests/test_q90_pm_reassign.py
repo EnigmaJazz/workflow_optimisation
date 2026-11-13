@@ -31,7 +31,6 @@ GEMINI = {"providerID": "openrouter", "modelID": "~google/gemini-flash-latest",
           "capabilities": CAPS}
 QWEN_KEY, GEMINI_KEY = "opencode-go/qwen3.8-flash", "openrouter/~google/gemini-flash-latest"
 SHARED = [
-    ("opencode-go/mimo-v2.6-flash", "high"),
     ("deepseek/deepseek-flash", "high"),
     ("openrouter/deepseek/deepseek-v4.1-flash", "default"),
 ]

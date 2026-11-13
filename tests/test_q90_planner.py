@@ -72,9 +72,9 @@ class RealConfig(unittest.TestCase):
         cls.agents, cls.gp = cls.config["agent"], cls.config["permission"]
     def test_predicate_models_and_read_only_surface(self):
         self.assertEqual(run_block(self.agents, self.gp), [])
-        self.assertEqual((self.agents[PLANNER]["model"], self.agents[PLANNER]["variant"],
+        self.assertEqual((self.agents[PLANNER]["model"], self.agents[PLANNER].get("variant"),
                           self.agents[PLANNER]["mode"], self.agents[PLANNER]["hidden"]),
-                         ("openai/gpt-6.1-sol", "high", "subagent", False))
+                         ("opencode-go/hy4", None, "subagent", False))
         self.assertEqual((self.agents[EVIDENCE]["model"], self.agents[EVIDENCE]["variant"],
                           self.agents[EVIDENCE]["mode"], self.agents[EVIDENCE]["hidden"]),
                          ("openai/gpt-6-luna", "high", "subagent", False))

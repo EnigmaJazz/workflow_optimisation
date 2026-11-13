@@ -20,7 +20,10 @@ FALLBACK_PATH = REPO / "global-config" / "rate-limit-fallback.json"
 SYSTEMATIC_PATH = REPO / "global-config" / "systematic.jsonc"
 
 HAIKU = "opencode-go/claude-haiku-5-5"
-MIMO = "opencode-go/mimo-v2.6-flash"
+LONGCAT = "opencode-go/longcat-2.5-free"
+HY4 = "opencode-go/hy4"
+RETIRED_MIMO = "opencode-go/mimo-v2.6-flash"
+MUSE = "opencode-go/muse-spark-1.3-contributor"
 MINIMAX_M31 = "opencode-go/minimax-m3.1-flash"
 SOL = "openai/gpt-6.1-sol"
 ASTRA = "openai/gpt-6-astra"
@@ -113,12 +116,15 @@ class LiveSources(unittest.TestCase):
         remaining = [stale for stale in REMOVED_SOURCES if stale in exact]
         self.assertEqual(remaining, [])
         self.assertEqual(exact.get(HAIKU), SHARED_CHAIN)
-        self.assertEqual(exact.get(MIMO), SHARED_CHAIN)
+        self.assertEqual(exact.get(MUSE), SHARED_CHAIN)
+        self.assertEqual(exact.get(LONGCAT), SHARED_CHAIN)
+        self.assertEqual(exact.get(HY4), SHARED_CHAIN)
         self.assertEqual(exact.get(MINIMAX_M31), SHARED_CHAIN)
+        self.assertNotIn(RETIRED_MIMO, exact)
 
         deepseek_chain = exact["opencode-go/deepseek-v4.1-flash"]
         targets = [f"{entry['providerID']}/{entry['modelID']}" for entry in deepseek_chain]
-        self.assertIn("opencode-go/mimo-v2.6-flash", targets)
+        self.assertNotIn(RETIRED_MIMO, targets)
 
         for seat in VALIDATOR_SEATS:
             self.assertIn(seat, self.fallback["excludeAgents"])

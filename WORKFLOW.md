@@ -587,7 +587,7 @@ The Planner dispatches and records advisor findings mechanically. Because it fin
 | `advisor-design-pre` | `opencode-go/glm-5.3-flash` |
 | `advisor-security-pre` | `opencode-go/glm-5.3-flash` |
 | `advisor-spec-pre` | `opencode-go/qwen3.7-plus` |
-| `advisor-integration-pre` | `opencode-go/mimo-v2.6-flash` |
+| `advisor-integration-pre` | `opencode-go/longcat-2.5-free` |
 | `advisor-testing-pre` | `opencode-go/glm-5.3-flash` (`high`) |
 | `advisor-maintainability-pre` | `opencode-go/glm-5.3-flash` (`high`) |
 
