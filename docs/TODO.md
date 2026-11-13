@@ -2583,6 +2583,13 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   the work-unit commit and chained-PR discipline.
 - **Delivery:** `derive-v2-config.py` carries `work-unit-commits` and `chained-pr` from the live V1 root (the repo cannot read or re-author their bytes) and fails derivation when either is absent from both that root and `global-config/skills`, and V2 mode of the verifier now checks `$V2_CONFIG_ROOT/skills` instead of the V1 root.
 
+### Q145. Sandbox broker reaper never releases RESULT_READY workers ("retained for the next sweep")
+
+- **Status:** OPEN (2026-11-13). **Source:** pool exhaustion 4/4 twice on 2026-11-13 (Q142 finish, Q102 P1b slice B delivery).
+- **Description:** `sandbox-broker.service` journal shows, for each held session, `prepareResult ok` followed by reaper `auto_finished_retained` ("worker retained for the next sweep") on every sweep; the workers stay ACTIVE, the pool stays at 4/4 and new `ensureWorker` calls time out after 600 s ("the worker pool is blocked"). `broker/src/reaper.ts` says RESULT_READY must release immediately and a dirty worktree is re-exported first; the re-export apparently never leaves the worker clean, so it is never released (hypothesis, unverified). Workaround: owner restarts `sandbox-broker.service` (done 2026-11-13 19:55; results survive as refs and bundles).
+- **Fix direction:** after a successful re-export, release the worker rather than retain it; add a reaper test where the worktree is still dirty after export and assert the allocation is freed. Repository: agent-sandbox-integration (`broker/src/**` is owner-committed).
+- **Prerequisites:** none.
+
 ### Q144. `pm-odd` refuses commit-free proof units (ROUTE_DISPUTED)
 
 - **Status:** OPEN (2026-11-13). **Source:** Q102 P1b slices P (fix round), A and B.
