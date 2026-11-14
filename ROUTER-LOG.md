@@ -62,6 +62,7 @@ One row per routed task. Append after every task — including probes (flagged `
 | 2026-11-10 | Q99 Grok refuter-seat verifier guard | global tooling change | none | `tests.test_grok_seat_policy`: 7 pass / 1 skip (V2 derivation checkout absent); requested four-module regression: 41 OK; verifier manifest check current | false | verify/checkers/check-runtime-agents.cjs; tests/test_grok_seat_policy.py; scripts/verifier_manifest.py; docs/TODO.md | Bounded delegated implementation under the owner-authorized Q99 route; no model assignments changed; V2 runtime derivation check is present but skipped because the integration checkout is absent; commit PENDING-COMMIT. |
 
 | 2026-11-10 | Q117 V2 plugin auto-update stable checkout | global tooling change | none | `python3 -m unittest tests.test_opencode_v2_preflight tests.test_v2_plugin_autoupdate`: 44 tests OK | false | docs/TODO.md; docs/systemd/v2-plugin-autoupdate.service.template; scripts/opencode-v2-preflight.py; scripts/v2-plugin-autoupdate.py; docs/upgrades/opencode-v2-operations.md | Timer checkout pinned to dedicated main-only clone; branch guard and preflight identification added; owner creates checkout and installs unit. Commit PENDING-COMMIT. |
+| 2026-11-14 | claude-overlay-fixture-seed | tiny fix | none | structural readback + post-commit assess pending (PM commits) | false | tests/test_claude_overlay.py + ROUTER-LOG.md | fixture seeds agents dir + settings.json model/advisorModel, effortLevel absent, positive control file_missing; commit PENDING-COMMIT. |
 
 ## Usage Notes
 
