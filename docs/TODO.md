@@ -2586,6 +2586,11 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   the work-unit commit and chained-PR discipline.
 - **Delivery:** `derive-v2-config.py` carries `work-unit-commits` and `chained-pr` from the live V1 root (the repo cannot read or re-author their bytes) and fails derivation when either is absent from both that root and `global-config/skills`, and V2 mode of the verifier now checks `$V2_CONFIG_ROOT/skills` instead of the V1 root.
 
+### Q150. V2 profile: writable linked-worktree gitfile can redirect host git
+- **Status:** OPEN, not dispatched (2026-11-14). Pre-existing; raised by the v2-launch baseline master and rated HIGH conditional by Codex (`msg_a7e5e30a50a1`).
+- **Problem:** `nono/profile/opencode-v2-secure.json` grants `$HOME/ai-workspace/worktrees/*/*/.git` (kept by owner ruling: real clones such as `pm-only-clone` live there). If nono applies that grant to a linked worktree's `.git` gitfile, a sandboxed process can repoint it at a hostile gitdir under the writable `$TMPDIR`, and later unguarded host git would run its hooks. Guarded broker git neutralises hooks (`docs/threat-model.md:143`), so this is not a demonstrated bypass of that guard.
+- **Done means:** verify how nono applies a directory wildcard to a file; if the gitfile is writable, restrict the grant to real `.git` directories or pin/reject changed gitdir bindings before host git runs, keeping the real-clone grant; tests with a positive control.
+
 ### Q149. Stall watchdog sees background subagent activity
 - **Status:** DISPATCHED 2026-11-14 to the workflow master (`term_ad459e91…`), branch `chore/stall-watch-subagents` from `main` `6e8f9d9`. Prerequisite: Q146 (merged).
 - **Problem:** `scripts/orca-stall-watch.py` judges a master idle from its terminal screen only, so a master waiting on a background PM subagent raises a false STALL, and after a server restart a stale spinner cannot be told from live work.
