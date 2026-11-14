@@ -4,7 +4,8 @@
 Run it with the harness's background mode (Claude Code: Bash run_in_background) so the session is
 re-invoked on exit. `orca orchestration check --wait` is not usable for this: it replays old
 messages. This snapshots the inbox first and reports only ids it has not seen, ignoring
-heartbeats ("alive", "heartbeat").
+heartbeat-type messages and self-authored run replies (legacy "alive"/"heartbeat"
+subjects still ignored).
 
 Usage: orca-watch.py [--run RUN_ID]... [--from-prefix PREFIX]... [--timeout-seconds N] [--interval-seconds N] [--limit N]
 
@@ -49,6 +50,11 @@ def fetch(limit):
 
 
 def substantive(message):
+    if str(message.get("type", "")).strip().lower() == "heartbeat":
+        return False
+    run_id = message.get("run_id")
+    if run_id and message.get("from_handle") == f"run:{run_id}":
+        return False
     return str(message.get("subject", "")).strip().lower() not in IGNORED_SUBJECTS
 
 
