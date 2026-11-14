@@ -2586,6 +2586,14 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   the work-unit commit and chained-PR discipline.
 - **Delivery:** `derive-v2-config.py` carries `work-unit-commits` and `chained-pr` from the live V1 root (the repo cannot read or re-author their bytes) and fails derivation when either is absent from both that root and `global-config/skills`, and V2 mode of the verifier now checks `$V2_CONFIG_ROOT/skills` instead of the V1 root.
 
+### Q148. Emergency model reassignment (longcat-2.5-free exhausted, Planner off hy4)
+- **Status:** READY FOR OWNER COMMIT AND DEPLOY (2026-11-14). Branch `fix/emergency-longcat-2-0` from `main` `338179b`, worktree `~/ai-workspace/worktrees/workflow_optimisation/emergency-longcat`, uncommitted.
+- **Why:** three sandbox masters hung on `advisor-integration-pre` (owner diagnosis: the `longcat-2.5-free` free tier is used up; not confirmed as a rate-limit error, and the rate-limit fallback does not fire on a hang). hy4 is too expensive for the Planner.
+- **Owner-approved seats:** `advisor-integration-pre` -> `opencode-go/longcat-2.0` (catalog entry added; fallback key renamed); `planner` -> `opencode-go/glm-5.3-flash`; `asi-review-resilience` and `review-resilience` -> `opencode-go/hy4` (variant removed); `advisor-security-pre` -> `opencode-go/ling-3.1-flash`; `advisor-design-pre` -> `opencode-go/qwen3.8-flash`. `WORKFLOW.md` seat rows, runtime checker, seat-pin tests, verifier manifest and NONPROMPT pin (`20b39e27…`) updated. `longcat-2.5-free` catalog entry kept for a later revert.
+- **Evidence:** `python3 -m unittest discover -s tests` 1048 OK (skipped 1); routing guard 123 OK; derive dry run would replace only `opencode.json`, `plugins/workflow-health-check.ts`, `rate-limit-fallback.json`.
+- **Note:** the Planner and `advisor-spec-post` now share `glm-5.3-flash`; `test_model_independence` passes, so the pairing rule does not cover that pair.
+- **Deploy:** folded into one owner apply with `chore/tooling-baseline`; restart cuts all master turns, so Tier 2 re-prompts each master afterwards.
+
 ### Q147. Advisor escalation ladder if Fable subscription access is lost
 - **Status:** READY, CONDITIONAL. Change-set `changesets/claude-advisor-escalation` drafted, dry-run applies cleanly against the live `~/.claude/rules/advisor.md` (sha256 `3b3ee99d…`); not applied.
 - **Trigger:** apply only if Fable subscription access is lost (from 16/11/26). Owner, verbatim: "Only if it is lost". Apply it together with reverting `claude-fable-advisor-trial`.
