@@ -5,8 +5,11 @@ Read-only: the only child processes are `orca orchestration worker-list --run <i
 `orca terminal read --terminal <handle>`. Nothing is sent, released, restarted or written, and no
 model is called.
 
-A terminal is busy while its tail shows the TUI busy marker `esc interrupt`; a busy terminal is
-never a stall. An idle tail that stops changing for --idle-minutes is reported once, in one line:
+A terminal is busy while the TUI busy marker `esc interrupt` appears anywhere on its screen; a
+busy terminal is never a stall. The watched set is every unsettled worker terminal of the run
+plus every --expect handle; an --expect handle is always watched, whatever its worker rows say
+(settled or not), and its dispatch id comes from any row for that terminal, "-" when there is
+none. An idle tail that stops changing for --idle-minutes is reported once, in one line:
 
     STALL <terminal> dispatch=<dispatch-id|-> idle=<minutes>m last=<last screen line>
 
@@ -26,9 +29,9 @@ import time
 
 TAIL_LINES = 5
 BUSY_MARKER = "esc interrupt"
-SETTLED_TERMINAL_STATES = frozenset({"reclaimable"})
-SETTLED_WORKER_STATES = frozenset({"worker_done"})
-WORKER_STATE_KEYS = ("workerState", "dispatchStatus")
+SETTLED_TERMINAL_STATES = frozenset({"released", "reclaimable"})
+SETTLED_WORKER_STATES = frozenset({"succeeded", "failed", "abandoned"})
+SETTLED_DISPATCH_STATES = frozenset({"completed", "failed"})
 
 ANSI_CSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 SPACE_RE = re.compile(r"\s+")
@@ -77,17 +80,30 @@ def last_line(text):
     return ""
 
 
-def classify_screen(text, count=TAIL_LINES):
-    return "busy" if BUSY_MARKER in " ".join(normalise_tail(text, count)) else "idle"
+def classify_screen(text):
+    """Busy if the marker appears anywhere on the normalised screen; a five-line tail can miss it."""
+    lines = [normalise_line(line) for line in str(text or "").splitlines()]
+    return "busy" if BUSY_MARKER in collapse(" ".join(lines)) else "idle"
 
 
 def is_settled(row):
-    """Settled on the documented reclaimable signal or a worker_done state; anything unknown is live."""
+    """Settled on any documented settled enum value; every unrecognised value stays live."""
     if not isinstance(row, dict):
         return False
-    if row.get("terminalState") in SETTLED_TERMINAL_STATES:
-        return True
-    return any(row.get(key) in SETTLED_WORKER_STATES for key in WORKER_STATE_KEYS)
+    states = ((row.get("terminalState"), SETTLED_TERMINAL_STATES),
+              (row.get("workerState"), SETTLED_WORKER_STATES),
+              (row.get("dispatchStatus"), SETTLED_DISPATCH_STATES))
+    return any(isinstance(value, str) and value in settled for value, settled in states)
+
+
+def valid_worker_payload(payload):
+    """True only for a well-formed successful envelope; parse_worker_list's fail-closed checks.
+
+    A valid empty result stays valid here, so main() still reports it as a clean TIMEOUT: only a
+    broken envelope (not a dict, ok not True, or an error key) is reported as unreadable.
+    """
+    return (isinstance(payload, dict) and payload.get("ok") is True
+            and "error" not in payload and "errors" not in payload)
 
 
 def parse_worker_list(payload, run_id=None):
@@ -103,9 +119,7 @@ def parse_worker_list(payload, run_id=None):
             payload = json.loads(payload)
         except (TypeError, ValueError):
             return []
-    if not isinstance(payload, dict) or payload.get("ok") is not True:
-        return []
-    if "error" in payload or "errors" in payload:
+    if not valid_worker_payload(payload):
         return []
     result = payload.get("result")
     workers = result.get("workers") if isinstance(result, dict) else None
@@ -132,8 +146,17 @@ def parse_worker_list(payload, run_id=None):
 
 
 def active_terminals(workers, expected=()):
-    """Unsettled terminals plus --expect handles that no worker row mentions, deduped and sorted."""
-    known = {row.get("terminal") for row in workers if row.get("terminal")}
+    """Unsettled terminals, plus EVERY non-blank --expect handle, deduped and sorted.
+
+    An --expect handle is always watched, whatever its worker rows say: a retained master always
+    has settled rows, and silently dropping it made --expect a no-op. Its dispatch id comes from
+    any row for that terminal (settled or not) and is "-" when no row mentions it.
+    """
+    dispatch_by_terminal = {}
+    for row in workers:
+        terminal = row.get("terminal")
+        if terminal:
+            dispatch_by_terminal.setdefault(terminal, row.get("dispatch_id") or "-")
     active = {}
     for row in workers:
         terminal = row.get("terminal")
@@ -142,8 +165,8 @@ def active_terminals(workers, expected=()):
         active.setdefault(terminal, row.get("dispatch_id") or "-")
     for handle in expected or ():
         handle = (handle or "").strip()
-        if handle and handle not in known:
-            active.setdefault(handle, "-")
+        if handle:
+            active.setdefault(handle, dispatch_by_terminal.get(handle, "-"))
     return [{"terminal": terminal, "dispatch": active[terminal]} for terminal in sorted(active)]
 
 
@@ -192,9 +215,11 @@ def terminal_read_argv(handle):
 
 def default_run_orca(argv):
     try:
-        proc = subprocess.run(argv, capture_output=True, text=True)
+        proc = subprocess.run(argv, capture_output=True, text=True, errors="replace")
     except OSError as exc:
         return 127, "", str(exc)
+    except UnicodeDecodeError as exc:
+        return 1, "", "undecodable child output: %s" % (exc,)
     return proc.returncode, proc.stdout, proc.stderr
 
 
@@ -216,7 +241,8 @@ def main(argv=None, clock=None, run_orca=default_run_orca):
     parser.add_argument("--poll-seconds", type=positive_int, default=60, help="delay between polls")
     parser.add_argument("--max-minutes", type=positive_int, default=55, help="give up after this long")
     parser.add_argument("--expect", action="append", default=[], metavar="HANDLE",
-                        help="also watch this terminal handle (repeatable)")
+                        help="always watch this terminal handle, even when its worker rows are "
+                             "settled (repeatable); its dispatch id comes from any row for it")
     args = parser.parse_args(argv)
 
     clock = clock or Clock()
@@ -231,6 +257,9 @@ def main(argv=None, clock=None, run_orca=default_run_orca):
         try:
             payload = json.loads(out)
         except (TypeError, ValueError):
+            print("UNREADABLE worker-list")
+            return 0
+        if not valid_worker_payload(payload):
             print("UNREADABLE worker-list")
             return 0
         for target in active_terminals(parse_worker_list(payload, args.run), args.expect):
