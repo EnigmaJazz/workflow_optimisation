@@ -30,13 +30,19 @@ Real `orca orchestration worker-list` values on that run
 
 Only the last combination is a live worker.
 
+Evidence source: the coordinator's transcription from the tracker repository
+(`~/orca/workspaces/workflow_optimisation/multi-tier-orchestration-spec/docs/TODO.md`, Q146
+"Defect found in first live run"). That path is not readable from this session
+(`Permission denied`), so the six combinations above are authoritative as supplied.
+
 ## Tasks
 
-- T1 (writer, RED first) tests: real-value fixtures and the live-defect reproduction, plus the
-  behaviour-changing advisory tests, all failing against the current code.
-- T2 (writer) `is_settled` settles on the real enum; unknown values stay live.
-- T3 (writer) the three behaviour-changing advisories R4-5, R3-002, R3-003.
-- T4 (parent) checks, install, diff stat, proposed commit message. No commit by the writer.
+- [x] T1 (writer, RED first) real-value fixtures, the live-defect reproduction, and the
+      advisory tests, all failing against the pre-fix code.
+- [x] T2 (writer) `is_settled` settles on the real enum; unknown values stay live.
+- [x] T3 (writer) the three behaviour-changing advisories R4-5, R3-002, R3-003.
+- [ ] T4 (parent) checks, install, diff stat, proposed commit message — checks below; the
+      owner commits `scripts/**`, so the commit stays pending on the owner.
 
 ## Implementation contract
 
@@ -88,11 +94,43 @@ Only the last combination is a live worker.
 - `python3 -m unittest tests.test_orca_stall_watch -v`
 - `python3 scripts/orca-stall-watch.py --help`
 
+## Execution record
+
+- Route validated: `global tooling change` + `pm-odd` agrees with WORKFLOW.md.
+- Unit-start anchor: MATCH on `feat/q146-stall-watch` @ `b20f0460`, tracker 98 lines, last line
+  exact — no convention exception was needed this time.
+- RED (pre-fix, writer sandbox `ses_e261fabf5ffeh9tzTxXdrdXQ4i`):
+  `Ran 42 tests — FAILED (failures=9, errors=2)`; the live-defect test observed the read set
+  `{t-live, t-settled-0..4}`, i.e. it read every settled terminal, reproducing the abort.
+- GREEN (post-fix, same sandbox): `Ran 42 tests — OK` (32 pre-existing + 10 new);
+  `--help` exit 0.
+- Installed from result commit `319945850954d72dd8f4e23b5d8dee1dfff01ead`
+  (`scripts/orca-stall-watch.py +32/-15`, `tests/test_orca_stall_watch.py +154/-15`,
+  216 authored changed lines) as two UNTRACKED working-tree files; no commit.
+- Host suite (`host_test_run` runner `workflow-tests`, 1040 tests = 998 + 42): 9 failures, all
+  outside this module. Against the previous run on the same worktree (8 failures over 998
+  tests), the delta is exactly +1 and that one is `test_verifier_split.Manifest`, the known
+  `verify/checkers/__pycache__` pollution; the stall-watch module therefore contributed zero
+  failures on the host and all 42 of its tests were collected.
+- Pre-existing/environmental failures unchanged: `test_claude_overlay`,
+  `test_derive_v2_config` (2), `test_orchestrator_prompt_source`.
+
+## Residual risks
+
+- The whole-screen busy scan trades a false STALL for a possible false NEGATIVE: a stale
+  `esc interrupt` left in a long scrollback would keep a terminal classified busy forever. This
+  fails quiet, not loud, and is the accepted direction for a watchdog whose cost of a false
+  STALL is a spurious coordinator wake-up.
+- Live enum coverage is exactly the six observed combinations; a new `workerState` value stays
+  watched (fail closed) and would resurface as an `UNREADABLE <terminal>` rather than silence.
+
 ## Next step
 
-Dispatch pm-odd: writer proves RED, implements T2/T3, proves GREEN, leaves the diff uncommitted
-(`scripts/**` is owner-committed) and returns the proposed commit message.
+Owner reviews the two untracked files and commits them with the proposed message; no further
+writer round is authorized. R3-004..R3-007, R4-1..R4-4, R4-6 and the readability suggestions
+remain open follow-ups.
 
 
 ## Revisions
 - r1 2026-11-14T11:43:48Z gentle-orchestrator: create Q146 follow-up tracker for live defect and advisories
+- r2 2026-11-14T11:56:02Z gentle-orchestrator: record T1-T3 delivery, RED/GREEN evidence and host suite result
