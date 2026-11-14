@@ -2586,6 +2586,11 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   the work-unit commit and chained-PR discipline.
 - **Delivery:** `derive-v2-config.py` carries `work-unit-commits` and `chained-pr` from the live V1 root (the repo cannot read or re-author their bytes) and fails derivation when either is absent from both that root and `global-config/skills`, and V2 mode of the verifier now checks `$V2_CONFIG_ROOT/skills` instead of the V1 root.
 
+### Q149. Stall watchdog sees background subagent activity
+- **Status:** DISPATCHED 2026-11-14 to the workflow master (`term_ad459e91…`), branch `chore/stall-watch-subagents` from `main` `6e8f9d9`. Prerequisite: Q146 (merged).
+- **Problem:** `scripts/orca-stall-watch.py` judges a master idle from its terminal screen only, so a master waiting on a background PM subagent raises a false STALL, and after a server restart a stale spinner cannot be told from live work.
+- **Done means:** a master counts as active while any session in its OpenCode session tree (V2 `opencode.db`, `session.parent_id`, `time_updated`) was updated inside the idle window; screen-only behaviour unchanged when the database is unreadable; tests with positive and negative controls; host suite green.
+
 ### Q148. Emergency model reassignment (longcat-2.5-free exhausted, Planner off hy4)
 - **Status:** READY FOR OWNER COMMIT AND DEPLOY (2026-11-14). Branch `fix/emergency-longcat-2-0` from `main` `338179b`, worktree `~/ai-workspace/worktrees/workflow_optimisation/emergency-longcat`, uncommitted.
 - **Why:** three sandbox masters hung on `advisor-integration-pre` (owner diagnosis: the `longcat-2.5-free` free tier is used up; not confirmed as a rate-limit error, and the rate-limit fallback does not fire on a hang). hy4 is too expensive for the Planner.
