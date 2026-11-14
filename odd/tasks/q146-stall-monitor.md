@@ -53,7 +53,7 @@ STALL <terminal> dispatch=<dispatch-id|-> idle=<minutes>m last=<last non-empty s
 
 - T1 (writer) `scripts/orca-stall-watch.py` with the pure-function split below.
 - T2 (writer) `tests/test_orca_stall_watch.py` fixtures + cases.
-- T3 (PM) checks, readback, proposed commit message; no commit.
+- T3 (PM/parent) checks, readback, proposed commit message; no commit.
 
 Implementation contract (authoritative for T1/T2):
 
@@ -98,18 +98,54 @@ Implementation contract (authoritative for T1/T2):
 
 ## Progress
 
-- [ ] T1 script
-- [ ] T2 tests
-- [ ] T3 checks + proposed commit message
+- [x] T1 script — `scripts/orca-stall-watch.py`, 253 lines, writer `odd-apply` (sandbox
+      `ses_e266258f7ffeLlnnwumb7uGNPn`), installed as result commit `9474fb4a`.
+- [x] T2 tests — `tests/test_orca_stall_watch.py`, 374 lines, 32 recorded-fixture tests.
+- [ ] T3 checks + proposed commit message — checks observed below; the owner commits
+      `scripts/**`, so the work-unit commit stays pending on the owner.
+
+## Execution record
+
+- Route validation: `global tooling change` + `pm-odd` agrees with WORKFLOW.md.
+- `host_git_head` at unit start: `feat/q146-stall-watch` @ `3430ca86`.
+- Unit-start anchor: parent-authorized bounded exception. The parent's host reader enumerates
+  111 newline-terminated tracker lines while the PM reader reported 112; the last-line text
+  and the branch HEAD matched exactly, so the one-line trailing-newline delta was accepted as
+  a counting-convention difference, not stale or truncated tracker text.
+- Gate 1: PASS (technical only) on plan r3.
+- Writer checks (foreground, writer sandbox): `python3 -m unittest tests.test_orca_stall_watch -v`
+  → `Ran 32 tests OK`; `python3 scripts/orca-stall-watch.py --help` → exit 0.
+- Independent verifier `gentle-ai-verify-routine`: no blocking findings; A7 confirmed by the
+  writer's foreground execution (the verifier itself had no execution surface).
+- Host readback: `host_sandbox_result` preview and `host_sandbox_result_install` restored
+  exactly `scripts/orca-stall-watch.py` + `tests/test_orca_stall_watch.py` from result commit
+  `9474fb4a`; both remain UNTRACKED, no commit was made for them.
+- Host suite (`host_test_run` runner `workflow-tests`, 1030 tests): 8 failures, all in
+  unrelated modules on this environment — `test_claude_overlay`, `test_derive_v2_config` (2),
+  `test_orchestrator_prompt_source`; the new module is environment-free and collected all 32
+  tests (998 + 32 = 1030).
+
+## Residual risks (follow-up candidates)
+
+- R1 Settled detection recognises `terminalState: reclaimable` and `worker_done` only. If a
+  live Orca build marks a settled dispatch with a different enum before the terminal becomes
+  reclaimable, that dispatch is watched and could produce a false `STALL`. Fail-loud, never
+  silent: the terminal read would normally report `UNREADABLE` instead.
+- R2 `TAIL_LINES = 5`: a busy marker rendered above the last five non-empty lines reads as
+  idle. Documented constant; adjust if a real TUI tail is taller.
+- R3 An unreadable `worker-list` prints `UNREADABLE worker-list` and exits 0 (loud wake), not 2.
+- R4 627 authored lines across two files exceeds the 400-line single-commit review budget even
+  though each file is under it; whether to split the proposed commit is an owner decision.
 
 ## Next step
 
-Dispatch the pm-odd writer for T1/T2 with the contract above; deliver the uncommitted diff
-and the proposed commit message (suffix `— ROUTED: global-tooling-change@tier2-queue (2026-11-14)`).
+Owner reviews the two untracked files and commits them with the proposed message; no further
+writer round is authorized.
 
 
 ## Revisions
 - r1 2026-11-14T10:19:22Z gentle-orchestrator: create Q146 stall-monitor tracker
+- r2 2026-11-14T10:47:03Z gentle-orchestrator: record T1/T2 delivery and residual risks
 
 ## Gates
 - q146-stall-monitor-t1t2 PASS 2026-11-14T10:31:29Z planner ref=Gate1 Q146: advisor-spec-pre + advisor-design-pre RAW read; blockers SPEC-01/DES-01 and high DES-02 resolved in finalised plan r3; tracker odd/tasks/q146-stall-monitor.md:1-112.
