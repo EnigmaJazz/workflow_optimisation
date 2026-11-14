@@ -9,6 +9,11 @@ import json
 import unittest
 from pathlib import Path
 
+try:
+    from tests.test_model_independence import model_family
+except ImportError:  # run as a script from tests/
+    from test_model_independence import model_family
+
 REPO = Path(__file__).resolve().parent.parent
 CONFIG = json.loads((REPO / "global-config" / "opencode.json").read_text(encoding="utf-8"))
 FALLBACK = json.loads((REPO / "global-config" / "rate-limit-fallback.json").read_text(encoding="utf-8"))
@@ -131,7 +136,7 @@ class OpenCodeGoPreSeats(unittest.TestCase):
             "spec": ("opencode-go/qwen3.7-plus", "opencode-go/glm-5.3-flash"),
             "design": ("opencode-go/glm-5.3-flash", "opencode-go/qwen3.7-plus"),
             "security": ("opencode-go/glm-5.3-flash", "opencode-go/qwen3.7-plus"),
-            "integration": ("opencode-go/mimo-v2.6-flash", "opencode-go/glm-5.3-flash"),
+            "integration": ("opencode-go/longcat-2.5-free", "opencode-go/glm-5.3-flash"),
             "testing": ("opencode-go/glm-5.3-flash", "opencode-go/qwen3.8-flash"),
             "maintainability": ("opencode-go/glm-5.3-flash", "opencode-go/ling-3.1-flash"),
         }
@@ -142,7 +147,10 @@ class OpenCodeGoPreSeats(unittest.TestCase):
                 self.assertNotEqual(pre, post)
 
     def test_the_spec_advisor_and_the_argon_seats_are_different_families(self):
-        self.assertNotEqual(AGENTS["advisor-spec-pre"]["model"].split("/")[0], AGENTS["planner"]["model"].split("/")[0])
+        self.assertNotEqual(
+            model_family(AGENTS["advisor-spec-pre"]["model"]),
+            model_family(AGENTS["planner"]["model"]),
+        )
 
 class SeatsRevertedFromClaudeAgent(unittest.TestCase):
     """Owner decision 2026-11-01: the Q94 Claude Agent seat trial is reverted (usage cost); spec advisors and Argon seats stay."""
@@ -150,9 +158,9 @@ class SeatsRevertedFromClaudeAgent(unittest.TestCase):
     def seat(self, name):
         return AGENTS[name]["model"], AGENTS[name].get("variant")
 
-    def test_orchestrator_planner_and_pms_are_back_on_their_pre_trial_seats(self):
+    def test_orchestrator_planner_and_pms_use_the_current_seats(self):
         self.assertEqual(self.seat("gentle-orchestrator"), ("opencode-go/deepseek-v4.1-flash", "high"))
-        self.assertEqual(self.seat("planner"), ("openai/gpt-6.1-sol", "high"))
+        self.assertEqual(self.seat("planner"), ("opencode-go/hy4", None))
         for name in ("pm-odd", "pm-systematic"):
             self.assertEqual(self.seat(name), ("opencode-go/muse-spark-1.3-contributor", None), name)
 

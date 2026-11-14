@@ -42,7 +42,8 @@ def model_family(value):
         ("kimi", "kimi"),
         ("ling", "ling"),
         ("claude", "claude"),
-        ("mimo", "mimo"),
+        ("hy4", "hy4"),
+        ("longcat", "longcat"),
         ("muse", "muse"),
         ("minimax", "minimax"),
         ("grok", "grok"),
@@ -184,6 +185,9 @@ class PositiveControl(unittest.TestCase):
             "opencode-go/ling-3.1-flash",
             "opencode-go/minimax-m3",
             "opencode-go/minimax-m3.1-flash",
+            "opencode-go/hy4",
+            "opencode-go/longcat-2.5-free",
+            "opencode-go/muse-spark-1.3-contributor",
             "unknown-provider/unrecognized-model",
         ]
         proc = subprocess.run(
@@ -196,7 +200,7 @@ class PositiveControl(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(
             json.loads(proc.stdout),
-            ["claude", "ling", "minimax", "minimax", None],
+            ["claude", "ling", "minimax", "minimax", "hy4", "longcat", "muse", None],
         )
 
     def test_same_family_pairing_fails_independence_assertion(self):

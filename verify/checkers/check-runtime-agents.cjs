@@ -117,7 +117,8 @@ function modelFamily(value) {
   if (model.includes("glm-")) return "glm"
   if (model.includes("qwen")) return "qwen"
   if (model.includes("kimi")) return "kimi"
-  if (model.includes("mimo")) return "mimo"
+  if (model.includes("hy4")) return "hy4"
+  if (model.includes("longcat")) return "longcat"
   if (model.includes("muse")) return "muse"
   if (model.includes("minimax")) return "minimax"
   if (model.includes("grok")) return "grok"
@@ -147,7 +148,8 @@ const SUPPORTED_VARIANT_TARGETS = Object.freeze({
   "opencode-go/qwen3.8-flash": Object.freeze([]),
   "opencode-go/qwen3.8-max": Object.freeze([]),
   "opencode-go/kimi-k2.7-code": Object.freeze([]),
-  "opencode-go/mimo-v2.6-flash": Object.freeze([]),
+  "opencode-go/longcat-2.5-free": Object.freeze([]),
+  "opencode-go/hy4": Object.freeze([]),
   "google/gemini-flash-latest": Object.freeze([]),
 })
 function variantValueType(value) {
@@ -2057,8 +2059,8 @@ function plannerHandoffFailures(agents,gp) {
   else {
     if (planner.mode!=="subagent") failures.push(`PLANNER_MODE_MISMATCH: ${show(planner.mode)}`)
     if (planner.hidden!==false) failures.push("PLANNER_NOT_VISIBLE")
-    if (planner.model!=="openai/gpt-6.1-sol") failures.push(`PLANNER_MODEL_MISMATCH: ${show(planner.model)}`)
-    if (planner.variant!=="high") failures.push(`PLANNER_VARIANT_MISMATCH: ${show(planner.variant)}`)
+    if (planner.model!=="opencode-go/hy4") failures.push(`PLANNER_MODEL_MISMATCH: ${show(planner.model)}`)
+    if (planner.variant!==undefined && planner.variant!=="default") failures.push(`PLANNER_VARIANT_MISMATCH: ${show(planner.variant)}`)
     readSurface("planner",planner)
     if (cfgTool(planner,"task")!==true) failures.push("PLANNER_TASK_TOOL_NOT_ENABLED")
     const task=planner?.permission?.task

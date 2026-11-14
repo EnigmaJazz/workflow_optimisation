@@ -162,7 +162,7 @@
     "correctness-reviewer": {"model": "opencode-go/qwen3.7-plus", "temperature": 0.1, "steps": 16},
     "testing-reviewer": {"model": "opencode-go/glm-5.3-flash", "variant": "high", "temperature": 0.1, "steps": 14},
     "maintainability-reviewer": {"model": "opencode-go/minimax-m3.1-flash", "variant": "high", "temperature": 0.1, "steps": 10},
-    "project-standards-reviewer": {"model": "opencode-go/mimo-v2.6-flash", "temperature": 0.1, "steps": 10},
+    "project-standards-reviewer": {"model": "opencode-go/muse-spark-1.3-contributor", "temperature": 0.1, "steps": 10},
     "agent-native-reviewer": {"model": "opencode-go/minimax-m3.1-flash", "variant": "high", "temperature": 0.1, "steps": 12},
     "adversarial-reviewer": {"model": "openai/gpt-6.1-sol", "variant": "high", "temperature": 0.1, "steps": 25},
     "security-reviewer": {"model": "openai/gpt-6.1-sol", "variant": "high", "temperature": 0.1, "steps": 25},
