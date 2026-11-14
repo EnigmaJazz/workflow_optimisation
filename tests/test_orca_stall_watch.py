@@ -1,4 +1,4 @@
-"""Tests for scripts/orca-stall-watch.py (spec: criteria A1-A8, odd/tasks/q146-stall-monitor.md).
+"""Tests for scripts/orca-stall-watch.py (spec: criteria A1-A10, odd/tasks/q146-stall-monitor-fix.md).
 
 Every test drives the script's injectable runner and clock with recorded screen fixtures only:
 no orca binary, no sleeping, no network, no model call.
@@ -13,6 +13,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "orca-stall-watch.py"
 _spec = importlib.util.spec_from_file_location("orca_stall_watch", SCRIPT)
@@ -62,6 +63,24 @@ def worker(dispatch, terminal, **state):
            "terminalState": "active", "workerState": "working", "dispatchStatus": "dispatched"}
     row.update(state)
     return row
+
+
+# The six worker-state combinations the first live Q146 run actually reported, shaped exactly
+# like `orca orchestration worker-list --json`. Only the last one is a live worker.
+REAL_WORKER_ROWS = (
+    ("succeeded", "completed", "retained", "settled"),
+    ("succeeded", "completed", "released", "settled"),
+    ("failed", "failed", "retained", "settled"),
+    ("abandoned", "failed", "retained", "settled"),
+    ("failed", "failed", "released", "settled"),
+    ("ready", "dispatched", "retained", "live"),
+)
+
+
+def real_worker(dispatch, terminal, worker_state, dispatch_status, terminal_state):
+    return {"dispatchId": dispatch, "runId": RUN, "workerState": worker_state,
+            "dispatchStatus": dispatch_status, "agentTerminalHandle": terminal,
+            "terminalState": terminal_state}
 
 
 def payload(*workers):
@@ -131,23 +150,45 @@ class ParseWorkerList(unittest.TestCase):
                     "not json at all"):
             self.assertEqual(watch.parse_worker_list(bad, RUN), [], bad)
 
-    def test_settled_markers_are_reclaimable_and_worker_done_only(self):
-        for state, expected in (({"terminalState": "reclaimable"}, True),
-                                ({"workerState": "worker_done"}, True),
-                                ({"dispatchStatus": "worker_done"}, True),
-                                ({"terminalState": "active"}, False),
-                                ({"workerState": "unknown"}, False),
-                                ({"terminalState": None, "workerState": None}, False)):
-            self.assertIs(watch.parse_worker_list(payload(worker("d1", TERMINAL, **state)), RUN)[0]["settled"],
-                          expected, state)
+    def test_is_settled_matches_the_six_real_combinations(self):
+        for worker_state, dispatch_status, terminal_state, expected in REAL_WORKER_ROWS:
+            row = real_worker("d1", TERMINAL, worker_state, dispatch_status, terminal_state)
+            self.assertIs(watch.is_settled(row), expected == "settled", row)
+            parsed = watch.parse_worker_list(payload(dict(row)), RUN)
+            self.assertEqual(len(parsed), 1, row)
+            self.assertIs(parsed[0]["settled"], expected == "settled", row)
+
+    def test_each_settled_signal_alone_settles(self):
+        self.assertTrue(watch.is_settled({"terminalState": "released"}))
+        self.assertTrue(watch.is_settled({"terminalState": "reclaimable"}))
+        self.assertTrue(watch.is_settled({"workerState": "succeeded"}))
+        self.assertTrue(watch.is_settled({"workerState": "failed"}))
+        self.assertTrue(watch.is_settled({"workerState": "abandoned"}))
+        self.assertTrue(watch.is_settled({"dispatchStatus": "completed"}))
+        self.assertTrue(watch.is_settled({"dispatchStatus": "failed"}))
+
+    def test_every_unrecognised_value_stays_live(self):
+        for row in ({"terminalState": "retained"}, {"terminalState": "active"},
+                    {"workerState": "ready"}, {"workerState": "working"},
+                    {"workerState": "worker_done"}, {"workerState": "spinning-up"},
+                    {"dispatchStatus": "dispatched"}, {"dispatchStatus": "queued"},
+                    {"workerState": "unknown", "dispatchStatus": "unknown",
+                     "terminalState": "unknown"},
+                    {"terminalState": None, "workerState": None, "dispatchStatus": None},
+                    {"terminalState": ["retained"], "workerState": {"succeeded": True}},
+                    {"terminalState": "Retained", "workerState": "Succeeded"}):
+            self.assertFalse(watch.is_settled(row), row)
+            row_with_id = dict(row, dispatchId="d1", runId=RUN, agentTerminalHandle=TERMINAL)
+            self.assertFalse(watch.parse_worker_list(payload(row_with_id), RUN)[0]["settled"], row)
         self.assertFalse(watch.is_settled("not-a-row"))
 
 
 class ActiveTerminals(unittest.TestCase):
-    def test_settled_worker_done_is_excluded(self):
+    def test_settled_worker_is_excluded(self):
         rows = watch.parse_worker_list(payload(
             worker("d1", TERMINAL),
-            worker("d2", SECOND, workerState="worker_done"),
+            worker("d2", SECOND, workerState="succeeded", dispatchStatus="completed",
+                   terminalState="retained"),
         ), RUN)
         self.assertEqual(watch.active_terminals(rows, ()), [{"terminal": TERMINAL, "dispatch": "d1"}])
 
@@ -157,9 +198,24 @@ class ActiveTerminals(unittest.TestCase):
         self.assertEqual(active, [{"terminal": SECOND, "dispatch": "d1"},
                                  {"terminal": "t-zzz", "dispatch": "-"}])
 
-    def test_expect_handle_of_a_settled_worker_is_not_resurrected(self):
-        rows = watch.parse_worker_list(payload(worker("d1", SECOND, terminalState="reclaimable")), RUN)
-        self.assertEqual(watch.active_terminals(rows, (SECOND,)), [])
+    def test_expect_handle_of_a_settled_worker_is_still_watched(self):
+        # A7: a retained master always has settled rows, so an --expect handle must not be dropped.
+        rows = watch.parse_worker_list(payload(real_worker(
+            "d-master", SECOND, "succeeded", "completed", "retained")), RUN)
+        self.assertEqual(watch.active_terminals(rows, (SECOND,)),
+                         [{"terminal": SECOND, "dispatch": "d-master"}])
+
+    def test_expect_handle_that_is_also_unsettled_appears_exactly_once(self):
+        # A9: an --expect handle already seeded from a live row must not be duplicated.
+        rows = watch.parse_worker_list(payload(worker("d1", SECOND)), RUN)
+        self.assertEqual(watch.active_terminals(rows, (SECOND,)),
+                         [{"terminal": SECOND, "dispatch": "d1"}])
+        rows = watch.parse_worker_list(payload(
+            real_worker("d-master", SECOND, "succeeded", "completed", "retained"),
+            worker("d-live", SECOND),
+        ), RUN)
+        self.assertEqual(watch.active_terminals(rows, (SECOND,)),
+                         [{"terminal": SECOND, "dispatch": "d-live"}])
 
     def test_blank_handles_are_ignored_and_report_order_is_lexicographic(self):
         rows = watch.parse_worker_list(payload(worker("d1", ""), worker("d2", "t-zzz"),
@@ -178,9 +234,11 @@ class ClassifyScreen(unittest.TestCase):
         self.assertEqual(watch.classify_screen(IDLE_AWAITING_REPLY), "idle")
         self.assertEqual(watch.classify_screen(""), "idle")
 
-    def test_marker_outside_the_tail_does_not_count(self):
+    def test_marker_anywhere_on_the_screen_counts(self):
         old = "\n".join(["esc interrupt"] + ["filler line %d" % n for n in range(6)])
-        self.assertEqual(watch.classify_screen(old), "idle")
+        self.assertEqual(watch.classify_screen(old), "busy")
+        # Positive control: a plain idle screen (no marker anywhere) is still idle.
+        self.assertEqual(watch.classify_screen("  Compiling\n  Linking\n"), "idle")
 
 
 class NormaliseTail(unittest.TestCase):
@@ -291,13 +349,78 @@ class Main(unittest.TestCase):
         self.assertEqual(out, "STALL t-beta dispatch=- idle=5m last=press enter to continue\n")
         self.assertEqual(runner.read_calls()[0], ["orca", "terminal", "read", "--terminal", SECOND])
 
+    def test_expect_handle_with_only_a_settled_row_is_still_watched_and_reported(self):
+        # A7 at main() level: the defect-2 live case — a retained master whose row is settled.
+        code, out, runner = run_main(payload(real_worker(
+            "d-master", SECOND, "succeeded", "completed", "retained")), {SECOND: IDLE_FINISHED},
+            "--idle-minutes", "5", "--poll-seconds", "60", "--max-minutes", "55",
+            "--expect", SECOND)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out, "STALL t-beta dispatch=d-master idle=5m last=press enter to continue\n")
+        self.assertEqual(runner.read_calls()[0], ["orca", "terminal", "read", "--terminal", SECOND])
+        # Nothing else is watched: the settled row is not resurrected as a second target.
+        self.assertEqual(len(runner.read_calls()), len(runner.list_calls()))
+
+    def test_expect_handle_that_is_also_a_live_worker_is_read_once_per_poll(self):
+        # A9 at main() level: no duplicate terminal read for a handle in both sets.
+        code, out, runner = run_main(payload(worker("d-live", SECOND)), {SECOND: "  Still thinking\n"},
+                                     "--idle-minutes", "5", "--poll-seconds", "60", "--max-minutes", "4",
+                                     "--expect", SECOND)
+        self.assertEqual(code, 2, out)
+        self.assertEqual(len(runner.read_calls()), len(runner.list_calls()))
+        self.assertEqual({c[-1] for c in runner.read_calls()}, {SECOND})
+
     def test_settled_dispatch_is_never_read(self):
-        code, out, runner = run_main(payload(worker("d1", TERMINAL, dispatchStatus="worker_done")),
+        code, out, runner = run_main(payload(worker("d1", TERMINAL, workerState="succeeded",
+                                                    dispatchStatus="completed",
+                                                    terminalState="retained")),
                                      {TERMINAL: IDLE_FINISHED},
                                      "--idle-minutes", "5", "--poll-seconds", "60", "--max-minutes", "2")
         self.assertEqual(code, 2)
         self.assertEqual(out, "TIMEOUT: no stall in run=run-q146 after 2m\n")
         self.assertEqual(runner.read_calls(), [])
+
+    def test_live_defect_reads_only_the_live_terminal(self):
+        # The Q146 live defect: five settled (finished but retained) rows plus one live worker.
+        # The old is_settled ignored every settled row, read all six terminals, and aborted on the
+        # first dead handle with UNREADABLE.
+        workers = [real_worker("d%d" % n, "t-settled-%d" % n, worker_state, dispatch_status,
+                               terminal_state)
+                   for n, (worker_state, dispatch_status, terminal_state, _) in
+                   enumerate(REAL_WORKER_ROWS[:-1])]
+        workers.append(real_worker("d-live", "t-live", *REAL_WORKER_ROWS[-1][:3]))
+        screens = {"t-live": IDLE_FINISHED}
+        for row in workers[:-1]:
+            screens[row["agentTerminalHandle"]] = ""
+        code, out, runner = run_main(payload(*workers), screens,
+                                     "--idle-minutes", "5", "--poll-seconds", "60")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out, "STALL t-live dispatch=d-live idle=5m last=press enter to continue\n")
+        settled_handles = {row["agentTerminalHandle"] for row in workers[:-1]}
+        self.assertEqual({c[-1] for c in runner.read_calls()}, {"t-live"}, "settled handle read")
+        self.assertFalse(settled_handles & {c[-1] for c in runner.read_calls()}, "settled read")
+        # One read per poll, always the single live terminal: exactly one watched worker.
+        self.assertEqual(len(runner.read_calls()), len(runner.list_calls()))
+
+    def test_unknown_values_are_still_watched(self):
+        workers = [real_worker("d%s" % name, "t-%s" % name, *state)
+                   for name, state in (("spin", ("spinning-up", "queued", "retained")),
+                                       ("clip", ("ready", "running", "active")))]
+        screens = {"t-spin": IDLE_FINISHED, "t-clip": "  Still thinking\n"}
+        # Below the idle threshold on purpose: only the watched set is under test here.
+        code, out, runner = run_main(payload(*workers), screens,
+                                     "--idle-minutes", "5", "--poll-seconds", "60",
+                                     "--max-minutes", "4")
+        self.assertEqual(code, 2, out)
+        self.assertNotIn("STALL", out)
+        self.assertEqual({c[-1] for c in runner.read_calls()}, {"t-clip", "t-spin"})
+
+    def test_unknown_value_row_reaches_a_stall_report(self):
+        row = real_worker("dspin", "t-spin", "spinning-up", "queued", "retained")
+        code, out, _ = run_main(payload(row), {"t-spin": IDLE_FINISHED},
+                                "--idle-minutes", "5", "--poll-seconds", "60")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out, "STALL t-spin dispatch=dspin idle=5m last=press enter to continue\n")
 
     def test_unreadable_worker_list_prints_one_line_and_exits_zero(self):
         for failure in ((1, "", "orca: error"), (0, "not json", "")):
@@ -314,6 +437,25 @@ class Main(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(out, "TIMEOUT: no stall in run=run-q146 after 2m\n")
         self.assertEqual(runner.read_calls(), [])
+
+    def test_broken_envelope_is_unreadable_and_reads_no_terminal(self):
+        # R3-003: a payload that is not a dict, ok is not True, or carries error/errors is loud.
+        broken = {
+            "ok false": {"ok": False, "result": {"workers": [worker("d1", TERMINAL)]}},
+            "ok missing": {"result": {"workers": [worker("d1", TERMINAL)]}},
+            "ok string": {"ok": "true", "result": {"workers": [worker("d1", TERMINAL)]}},
+            "error key": {"ok": True, "error": "boom",
+                          "result": {"workers": [worker("d1", TERMINAL)]}},
+            "error ok false": {"ok": False, "error": "boom"},
+            "errors key": {"ok": True, "errors": ["boom"],
+                           "result": {"workers": [worker("d1", TERMINAL)]}},
+            "not a dict": [[worker("d1", TERMINAL)]],
+        }
+        for name, body in broken.items():
+            code, out, runner = run_main(body, {TERMINAL: IDLE_FINISHED},
+                                         "--idle-minutes", "5", "--poll-seconds", "60")
+            self.assertEqual((code, out), (0, "UNREADABLE worker-list\n"), name)
+            self.assertEqual(runner.read_calls(), [], name)
 
     def test_unreadable_terminal_prints_one_line_and_exits_zero(self):
         code, out, runner = run_main(payload(worker("d1", TERMINAL)), {TERMINAL: IDLE_FINISHED},
@@ -342,6 +484,39 @@ class Main(unittest.TestCase):
             with self.assertRaises(SystemExit) as caught:
                 watch.main([], clock=VirtualClock(), run_orca=Runner({}, {}))
         self.assertEqual(caught.exception.code, 2)
+
+
+class DefaultRunOrca(unittest.TestCase):
+    """R3-002: a decode failure degrades to the one-line UNREADABLE result, never a traceback."""
+
+    def test_child_output_is_read_with_errors_replace(self):
+        completed = subprocess.CompletedProcess(["orca"], 0, "ok", "")
+        with mock.patch.object(watch.subprocess, "run", return_value=completed) as run:
+            self.assertEqual(watch.default_run_orca(["orca", "--version"]), (0, "ok", ""))
+        self.assertEqual(run.call_args.kwargs.get("errors"), "replace")
+
+    def test_decode_failure_degrades_to_unreadable_instead_of_raising(self):
+        with mock.patch.object(watch.subprocess, "run",
+                               side_effect=UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")):
+            code, out, err = watch.default_run_orca(["orca", "--version"])
+        self.assertNotEqual(code, 0)
+        self.assertEqual(out, "")
+        self.assertTrue(err)
+
+    def test_oserror_still_degrades(self):
+        with mock.patch.object(watch.subprocess, "run", side_effect=OSError("no orca")):
+            code, out, err = watch.default_run_orca(["orca", "--version"])
+        self.assertEqual((code, out), (127, ""))
+        self.assertIn("no orca", err)
+
+    def test_decode_failure_on_the_worker_list_is_one_line_and_exit_zero(self):
+        with mock.patch.object(watch.subprocess, "run",
+                               side_effect=UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = watch.main(["--run", RUN], clock=VirtualClock())
+        self.assertEqual(code, 0)
+        self.assertEqual(out.getvalue(), "UNREADABLE worker-list\n")
 
 
 class ReadOnly(unittest.TestCase):
