@@ -61,6 +61,9 @@ class ClaudeOverlay(unittest.TestCase):
         self.home = self.tmp / "home"
         (self.home / ".claude/skills/gentle-ai-orchestration").mkdir(parents=True)
         (self.home / ".claude/rules").mkdir(parents=True)
+        (self.home / ".claude/agents").mkdir(parents=True)
+        (self.home / ".claude/settings.json").write_text(json.dumps(
+            {"model": "claude-sonnet-5-5", "advisorModel": "claude-opus-5-5"}))
         self.claude = self.home / ".claude/CLAUDE.md"
         self.synthetic_fixture = synthetic_claude_md()
         self.claude.write_bytes(self.synthetic_fixture)
@@ -302,6 +305,14 @@ class ClaudeOverlay(unittest.TestCase):
         code, report = self.run_in(root, [])
         self.assertEqual(code, 1)
         self.assertEqual(self.state(report, "claude-delegation")["state"], "conflict")
+
+    def test_missing_settings_file_is_a_file_missing_conflict(self):
+        (self.home / ".claude/settings.json").unlink()
+        code, report = self.run_overlay([])
+        self.assertEqual(code, 1)
+        entry = self.state(report, "claude-model-routing")
+        self.assertEqual(entry["state"], "conflict")
+        self.assertIn("file_missing", entry["reason"])
 
     def test_non_persistent_set_is_reported_but_not_reapplied(self):
         op = {"op": "file_create", "file": "~/.claude/rules/probe.md",
