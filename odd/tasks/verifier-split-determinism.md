@@ -65,3 +65,6 @@ All advisories from both RAW outputs are folded into Steps 1-2 (F1 dotfile filte
 
 ## Revisions
 - r1 2026-11-14T19:01:55Z planner: r1: Planner finalisation of orchestrator draft with PM suggestions and both pre-code advisor RAW findings; create Gate-1 plan binding (unit 1/2).
+
+## Gates
+- verifier-split-determinism PASS 2026-11-14T19:02:36Z planner ref=odd/tasks/verifier-split-determinism.md rev1; RAW spec-pre ses_e249a6b76ffevyI4C52xEOwPNO + testing-pre ses_e249a6b77ffelTWBZWpFh3iZGt; no blockers
