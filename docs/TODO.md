@@ -2706,6 +2706,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   the sandbox: for example the orchestrator delegates branch creation to a PM that holds `host_git_branch`, or a broker tool creates
   a worktree under the registered `worktrees` root. Include a check that a session sees the new HEAD (it read the git HEAD file
   before the switch landed) and have Tier 2 briefs state the worktree up front.
+- **Gap still open (Tier 2, 2026-11-14):** the merged route is broker-only. `gitWorktree` has no plugin tool spec (`opencode/plugins/lib/tool-specs-*.ts` has none), `host_git_branch` is PM-only (`ask` for PMs, global `deny`), and a master session stays rooted in its starting worktree. Observed: the retained workflow_optimisation master refused the claude-overlay unit, verbatim subject "Blocked: no branch/worktree authority" (msg_db7fff456753); the sandbox master routed through pm-odd but worked in its old `q102-p0-staging` worktree instead of the named one. Tier 2 created both worktrees on the host. Still needed: an agent-reachable worktree tool for the delegation chain and a way to rebind a session to a new worktree.
 
 ### Q107. The reviewer relay must accept a new worktree root without a broker restart
 - **Status:** DONE (2026-11-08; sandbox `master` `0479721`; native review APPROVED, range `4d32ff7..5bc893c`, non-blocking advisories: resilience 3, reliability 6; installed on V2).
