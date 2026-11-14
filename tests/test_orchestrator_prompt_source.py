@@ -35,8 +35,9 @@ WORKFLOW = ROOT / "WORKFLOW.md"
 
 CURRENT_PROMPT_SHA256 = "ef3e750a3b2bc03ffb11168e63c5eec072346cfa1417eef866a88619d2165f0d"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
-# The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit.
-NONPROMPT_CONFIG_SHA256 = "d1715b22d6013b15d9810d71ee5e6cac637e4f6a11ac21cbf5f25ad367c90209"
+# The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
+# (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
+NONPROMPT_CONFIG_SHA256 = "3f2d23e2bf813f5688ee989afa2332c9eb07a0987894cbd4921df59e316f0196"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",
