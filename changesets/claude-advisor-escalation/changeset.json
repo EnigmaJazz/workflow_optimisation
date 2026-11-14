@@ -1,0 +1,18 @@
+{
+  "schema": "workflow-changeset/v1",
+  "id": "claude-advisor-escalation",
+  "description": "Global Claude rule: advisor escalation ladder (focused Opus subagent, then Codex for plan conflicts, then a fresh brief-only advisor call). Apply only if Fable subscription access is lost (from 2026-11-16), together with reverting claude-fable-advisor-trial.",
+  "ops": [
+    {
+      "op": "file_remove",
+      "file": "~/.claude/rules/advisor.md",
+      "expect_sha256": "3b3ee99d31d9399d48bcd924250d6d5ac2b35b2fa04840dc4d00c45c29ced8df"
+    },
+    {
+      "op": "file_create",
+      "file": "~/.claude/rules/advisor.md",
+      "content_file": "advisor.md",
+      "mode": "0644"
+    }
+  ]
+}
