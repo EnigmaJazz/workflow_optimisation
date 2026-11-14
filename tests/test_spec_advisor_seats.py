@@ -113,11 +113,13 @@ class PlannerWiring(unittest.TestCase):
 
 
 class OpenCodeGoPreSeats(unittest.TestCase):
-    def test_design_and_security_pre_use_glm_and_shared_evidence(self):
-        for name in ("advisor-design-pre", "advisor-security-pre"):
+    def test_design_and_security_pre_use_their_seats_and_shared_evidence(self):
+        seats = {"advisor-design-pre": "opencode-go/qwen3.8-flash",
+                 "advisor-security-pre": "opencode-go/ling-3.1-flash"}
+        for name, model in seats.items():
             with self.subTest(name=name):
                 seat = AGENTS[name]
-                self.assertEqual(seat["model"], "opencode-go/glm-5.3-flash")
+                self.assertEqual(seat["model"], model)
                 self.assertNotIn("variant", seat)
                 self.assertEqual(seat["permission"]["task"], {"*": "deny", "advisor-evidence": "allow"})
                 self.assertIs(seat["tools"]["task"], True)
@@ -134,9 +136,9 @@ class OpenCodeGoPreSeats(unittest.TestCase):
     def test_every_advisor_pre_post_pair_uses_distinct_models(self):
         expected = {
             "spec": ("opencode-go/qwen3.7-plus", "opencode-go/glm-5.3-flash"),
-            "design": ("opencode-go/glm-5.3-flash", "opencode-go/qwen3.7-plus"),
-            "security": ("opencode-go/glm-5.3-flash", "opencode-go/qwen3.7-plus"),
-            "integration": ("opencode-go/longcat-2.5-free", "opencode-go/glm-5.3-flash"),
+            "design": ("opencode-go/qwen3.8-flash", "opencode-go/qwen3.7-plus"),
+            "security": ("opencode-go/ling-3.1-flash", "opencode-go/qwen3.7-plus"),
+            "integration": ("opencode-go/longcat-2.0", "opencode-go/glm-5.3-flash"),
             "testing": ("opencode-go/glm-5.3-flash", "opencode-go/qwen3.8-flash"),
             "maintainability": ("opencode-go/glm-5.3-flash", "opencode-go/ling-3.1-flash"),
         }
@@ -160,7 +162,7 @@ class SeatsRevertedFromClaudeAgent(unittest.TestCase):
 
     def test_orchestrator_planner_and_pms_use_the_current_seats(self):
         self.assertEqual(self.seat("gentle-orchestrator"), ("opencode-go/deepseek-v4.1-flash", "high"))
-        self.assertEqual(self.seat("planner"), ("opencode-go/hy4", None))
+        self.assertEqual(self.seat("planner"), ("opencode-go/glm-5.3-flash", None))
         for name in ("pm-odd", "pm-systematic"):
             self.assertEqual(self.seat(name), ("opencode-go/muse-spark-1.3-contributor", None), name)
 

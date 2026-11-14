@@ -87,14 +87,14 @@ class RetireMimoTests(unittest.TestCase):
         systematic = _load_jsonc(CONFIG_FILES[1])["agents"]
 
         pre = agents["advisor-integration-pre"]
-        self.assertEqual(pre["model"], "opencode-go/longcat-2.5-free")
+        self.assertEqual(pre["model"], "opencode-go/longcat-2.0")
         self.assertNotIn("variant", pre)
 
         reviewer = systematic["project-standards-reviewer"]
         self.assertEqual(reviewer["model"], "opencode-go/muse-spark-1.3-contributor")
 
         planner = agents["planner"]
-        self.assertEqual(planner["model"], "opencode-go/hy4")
+        self.assertEqual(planner["model"], "opencode-go/glm-5.3-flash")
         self.assertNotIn("variant", planner)
 
 

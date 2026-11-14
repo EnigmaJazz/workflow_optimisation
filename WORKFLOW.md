@@ -171,7 +171,7 @@ are installed and deployed.
 
 | Agent | Model | Role |
 |---|---|---|
-| `planner` | `openai/gpt-6.1-sol` (`high`; `xhigh` for Gate 1 on multi-step/high-risk work) | finalises the orchestrator draft plus PM suggestions, selects only the pre-code advisors the task class and impact require, reads their raw outputs, and issues both technical gate verdicts |
+| `planner` | `opencode-go/glm-5.3-flash` (default variant) | finalises the orchestrator draft plus PM suggestions, selects only the pre-code advisors the task class and impact require, reads their raw outputs, and issues both technical gate verdicts |
 | `planner-evidence` | `openai/gpt-6-luna` (`medium`) | facts-only, read-only evidence at `path:line`; no task dispatch, mutation, execution, or memory write |
 
 The handoff is: the orchestrator drafts the plan; the PM reads the draft and hands it to the Planner
@@ -584,10 +584,10 @@ The Planner dispatches and records advisor findings mechanically. Because it fin
 
 | Advisor | Model |
 |---|---|
-| `advisor-design-pre` | `opencode-go/glm-5.3-flash` |
-| `advisor-security-pre` | `opencode-go/glm-5.3-flash` |
+| `advisor-design-pre` | `opencode-go/qwen3.8-flash` |
+| `advisor-security-pre` | `opencode-go/ling-3.1-flash` |
 | `advisor-spec-pre` | `opencode-go/qwen3.7-plus` |
-| `advisor-integration-pre` | `opencode-go/longcat-2.5-free` |
+| `advisor-integration-pre` | `opencode-go/longcat-2.0` |
 | `advisor-testing-pre` | `opencode-go/glm-5.3-flash` (`high`) |
 | `advisor-maintainability-pre` | `opencode-go/glm-5.3-flash` (`high`) |
 

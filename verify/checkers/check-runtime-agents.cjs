@@ -149,6 +149,7 @@ const SUPPORTED_VARIANT_TARGETS = Object.freeze({
   "opencode-go/qwen3.8-max": Object.freeze([]),
   "opencode-go/kimi-k2.7-code": Object.freeze([]),
   "opencode-go/longcat-2.5-free": Object.freeze([]),
+  "opencode-go/longcat-2.0": Object.freeze([]),
   "opencode-go/hy4": Object.freeze([]),
   "google/gemini-flash-latest": Object.freeze([]),
 })
@@ -2059,7 +2060,7 @@ function plannerHandoffFailures(agents,gp) {
   else {
     if (planner.mode!=="subagent") failures.push(`PLANNER_MODE_MISMATCH: ${show(planner.mode)}`)
     if (planner.hidden!==false) failures.push("PLANNER_NOT_VISIBLE")
-    if (planner.model!=="opencode-go/hy4") failures.push(`PLANNER_MODEL_MISMATCH: ${show(planner.model)}`)
+    if (planner.model!=="opencode-go/glm-5.3-flash") failures.push(`PLANNER_MODEL_MISMATCH: ${show(planner.model)}`)
     if (planner.variant!==undefined && planner.variant!=="default") failures.push(`PLANNER_VARIANT_MISMATCH: ${show(planner.variant)}`)
     readSurface("planner",planner)
     if (cfgTool(planner,"task")!==true) failures.push("PLANNER_TASK_TOOL_NOT_ENABLED")

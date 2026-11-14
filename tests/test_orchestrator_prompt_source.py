@@ -37,7 +37,7 @@ CURRENT_PROMPT_SHA256 = "ef3e750a3b2bc03ffb11168e63c5eec072346cfa1417eef866a8861
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
-NONPROMPT_CONFIG_SHA256 = "3f2d23e2bf813f5688ee989afa2332c9eb07a0987894cbd4921df59e316f0196"
+NONPROMPT_CONFIG_SHA256 = "20b39e270db5c4ce24ef7fe80b3532a690365b6a786e5491e803c1d8ddb47ab8"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",

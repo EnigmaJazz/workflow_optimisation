@@ -20,7 +20,7 @@ FALLBACK_PATH = REPO / "global-config" / "rate-limit-fallback.json"
 SYSTEMATIC_PATH = REPO / "global-config" / "systematic.jsonc"
 
 HAIKU = "opencode-go/claude-haiku-5-5"
-LONGCAT = "opencode-go/longcat-2.5-free"
+LONGCAT = "opencode-go/longcat-2.0"
 HY4 = "opencode-go/hy4"
 RETIRED_MIMO = "opencode-go/mimo-v2.6-flash"
 MUSE = "opencode-go/muse-spark-1.3-contributor"

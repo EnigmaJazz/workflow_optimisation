@@ -557,7 +557,7 @@
         ]
       }
     ],
-    "opencode-go/longcat-2.5-free": [
+    "opencode-go/longcat-2.0": [
       {
         "providerID": "deepseek",
         "modelID": "deepseek-flash",

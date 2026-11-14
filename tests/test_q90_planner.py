@@ -74,7 +74,7 @@ class RealConfig(unittest.TestCase):
         self.assertEqual(run_block(self.agents, self.gp), [])
         self.assertEqual((self.agents[PLANNER]["model"], self.agents[PLANNER].get("variant"),
                           self.agents[PLANNER]["mode"], self.agents[PLANNER]["hidden"]),
-                         ("opencode-go/hy4", None, "subagent", False))
+                         ("opencode-go/glm-5.3-flash", None, "subagent", False))
         self.assertEqual((self.agents[EVIDENCE]["model"], self.agents[EVIDENCE]["variant"],
                           self.agents[EVIDENCE]["mode"], self.agents[EVIDENCE]["hidden"]),
                          ("openai/gpt-6-luna", "high", "subagent", False))
