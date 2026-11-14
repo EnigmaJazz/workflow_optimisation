@@ -1,23 +1,19 @@
-# Q146 follow-up — stall monitor live defect and advisories
+# Q146 follow-up — stall monitor live defect, advisories, and the --expect correction
 
 Route: pm-odd (WORKFLOW.md:146) | class: global tooling change | risk: low-medium (tooling only, no guard or contract)
 ROUTE: global-tooling-change | intent: authorized change | route: workflow-odd-secure (pm-odd) | specialist: pm-odd | basis: WORKFLOW.md
-Parent unit: `odd/tasks/q146-stall-monitor.md` (delivered, natively reviewed and approved, merged at `f7f29ba`).
+Parent unit: `odd/tasks/q146-stall-monitor.md` (delivered, natively reviewed and approved at `f7f29ba`).
 
 ## Objective
 
-Make the merged stall monitor obey the real Orca worker-list enum, and carry the three review
-advisories that change behaviour.
+Make the merged stall monitor obey the real Orca worker-list enum, carry the three advisories
+that change behaviour, and make `--expect` actually watch the terminal it names.
 
-## Defect found in the first live run (Q146)
+## Defect 1 — settled workers were watched (fixed, uncommitted, T1-T3)
 
-The first live run exited immediately with `UNREADABLE structworker_026e27fe...` for a worker
-that was already finished. `is_settled` recognised only `terminalState: reclaimable` and a
-`worker_done` state, so every finished-but-retained worker stayed in the watched set, its
-terminal read failed, and the run aborted on the first dead handle.
-
-Real `orca orchestration worker-list` values on that run
-(`workerState, dispatchStatus, terminalState -> count`):
+The first live run exited with `UNREADABLE structworker_026e27fe...` for a worker that had
+already finished. `is_settled` recognised only `terminalState: reclaimable` and a `worker_done`
+state. Real values observed on that run (`workerState, dispatchStatus, terminalState -> count`):
 
 | workerState | dispatchStatus | terminalState | count | actually |
 |---|---|---|---|---|
@@ -28,55 +24,68 @@ Real `orca orchestration worker-list` values on that run
 | failed | failed | released | 2 | settled |
 | ready | dispatched | retained | 1 | **live** |
 
-Only the last combination is a live worker.
+## Defect 2 — `--expect` is a no-op for every retained master (T5, this round)
 
-Evidence source: the coordinator's transcription from the tracker repository
-(`~/orca/workspaces/workflow_optimisation/multi-tier-orchestration-spec/docs/TODO.md`, Q146
-"Defect found in first live run"). That path is not readable from this session
-(`Permission denied`), so the six combinations above are authoritative as supplied.
+Tier 2 ran the positive control
+`orca-stall-watch.py --run run_4a65894b5aa7 --expect term_ad459e91-bf53-4abc-829e-44889fc862e6 --idle-minutes 1 --poll-seconds 15 --max-minutes 3`
+against a master idle at its prompt for over an hour and got `TIMEOUT ... (rc 2)`.
+
+Cause: `active_terminals` adds an `--expect` handle only when no worker row mentions it
+(`handle not in known`). A retained master always has settled rows, so the handle is silently
+dropped and nothing is watched. That defeats the whole point of `--expect`, which exists so
+Tier 2 can nominate a terminal that received a brief or reply after its last report.
+
+Rule after this round: **an `--expect` handle is always watched**, whatever its rows say,
+deduplicated with the unsettled terminals; a worker row for that handle supplies its dispatch
+id when one exists, `-` otherwise.
 
 ## Tasks
 
-- [x] T1 (writer, RED first) real-value fixtures, the live-defect reproduction, and the
-      advisory tests, all failing against the pre-fix code.
+- [x] T1 (writer, RED first) real-value fixtures, live-defect reproduction, advisory tests.
 - [x] T2 (writer) `is_settled` settles on the real enum; unknown values stay live.
-- [x] T3 (writer) the three behaviour-changing advisories R4-5, R3-002, R3-003.
-- [ ] T4 (parent) checks, install, diff stat, proposed commit message — checks below; the
-      owner commits `scripts/**`, so the commit stays pending on the owner.
+- [x] T3 (writer) advisories R4-5, R3-002, R3-003.
+- [ ] T5 (writer, RED first) `--expect` is always watched; RED test uses a settled row for the
+      expected handle. Then re-run the idle-master case and, only if an idle master screen is
+      still not classed idle, capture its real `orca terminal read` tail as a fixture and fix
+      `classify_screen` against it.
+- [ ] T4 (parent) checks, install, diff stat, proposed commit message. The owner commits
+      `scripts/**`.
 
-## Implementation contract
+## Implementation contract (round 1, already applied in the working tree)
 
-1. Settled constants become
-   `SETTLED_TERMINAL_STATES = frozenset({"released", "reclaimable"})`,
-   `SETTLED_WORKER_STATES = frozenset({"succeeded", "failed", "abandoned"})`,
-   `SETTLED_DISPATCH_STATES = frozenset({"completed", "failed"})`;
-   `is_settled` returns True for any of them and False for every unrecognised value
-   (`ready`/`dispatched`/`retained` and anything unknown stays live: fail closed, never silent).
-2. R4-5: `classify_screen` searches the WHOLE normalised screen for `BUSY_MARKER`, not the last
-   five non-empty lines. A working TUI renders that marker somewhere on screen, so a marker
-   scrolled out of a five-line tail can no longer compose with volatility normalisation into a
-   false `STALL`. Normalisation keeps its idle-hash job unchanged.
-3. R3-002: the child process is read with `errors="replace"`, and `default_run_orca` catches
-   `(OSError, UnicodeDecodeError)` so a decode problem degrades to the one-line `UNREADABLE`
-   result instead of a traceback.
-4. R3-003: a payload that is not a dict, has `ok is not True`, or carries `error`/`errors` is
-   reported as `UNREADABLE worker-list` (exit 0). A valid empty result stays a clean `TIMEOUT`
-   (exit 2): only a broken envelope is loud.
-5. No new dependency, no terminal input, no release, no restart.
+1. `SETTLED_TERMINAL_STATES = {"released", "reclaimable"}`,
+   `SETTLED_WORKER_STATES = {"succeeded", "failed", "abandoned"}`,
+   `SETTLED_DISPATCH_STATES = {"completed", "failed"}`; `is_settled` settles on any of them and
+   leaves every unrecognised value live.
+2. R4-5: `classify_screen` searches the whole normalised screen for `BUSY_MARKER`.
+3. R3-002: child read with `errors="replace"`, `except (OSError, UnicodeDecodeError)`.
+4. R3-003: `valid_worker_payload`; a broken envelope is `UNREADABLE worker-list` exit 0 while a
+   valid empty result stays `TIMEOUT` exit 2.
+
+## Implementation contract (round 2, T5)
+
+5. `active_terminals(workers, expected)`: start from the unsettled rows as today, then add EVERY
+   non-blank `--expect` handle unconditionally, keyed by the handle, taking the dispatch id from
+   any worker row for that terminal (settled or not) and `-` when there is none. Deduplicate.
+   The docstring and the module docstring's `--expect` description must state it.
+6. No other behaviour change. Round 1 must remain intact.
 
 ## Acceptance criteria
 
-- A1 the six real value combinations classify exactly as the table above.
-- A2 a worker list of five settled rows plus one `ready/dispatched/retained` row reads ONLY the
-  live terminal (the live-defect reproduction; RED before the fix).
-- A3 a row with unrecognised values is still watched.
-- A4 `classify_screen` finds the marker anywhere on the screen and still reports a plain idle
-  screen as idle.
-- A5 `default_run_orca` never raises on a decode failure and requests `errors="replace"`.
-- A6 `ok: false` and `ok: true` with an `error` key print `UNREADABLE worker-list` and exit 0
-  without reading any terminal; a valid empty result still exits 2.
-- A7 the existing suite keeps passing (no regression in the other 32 tests).
-- A8 `python3 scripts/orca-stall-watch.py --help` still exits 0.
+- A1 (round 1) the six real combinations classify exactly as the table above.
+- A2 (round 1) five settled rows plus one `ready/dispatched/retained` row reads ONLY the live
+  terminal.
+- A3 (round 1) an unrecognised row is still watched.
+- A4 (round 1) the busy marker counts anywhere on screen; a plain idle screen stays idle.
+- A5 (round 1) `default_run_orca` never raises on a decode failure and passes `errors="replace"`.
+- A6 (round 1) `ok: false` / `error` payloads print `UNREADABLE worker-list` exit 0 and read no
+  terminal; a valid empty result still exits 2.
+- A7 (round 2) an `--expect` handle with a SETTLED row is still watched and still reported, with
+  its dispatch id, and reaches a `STALL` line when its screen is idle past the threshold.
+- A8 (round 2) an `--expect` handle that no row mentions stays watched with `dispatch=-`
+  (round-1 behaviour preserved).
+- A9 (round 2) an `--expect` handle that is ALSO an unsettled worker appears exactly once.
+- A10 the suite stays green and `--help` exits 0.
 
 ## Authorized scope
 
@@ -85,9 +94,9 @@ Evidence source: the coordinator's transcription from the tracker repository
 
 ## Non-goals
 
-- R3-001 (refuted), R3-004..R3-007, R4-1, R4-2, R4-3, R4-4, R4-6 and the three readability
-  suggestions: no change in this unit.
+- R3-001 (refuted), R3-004..R3-007, R4-1..R4-4, R4-6 and the three readability suggestions.
 - No `docs/TODO.md`, `docs/PLAN.md`, `ROUTER-LOG.md` or other tracker edit by the writer.
+- No terminal input, no `worker-release`, no restart: the script stays read-only.
 
 ## Checks
 
@@ -96,41 +105,29 @@ Evidence source: the coordinator's transcription from the tracker repository
 
 ## Execution record
 
-- Route validated: `global tooling change` + `pm-odd` agrees with WORKFLOW.md.
-- Unit-start anchor: MATCH on `feat/q146-stall-watch` @ `b20f0460`, tracker 98 lines, last line
-  exact — no convention exception was needed this time.
-- RED (pre-fix, writer sandbox `ses_e261fabf5ffeh9tzTxXdrdXQ4i`):
-  `Ran 42 tests — FAILED (failures=9, errors=2)`; the live-defect test observed the read set
-  `{t-live, t-settled-0..4}`, i.e. it read every settled terminal, reproducing the abort.
-- GREEN (post-fix, same sandbox): `Ran 42 tests — OK` (32 pre-existing + 10 new);
-  `--help` exit 0.
-- Installed from result commit `319945850954d72dd8f4e23b5d8dee1dfff01ead`
-  (`scripts/orca-stall-watch.py +32/-15`, `tests/test_orca_stall_watch.py +154/-15`,
-  216 authored changed lines) as two UNTRACKED working-tree files; no commit.
-- Host suite (`host_test_run` runner `workflow-tests`, 1040 tests = 998 + 42): 9 failures, all
-  outside this module. Against the previous run on the same worktree (8 failures over 998
-  tests), the delta is exactly +1 and that one is `test_verifier_split.Manifest`, the known
-  `verify/checkers/__pycache__` pollution; the stall-watch module therefore contributed zero
-  failures on the host and all 42 of its tests were collected.
-- Pre-existing/environmental failures unchanged: `test_claude_overlay`,
-  `test_derive_v2_config` (2), `test_orchestrator_prompt_source`.
+- Round 1: anchor MATCH at `b20f0460`; RED `Ran 42 tests — FAILED (failures=9, errors=2)` with the
+  live-defect test reading `{t-live, t-settled-0..4}`; GREEN `Ran 42 tests — OK`; `--help` exit 0;
+  installed from result `3199458` as two uncommitted files; host suite 1040 tests with 9 failures,
+  all outside this module (the +1 over the previous run is the known
+  `verify/checkers/__pycache__` manifest pollution).
+- Round 2 live evidence: Tier 2 host check — the 42 tests pass, the real worker list yields no
+  active terminals (correct), and the `--expect` positive control times out because nothing is
+  watched.
 
 ## Residual risks
 
-- The whole-screen busy scan trades a false STALL for a possible false NEGATIVE: a stale
-  `esc interrupt` left in a long scrollback would keep a terminal classified busy forever. This
-  fails quiet, not loud, and is the accepted direction for a watchdog whose cost of a false
-  STALL is a spurious coordinator wake-up.
-- Live enum coverage is exactly the six observed combinations; a new `workerState` value stays
-  watched (fail closed) and would resurface as an `UNREADABLE <terminal>` rather than silence.
+- The whole-screen busy scan trades a false STALL for a possible false negative: a stale
+  `esc interrupt` in the viewport would hold a terminal busy forever. Unresolved until a real
+  idle-master tail is captured (T5's conditional step).
+- Live enum coverage is exactly the six observed combinations; a new value stays watched.
 
 ## Next step
 
-Owner reviews the two untracked files and commits them with the proposed message; no further
-writer round is authorized. R3-004..R3-007, R4-1..R4-4, R4-6 and the readability suggestions
-remain open follow-ups.
+Dispatch pm-odd for T5 with the RED test first; the parent installs the result and the owner
+commits. The other advisories remain open follow-ups.
 
 
 ## Revisions
 - r1 2026-11-14T11:43:48Z gentle-orchestrator: create Q146 follow-up tracker for live defect and advisories
 - r2 2026-11-14T11:56:02Z gentle-orchestrator: record T1-T3 delivery, RED/GREEN evidence and host suite result
+- r3 2026-11-14T12:01:31Z gentle-orchestrator: record the --expect correction round (defect 2, T5)
