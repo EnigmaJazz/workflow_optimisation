@@ -110,3 +110,6 @@ and the proposed commit message (suffix `— ROUTED: global-tooling-change@tier2
 
 ## Revisions
 - r1 2026-11-14T10:19:22Z gentle-orchestrator: create Q146 stall-monitor tracker
+
+## Gates
+- q146-stall-monitor-t1t2 PASS 2026-11-14T10:31:29Z planner ref=Gate1 Q146: advisor-spec-pre + advisor-design-pre RAW read; blockers SPEC-01/DES-01 and high DES-02 resolved in finalised plan r3; tracker odd/tasks/q146-stall-monitor.md:1-112.
