@@ -131,3 +131,6 @@ commits. The other advisories remain open follow-ups.
 - r1 2026-11-14T11:43:48Z gentle-orchestrator: create Q146 follow-up tracker for live defect and advisories
 - r2 2026-11-14T11:56:02Z gentle-orchestrator: record T1-T3 delivery, RED/GREEN evidence and host suite result
 - r3 2026-11-14T12:01:31Z gentle-orchestrator: record the --expect correction round (defect 2, T5)
+
+## Gates
+- q146-stall-monitor-fix-t5 PASS 2026-11-14T12:13:43Z planner ref=odd/tasks/q146-stall-monitor-fix.md r3; advisor-spec-pre + advisor-testing-pre raw PASS; active_terminals:146-159; buggy test:201-203
