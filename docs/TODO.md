@@ -2586,13 +2586,18 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   the work-unit commit and chained-PR discipline.
 - **Delivery:** `derive-v2-config.py` carries `work-unit-commits` and `chained-pr` from the live V1 root (the repo cannot read or re-author their bytes) and fails derivation when either is absent from both that root and `global-config/skills`, and V2 mode of the verifier now checks `$V2_CONFIG_ROOT/skills` instead of the V1 root.
 
+### Q151. Advisor seat costs: spec-post off the Planner's model, evidence to Muse
+- **Status:** DISPATCHED 2026-11-15 to the workflow master (`term_ad459e91…`), branch `fix/advisor-seat-costs` from `main` `179160c`. Owner-approved seats.
+- **Problem:** `advisor-spec-post` runs `opencode-go/glm-5.3-flash`, the Planner's own model, so the post-code spec check is not independent of the plan it judges; `advisor-evidence` runs `opencode-go/qwen3.8-flash` ($0.15/$0.47) where `opencode-go/muse-spark-1.3-contributor` ($0.10/$0.20) suffices for facts-only gathering.
+- **Done means:** `advisor-spec-post` = `opencode-go/longcat-2.0`, `advisor-evidence` = `opencode-go/muse-spark-1.3-contributor` in `global-config/opencode.json`, checker, `WORKFLOW.md` and test pins; host suite green; derive dry run shows only these seat changes; owner commits, then derive `--apply` and restart.
+
 ### Q150. V2 profile: writable linked-worktree gitfile can redirect host git
 - **Status:** OPEN, not dispatched (2026-11-14). Pre-existing; raised by the v2-launch baseline master and rated HIGH conditional by Codex (`msg_a7e5e30a50a1`).
 - **Problem:** `nono/profile/opencode-v2-secure.json` grants `$HOME/ai-workspace/worktrees/*/*/.git` (kept by owner ruling: real clones such as `pm-only-clone` live there). If nono applies that grant to a linked worktree's `.git` gitfile, a sandboxed process can repoint it at a hostile gitdir under the writable `$TMPDIR`, and later unguarded host git would run its hooks. Guarded broker git neutralises hooks (`docs/threat-model.md:143`), so this is not a demonstrated bypass of that guard.
 - **Done means:** verify how nono applies a directory wildcard to a file; if the gitfile is writable, restrict the grant to real `.git` directories or pin/reject changed gitdir bindings before host git runs, keeping the real-clone grant; tests with a positive control.
 
 ### Q149. Stall watchdog sees background subagent activity
-- **Status:** DISPATCHED 2026-11-14 to the workflow master (`term_ad459e91…`), branch `chore/stall-watch-subagents` from `main` `6e8f9d9`. Prerequisite: Q146 (merged).
+- **Status:** DONE 2026-11-15. `179160c` on `main` (fast-forward). Codex three rounds (advancing-clock gap waived by Tier 2); native review APPROVED, lineage `review-6969fb29c922f766`, seven informational advisories parked (sticky fallback note, per-poll DB scan, shared-worktree freshest-session rule, docstring wording).
 - **Problem:** `scripts/orca-stall-watch.py` judges a master idle from its terminal screen only, so a master waiting on a background PM subagent raises a false STALL, and after a server restart a stale spinner cannot be told from live work.
 - **Done means:** a master counts as active while any session in its OpenCode session tree (V2 `opencode.db`, `session.parent_id`, `time_updated`) was updated inside the idle window; screen-only behaviour unchanged when the database is unreadable; tests with positive and negative controls; host suite green.
 
