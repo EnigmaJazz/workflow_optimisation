@@ -85,3 +85,6 @@ Extended pinned-test batch + anchor manifest check after each writer, against th
 
 ## Revisions
 - r1 2026-11-15T22:40:22Z planner: Q154 plan v2: Tier 4 pre-Gate-2, two-cycle cap 0|1|2, mechanical escalation, fix-cycle ledger; S2 no-change finding.
+
+## Gates
+- q154-correction-cycle-gates PASS 2026-11-15T22:40:28Z planner ref=odd/tasks/q154-correction-cycle-gates.md rev1 commit d9a9b6f428c6e8f786f790272345342070e468c4
