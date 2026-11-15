@@ -2586,6 +2586,11 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   the work-unit commit and chained-PR discipline.
 - **Delivery:** `derive-v2-config.py` carries `work-unit-commits` and `chained-pr` from the live V1 root (the repo cannot read or re-author their bytes) and fails derivation when either is absent from both that root and `global-config/skills`, and V2 mode of the verifier now checks `$V2_CONFIG_ROOT/skills` instead of the V1 root.
 
+### Q152. Sandbox results for protected paths cannot be read back ("no B→C result")
+- **Status:** OPEN 2026-11-15, staging blocker. 4/4 writer results in `reaper-churn` (sessions `ses_e2374d223ffe…`, `ses_e2235bb85ffe…`, `ses_e22275970ffe…`, `ses_e221a51b5ffe…`), intermittent in `sandboxctl-exit` (four hits across Q102 P1c).
+- **Evidence:** the result commits exist on the host (`refs/opencode-sandbox/result/<ses>` over `refs/opencode-sandbox/baseline/<ses>`) and apply cleanly, but `sandboxResult` fails with "has no B→C result". Broker journal 05:43:14 shows `applyResult` refused with "result touches protected paths (S7/S17): broker/src/reaper.ts", then `bindSessionAgent` refused `odd-apply` as "neither a host-authoritative identity nor a known role". Hypothesis (unverified): the protected-path apply refusal leaves no B→C record, so readers cannot reach a result that is present as a ref.
+- **Done means:** a protected-path result is readable (diff text and bytes) by the PM/Planner without being applied, or the refusal says where the result ref is; test with a positive control. Until then, Tier 2 recovers results from the host refs.
+
 ### Q151. Advisor seat costs: spec-post off the Planner's model, evidence to Muse
 - **Status:** DISPATCHED 2026-11-15 to the workflow master (`term_ad459e91…`), branch `fix/advisor-seat-costs` from `main` `179160c`. Owner-approved seats.
 - **Problem:** `advisor-spec-post` runs `opencode-go/glm-5.3-flash`, the Planner's own model, so the post-code spec check is not independent of the plan it judges; `advisor-evidence` runs `opencode-go/qwen3.8-flash` ($0.15/$0.47) where `opencode-go/muse-spark-1.3-contributor` ($0.10/$0.20) suffices for facts-only gathering.
