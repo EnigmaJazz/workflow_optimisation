@@ -728,10 +728,10 @@
       }
     },
     "advisor-spec-post": {
-      "description": "Read-only specification advisor on OpenCode Go GLM 5.3 Flash — post-code",
+      "description": "Read-only specification advisor on OpenCode Go LongCat 2.0 — post-code",
       "hidden": false,
       "mode": "subagent",
-      "model": "opencode-go/glm-5.3-flash",
+      "model": "opencode-go/longcat-2.0",
       "permission": {
         "edit": "deny",
         "write": "deny",
@@ -2276,7 +2276,7 @@
         "sandbox_grep": true,
         "sandbox_diff": true
       },
-      "model": "opencode-go/qwen3.8-flash",
+      "model": "opencode-go/muse-spark-1.3-contributor",
       "permission": {
         "edit": "deny",
         "write": "deny",

@@ -600,7 +600,7 @@ The Planner dispatches and records advisor findings mechanically. Because it fin
 | `advisor-testing-post` | `opencode-go/qwen3.8-flash` |
 | `advisor-security-post` | `opencode-go/qwen3.7-plus` |
 | `advisor-maintainability-post` | `opencode-go/ling-3.1-flash` |
-| `advisor-spec-post` | `opencode-go/glm-5.3-flash` |
+| `advisor-spec-post` | `opencode-go/longcat-2.0` |
 
 The tool-less seats are `advisor-design-pre`, `advisor-security-pre`, `advisor-spec-pre` and `advisor-spec-post`: they deny file, search and shell tools and every sandbox route, with `task` limited to `advisor-evidence`. `advisor-design-post` and `advisor-security-post` retain read/CodeGraph and sandbox inspection tools; the integration, testing and maintainability pre/post seats retain the sandbox advisor surface.
 

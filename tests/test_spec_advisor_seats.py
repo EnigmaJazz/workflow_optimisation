@@ -20,7 +20,7 @@ FALLBACK = json.loads((REPO / "global-config" / "rate-limit-fallback.json").read
 AGENTS = CONFIG["agent"]
 
 SOL, LUNA = "openai/gpt-6.1-sol", "openai/gpt-6-luna"
-EVIDENCE_MODEL = "opencode-go/qwen3.8-flash"
+EVIDENCE_MODEL = "opencode-go/muse-spark-1.3-contributor"
 MUTATION = ("edit", "write", "bash", "sandbox_apply", "sandbox_copy_in", "sandbox_copy_out", "sandbox_discard", "sandbox_finish",
             "host_plan_write", "host_gate_verdict", "host_task_mark", "ctx_memory")
 
@@ -33,7 +33,7 @@ def allowed_mutations(name):
 class SpecAdvisors(unittest.TestCase):
     def test_specification_advisors_use_distinct_go_models_and_shared_evidence(self):
         expected = {"advisor-spec-pre": "opencode-go/qwen3.7-plus",
-                    "advisor-spec-post": "opencode-go/glm-5.3-flash"}
+                    "advisor-spec-post": "opencode-go/longcat-2.0"}
         for name, model in expected.items():
             with self.subTest(name=name):
                 seat = AGENTS[name]
@@ -135,7 +135,7 @@ class OpenCodeGoPreSeats(unittest.TestCase):
 
     def test_every_advisor_pre_post_pair_uses_distinct_models(self):
         expected = {
-            "spec": ("opencode-go/qwen3.7-plus", "opencode-go/glm-5.3-flash"),
+            "spec": ("opencode-go/qwen3.7-plus", "opencode-go/longcat-2.0"),
             "design": ("opencode-go/qwen3.8-flash", "opencode-go/qwen3.7-plus"),
             "security": ("opencode-go/ling-3.1-flash", "opencode-go/qwen3.7-plus"),
             "integration": ("opencode-go/longcat-2.0", "opencode-go/glm-5.3-flash"),
@@ -149,10 +149,16 @@ class OpenCodeGoPreSeats(unittest.TestCase):
                 self.assertNotEqual(pre, post)
 
     def test_the_spec_advisor_and_the_argon_seats_are_different_families(self):
-        self.assertNotEqual(
-            model_family(AGENTS["advisor-spec-pre"]["model"]),
-            model_family(AGENTS["planner"]["model"]),
-        )
+        planner = model_family(AGENTS["planner"]["model"])
+        spec_pre = model_family(AGENTS["advisor-spec-pre"]["model"])
+        spec_post = model_family(AGENTS["advisor-spec-post"]["model"])
+        evidence = model_family(AGENTS["advisor-evidence"]["model"])
+        for family in (planner, spec_pre, spec_post, evidence):
+            self.assertIsNotNone(family, "advisor independence is not proven for an unrecognized family")
+        self.assertNotEqual(spec_pre, planner)
+        self.assertNotEqual(spec_post, planner)
+        self.assertNotEqual(spec_post, spec_pre)
+        self.assertNotEqual(evidence, spec_pre)
 
 class SeatsRevertedFromClaudeAgent(unittest.TestCase):
     """Owner decision 2026-11-01: the Q94 Claude Agent seat trial is reverted (usage cost); spec advisors and Argon seats stay."""

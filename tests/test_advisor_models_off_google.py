@@ -168,7 +168,7 @@ class AdvisorModelPolicy(unittest.TestCase):
                 self.assertNotIn("advisor-gemini-", (REPO / relative).read_text(encoding="utf-8"))
 
     def test_evidence_agent_is_renamed_and_not_granted_under_old_name(self):
-        self.assertEqual(self.agents["advisor-evidence"]["model"], "opencode-go/qwen3.8-flash")
+        self.assertEqual(self.agents["advisor-evidence"]["model"], "opencode-go/muse-spark-1.3-contributor")
         for name, agent in self.agents.items():
             task = agent.get("permission", {}).get("task", {})
             if isinstance(task, dict):

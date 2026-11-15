@@ -32,7 +32,7 @@ testing and maintainability pre/post seats retain the sandbox advisor surface.
 | `advisor-testing-post` | `opencode-go/qwen3.8-flash` |
 | `advisor-security-post` | `opencode-go/qwen3.7-plus` |
 | `advisor-maintainability-post` | `opencode-go/ling-3.1-flash` |
-| `advisor-spec-post` | `opencode-go/glm-5.3-flash` |
+| `advisor-spec-post` | `opencode-go/longcat-2.0` |
 
 ## Current permissions
 
