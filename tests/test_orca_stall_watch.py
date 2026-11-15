@@ -9,8 +9,11 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
+import sqlite3
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -543,6 +546,421 @@ class Cli(unittest.TestCase):
         self.assertEqual(zero.returncode, 2, zero.stderr)
         missing = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True)
         self.assertEqual(missing.returncode, 2, missing.stderr)
+
+
+NOW_MS = 1_700_000_000_000
+WORKTREE = "/tmp/orca-wt-fixture"
+FALLBACK_ARGS = ("--idle-minutes", "5", "--poll-seconds", "60", "--max-minutes", "55")
+
+
+def now_ms_at(value):
+    return lambda: value
+
+
+class WallClockNow:
+    """A wall-clock sample (epoch ms) that advances with the injected monotonic clock."""
+
+    def __init__(self, clock, base=NOW_MS):
+        self.clock, self.base = clock, base
+
+    def __call__(self):
+        return self.base + int(self.clock.now() * 1000)
+
+
+def worktree_worker(dispatch, terminal, path, **state):
+    row = worker(dispatch, terminal, **state)
+    row["worktree"] = path
+    return row
+
+
+def run_main_note(workers, screens, *args, now_ms=None, runner=None, clock=None):
+    """run_main, plus stderr capture and injected monotonic and wall clocks."""
+    runner = runner or Runner(workers, screens)
+    clock = clock or VirtualClock()
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = watch.main(["--run", RUN, *args], clock=clock, run_orca=runner,
+                          now_ms=now_ms or now_ms_at(NOW_MS))
+    return code, out.getvalue(), err.getvalue()
+
+
+class SessionDbCase(unittest.TestCase):
+    """Temp sqlite3 fixture DBs only: the real opencode database is never opened."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def build_db(self, name="session.db", updated=NOW_MS - 60000, directory=WORKTREE,
+                 rows=None, table=True):
+        path = os.path.join(self.tmp.name, name)
+        con = sqlite3.connect(path)
+        try:
+            if table:
+                con.execute("CREATE TABLE session (id TEXT PRIMARY KEY, parent_id TEXT,"
+                            " directory TEXT, time_updated INTEGER)")
+                if rows is None:
+                    rows = [("master", None, "/elsewhere/master", 1),
+                            ("child", "master", directory, updated)]
+                con.executemany("INSERT INTO session VALUES (?, ?, ?, ?)", rows)
+            con.commit()
+        finally:
+            con.close()
+        return path
+
+    def broken_db(self):
+        path = os.path.join(self.tmp.name, "broken.db")
+        with open(path, "wb") as handle:
+            handle.write(b"definitely not a sqlite database")
+        return path
+
+
+class SessionActivity(SessionDbCase):
+    """The session DB is authoritative whenever a terminal's worktree path is resolved."""
+
+    def test_recent_child_session_keeps_the_master_active(self):
+        # Positive control: old screen logic would cross the 1m window; the DB says active.
+        db = self.build_db(updated=NOW_MS - 1000)
+        code, out, err = run_main_note(
+            payload(worktree_worker("d1", TERMINAL, WORKTREE)), {TERMINAL: IDLE_FINISHED},
+            "--idle-minutes", "1", "--poll-seconds", "60", "--max-minutes", "10",
+            "--session-db", db)
+        self.assertEqual((code, out, err), (2, "TIMEOUT: no stall in run=run-q146 after 10m\n", ""))
+
+    def test_old_timestamp_stalls_on_the_first_poll(self):
+        db = self.build_db(updated=NOW_MS - 600000)
+        code, out, err = run_main_note(
+            payload(worktree_worker("d1", TERMINAL, WORKTREE)), {TERMINAL: IDLE_FINISHED},
+            *FALLBACK_ARGS, "--session-db", db)
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "STALL t-alpha dispatch=d1 idle=10m last=press enter to continue\n")
+        self.assertEqual(err, "")
+
+    def test_old_timestamp_overrides_a_busy_screen(self):
+        db = self.build_db(updated=NOW_MS - 600000)
+        code, out, err = run_main_note(
+            payload(worktree_worker("d1", TERMINAL, WORKTREE)), {TERMINAL: BUSY_SCREEN},
+            *FALLBACK_ARGS, "--session-db", db)
+        self.assertEqual((code, out, err),
+                         (0, "STALL t-alpha dispatch=d1 idle=10m last=esc interrupt\n", ""))
+
+    def test_future_stamp_is_activity_not_a_malformed_value(self):
+        # A stamp newer than the sample is activity (the clamp keeps idle at 0), never malformed.
+        db = self.build_db(updated=NOW_MS + 1000)
+        code, out, err = run_main_note(
+            payload(worktree_worker("d1", TERMINAL, WORKTREE)), {TERMINAL: IDLE_FINISHED},
+            "--idle-minutes", "1", "--poll-seconds", "60", "--max-minutes", "10",
+            "--session-db", db)
+        self.assertEqual((code, out, err), (2, "TIMEOUT: no stall in run=run-q146 after 10m\n", ""))
+
+
+class FutureStampTolerance(SessionDbCase):
+    """F3: a stamp far ahead of the sampled clock is unusable, not an eternal fresh signal."""
+
+    def test_far_future_stamp_falls_back_and_stalls_on_the_screen_window(self):
+        # 60s ahead: trusting it would pin idle at 0 forever; the screen window must report instead.
+        db = self.build_db(updated=NOW_MS + 60000)
+        code, out, err = run_main_note(
+            payload(worktree_worker("d1", TERMINAL, WORKTREE)), {TERMINAL: IDLE_FINISHED},
+            *FALLBACK_ARGS, "--session-db", db)
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "STALL t-alpha dispatch=d1 idle=5m last=press enter to continue\n")
+        self.assertEqual(err, "note: screen-only fallback: t-alpha=future timestamp\n")
+
+    def test_stamp_one_second_ahead_is_fresh_without_a_fallback_note(self):
+        db = self.build_db(updated=NOW_MS + 1000)
+        code, out, err = run_main_note(
+            payload(worktree_worker("d1", TERMINAL, WORKTREE)), {TERMINAL: IDLE_FINISHED},
+            "--idle-minutes", "1", "--poll-seconds", "60", "--max-minutes", "10",
+            "--session-db", db)
+        self.assertEqual((code, out, err), (2, "TIMEOUT: no stall in run=run-q146 after 10m\n", ""))
+
+    def test_within_tolerance_stamp_ages_out_as_the_clock_advances(self):
+        # 4s ahead is still usable: later polls see a larger now, so the row ages normally.
+        db = self.build_db(updated=NOW_MS + 4000)
+        clock = VirtualClock()
+        code, out, err = run_main_note(
+            payload(worktree_worker("d1", TERMINAL, WORKTREE)), {TERMINAL: IDLE_FINISHED},
+            *FALLBACK_ARGS, "--session-db", db, clock=clock, now_ms=WallClockNow(clock))
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "STALL t-alpha dispatch=d1 idle=5m last=press enter to continue\n")
+        self.assertEqual(err, "")
+
+
+class PollOrderRunner(Runner):
+    """Counts the terminal reads seen since the latest worker-list call (the current poll)."""
+
+    def __init__(self, workers, screens, fail_list=None, fail_read=()):
+        super().__init__(workers, screens, fail_list=fail_list, fail_read=fail_read)
+        self.reads_in_poll = 0
+
+    def __call__(self, argv):
+        if argv[:3] == ["orca", "orchestration", "worker-list"]:
+            self.reads_in_poll = 0
+        elif argv[:2] == ["orca", "terminal"]:
+            self.reads_in_poll += 1
+        return super().__call__(argv)
+
+
+class PostReadClock:
+    """Records, for every wall-clock sample, whether this poll already read its terminal."""
+
+    def __init__(self, runner, value=NOW_MS):
+        self.runner = runner
+        self.value = value
+        self.after_read = []
+
+    def __call__(self):
+        self.after_read.append(self.runner.reads_in_poll > 0)
+        return self.value
+
+
+class ReadTimeSampling(SessionDbCase):
+    """F2: sample the wall clock after each terminal read, not once before the poll loop."""
+
+    def test_the_wall_clock_is_sampled_after_the_terminal_read(self):
+        # Direct ordering control: a pre-read sampler records False for every poll and fails here,
+        # whatever value it returns. The behavioural half: a 1s-newer stamp is activity, not a stall.
+        db = self.build_db(updated=NOW_MS + 1000)
+        runner = PollOrderRunner(payload(worktree_worker("d1", TERMINAL, WORKTREE)),
+                                 {TERMINAL: IDLE_FINISHED})
+        wall = PostReadClock(runner)
+        code, out, err = run_main_note(
+            payload(worktree_worker("d1", TERMINAL, WORKTREE)), {TERMINAL: IDLE_FINISHED},
+            *FALLBACK_ARGS, "--session-db", db, runner=runner, now_ms=wall)
+        self.assertTrue(runner.read_calls())
+        self.assertTrue(wall.after_read)
+        self.assertTrue(all(wall.after_read), wall.after_read)
+        self.assertEqual((code, out), (2, "TIMEOUT: no stall in run=run-q146 after 55m\n"))
+        self.assertNotIn("STALL", out)
+        self.assertNotIn("future timestamp", err)
+
+
+class SessionDbConnect(SessionDbCase):
+    """F1: the read-only URI keeps mode=ro, drops immutable, and bounds the lock timeout."""
+
+    def test_connect_is_read_only_without_immutable_and_bounded(self):
+        db = self.build_db(updated=NOW_MS - 1000)
+        calls = []
+        real_connect = sqlite3.connect
+
+        def spy(*args, **kwargs):
+            calls.append((args, kwargs))
+            return real_connect(*args, **kwargs)
+
+        with mock.patch.object(watch.sqlite3, "connect", side_effect=spy):
+            stamp, reason = watch.session_activity_ms(db, WORKTREE)
+        self.assertEqual((stamp, reason), (NOW_MS - 1000, None))
+        self.assertEqual(len(calls), 1)
+        args, kwargs = calls[0]
+        uri = args[0] if args else kwargs["database"]
+        self.assertTrue(uri.startswith("file:"), uri)
+        self.assertIn("mode=ro", uri)
+        self.assertNotIn("immutable", uri)
+        self.assertIs(kwargs.get("uri"), True)
+        self.assertIn("timeout", kwargs)
+        self.assertGreater(kwargs["timeout"], 0)
+        self.assertLessEqual(kwargs["timeout"], 1)
+
+
+class DirectoryMatch(SessionDbCase):
+    """PATH: both sides are realpath-normalised, so spellings match but siblings never do."""
+
+    def activity(self, requested, rows, name="dirs.db"):
+        return watch.session_activity_ms(self.build_db(name=name, rows=rows), requested)
+
+    def test_trailing_slash_on_either_side_matches(self):
+        for name, (stored, requested) in enumerate(
+                ((WORKTREE + "/", WORKTREE), (WORKTREE, WORKTREE + "/"))):
+            with self.subTest((stored, requested)):
+                stamp, reason = self.activity(
+                    requested, [("c", None, stored, NOW_MS - 1000)], "slash-%d.db" % name)
+                self.assertEqual((stamp, reason), (NOW_MS - 1000, None))
+
+    def test_symlinked_spelling_matches_the_real_directory(self):
+        real = os.path.join(self.tmp.name, "real-wt")
+        os.makedirs(real)
+        link = os.path.join(self.tmp.name, "link-wt")
+        os.symlink(real, link)
+        for name, (stored, requested) in enumerate(((real, link), (link, real))):
+            with self.subTest((stored, requested)):
+                stamp, reason = self.activity(
+                    requested, [("c", None, stored, NOW_MS - 1000)], "link-%d.db" % name)
+                self.assertEqual((stamp, reason), (NOW_MS - 1000, None))
+
+    def test_sibling_directory_is_no_session_row(self):
+        parent = os.path.join(self.tmp.name, "wt")
+        sibling = os.path.join(self.tmp.name, "wt2")
+        self.assertEqual(self.activity(parent, [("c", None, sibling, NOW_MS - 1000)]),
+                         (None, "no session row"))
+
+    def test_sibling_directory_falls_back_to_the_screen_window(self):
+        parent = os.path.join(self.tmp.name, "wt")
+        sibling = os.path.join(self.tmp.name, "wt2")
+        db = self.build_db(rows=[("c", None, sibling, NOW_MS - 600000)])
+        code, out, err = run_main_note(
+            payload(worktree_worker("d1", TERMINAL, parent)), {TERMINAL: IDLE_FINISHED},
+            *FALLBACK_ARGS, "--session-db", db)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out, "STALL t-alpha dispatch=d1 idle=5m last=press enter to continue\n")
+        self.assertEqual(err, "note: screen-only fallback: t-alpha=no session row\n")
+
+
+class ScreenOnlyFallback(SessionDbCase):
+    """Every DB problem degrades to the screen window plus exactly one stderr note."""
+
+    def assert_fallback(self, db, token):
+        code, out, err = run_main_note(
+            payload(worktree_worker("d1", TERMINAL, WORKTREE)), {TERMINAL: IDLE_FINISHED},
+            *FALLBACK_ARGS, "--session-db", db)
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "STALL t-alpha dispatch=d1 idle=5m last=press enter to continue\n")
+        self.assertEqual(err, "note: screen-only fallback: t-alpha=%s\n" % token)
+
+    def test_missing_db(self):
+        self.assert_fallback(os.path.join(self.tmp.name, "absent.db"), "db missing")
+
+    def test_unreadable_db(self):
+        self.assert_fallback(self.broken_db(), "db unreadable")
+
+    def test_missing_session_table(self):
+        self.assert_fallback(self.build_db(table=False), "no session table")
+
+    def test_no_session_row(self):
+        for name, rows in (("empty", []), ("other-dir", [("x", None, "/other", NOW_MS - 1000)])):
+            with self.subTest(name):
+                self.assert_fallback(self.build_db(name + ".db", rows=rows), "no session row")
+
+    def test_malformed_timestamps(self):
+        for name, value in (("zero", 0), ("text", "not-a-timestamp")):
+            with self.subTest(name):
+                self.assert_fallback(self.build_db(name + ".db", updated=value),
+                                     "malformed timestamp")
+
+
+class DbAwareScreenOnly(SessionDbCase):
+    def test_pathless_handle_is_noted_when_another_handle_uses_the_db(self):
+        db = os.path.join(self.tmp.name, "absent.db")
+        workers = payload(worktree_worker("d1", SECOND, WORKTREE), worker("d2", TERMINAL))
+        code, out, err = run_main_note(workers, {TERMINAL: IDLE_FINISHED, SECOND: IDLE_FINISHED},
+                                       *FALLBACK_ARGS, "--session-db", db)
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "STALL t-alpha dispatch=d2 idle=5m last=press enter to continue\n")
+        self.assertEqual(err, "note: screen-only fallback: t-alpha=no worktree path,"
+                              " t-beta=db missing\n")
+
+
+class WorktreeOption(SessionDbCase):
+    def test_repeatable_and_authoritative(self):
+        db = self.build_db(rows=[("c", None, "/wt/cli", NOW_MS - 600000)])
+        code, out, err = run_main_note(
+            payload(worker("d1", TERMINAL)), {TERMINAL: IDLE_FINISHED},
+            "--worktree", TERMINAL + "=/wt/cli", "--worktree", SECOND + "=/wt/unused",
+            *FALLBACK_ARGS, "--session-db", db)
+        self.assertEqual((code, out, err),
+                         (0, "STALL t-alpha dispatch=d1 idle=10m last=press enter to continue\n", ""))
+
+    def test_duplicate_handle_last_wins(self):
+        missing = os.path.join(self.tmp.name, "absent.db")
+        db = self.build_db(rows=[("c", None, WORKTREE, NOW_MS - 1000)])
+        code, out, err = run_main_note(
+            payload(worker("d1", TERMINAL)), {TERMINAL: IDLE_FINISHED},
+            "--worktree", TERMINAL + "=" + missing, "--worktree", TERMINAL + "=" + WORKTREE,
+            "--idle-minutes", "1", "--poll-seconds", "60", "--max-minutes", "10",
+            "--session-db", db)
+        self.assertEqual((code, out, err), (2, "TIMEOUT: no stall in run=run-q146 after 10m\n", ""))
+
+    def test_malformed_pairs_exit_two(self):
+        for bad in ("abc", "=p", "h=", ""):
+            with self.subTest(bad):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as caught:
+                        watch.main(["--run", RUN, "--worktree", bad], clock=VirtualClock(),
+                                   run_orca=Runner({}, {}), now_ms=now_ms_at(NOW_MS))
+                self.assertEqual(caught.exception.code, 2, bad)
+
+
+class WorktreePrecedence(SessionDbCase):
+    """CLI --worktree beats row worktree beats row resource.worktree."""
+
+    def setUp(self):
+        super().setUp()
+        self.db = self.build_db(rows=[("cli", None, "/wt/cli", NOW_MS - 1000),
+                                      ("row", None, "/wt/row", NOW_MS - 600000),
+                                      ("res", None, "/wt/res", NOW_MS - 600000)])
+        self.row = worker("d1", TERMINAL, resource={"worktree": "/wt/res"})
+        self.row["worktree"] = "/wt/row"
+
+    def run_case(self, row, *extra):
+        return run_main_note(payload(row), {TERMINAL: IDLE_FINISHED},
+                             "--idle-minutes", "1", "--poll-seconds", "60", "--max-minutes", "10",
+                             "--session-db", self.db, *extra)
+
+    def test_cli_worktree_beats_row_and_resource(self):
+        code, out, err = self.run_case(self.row, "--worktree", TERMINAL + "=/wt/cli")
+        self.assertEqual((code, out, err), (2, "TIMEOUT: no stall in run=run-q146 after 10m\n", ""))
+
+    def test_row_worktree_beats_resource(self):
+        code, out, err = self.run_case(self.row)
+        self.assertEqual((code, out, err),
+                         (0, "STALL t-alpha dispatch=d1 idle=10m last=press enter to continue\n", ""))
+
+    def test_resource_worktree_is_used_when_nothing_else_is_set(self):
+        code, out, err = self.run_case(worker("d1", TERMINAL, resource={"worktree": "/wt/res"}))
+        self.assertEqual((code, out, err),
+                         (0, "STALL t-alpha dispatch=d1 idle=10m last=press enter to continue\n", ""))
+
+
+class RowWorktreeKey(unittest.TestCase):
+    def test_top_level_wins_then_resource_then_absent(self):
+        def row_key(extra):
+            return watch.parse_worker_list(payload(dict(worker("d1", TERMINAL), **extra)), RUN)[0]
+        self.assertEqual(row_key({"worktree": "/top", "resource": {"worktree": "/res"}})["worktree"],
+                         "/top")
+        self.assertEqual(row_key({"resource": {"worktree": "/res"}})["worktree"], "/res")
+        self.assertEqual(row_key({"worktree": "", "resource": {"worktree": "/res"}})["worktree"],
+                         "/res")
+        self.assertNotIn("worktree", row_key({}))
+
+
+class LegacyScreenOnly(SessionDbCase):
+    """C1: with no resolved worktree path the run is screen-only, and it says so on stderr."""
+
+    def test_no_resolved_path_opens_no_database(self):
+        # An old row would stall instantly if opened; a 4m timeout proves the DB is untouched.
+        db = self.build_db(updated=NOW_MS - 600000)
+        code, out, err = run_main_note(payload(worker("d1", TERMINAL)), {TERMINAL: IDLE_FINISHED},
+                                       "--idle-minutes", "5", "--poll-seconds", "60",
+                                       "--max-minutes", "4", "--session-db", db)
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "TIMEOUT: no stall in run=run-q146 after 4m\n")
+        self.assertEqual(err, "note: screen-only fallback: t-alpha=no worktree path\n")
+
+    def test_every_pathless_watched_handle_is_named_in_sorted_order(self):
+        workers = payload(worker("d1", SECOND), worker("d2", TERMINAL))
+        code, out, err = run_main_note(workers, {TERMINAL: IDLE_FINISHED,
+                                                 SECOND: "  Still thinking\n"},
+                                       "--idle-minutes", "5", "--poll-seconds", "60",
+                                       "--max-minutes", "4")
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "TIMEOUT: no stall in run=run-q146 after 4m\n")
+        self.assertEqual(err, "note: screen-only fallback: t-alpha=no worktree path,"
+                              " t-beta=no worktree path\n")
+
+    def test_stall_exit_keeps_stdout_and_puts_the_note_on_stderr(self):
+        code, out, err = run_main_note(payload(worker("d1", TERMINAL)), {TERMINAL: IDLE_FINISHED},
+                                       *FALLBACK_ARGS)
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "STALL t-alpha dispatch=d1 idle=5m last=press enter to continue\n")
+        self.assertEqual(err, "note: screen-only fallback: t-alpha=no worktree path\n")
+
+    def test_unreadable_terminal_exit_still_carries_the_note(self):
+        workers = payload(worker("d1", TERMINAL))
+        code, out, err = run_main_note(None, None, "--idle-minutes", "5", "--poll-seconds", "60",
+                                       runner=Runner(workers, {}, fail_read=(TERMINAL,)))
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "UNREADABLE t-alpha\n")
+        self.assertEqual(err, "note: screen-only fallback: t-alpha=no worktree path\n")
 
 
 if __name__ == "__main__":
