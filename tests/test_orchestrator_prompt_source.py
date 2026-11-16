@@ -33,12 +33,12 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "ef3e750a3b2bc03ffb11168e63c5eec072346cfa1417eef866a88619d2165f0d"
+CURRENT_PROMPT_SHA256 = "d2971f9c5f78bd895e5b304e784731fec75ffd3d3027a0b0c6e2ea30a3cb34d2"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
 # Q151 moved `advisor-spec-post` to LongCat 2.0 and `advisor-evidence` to Muse Spark 1.3 Contributor.
-NONPROMPT_CONFIG_SHA256 = "7abfd1b66b15b41872113567057c68ce87feadb6f53b3c119f7bb956fbb7e625"
+NONPROMPT_CONFIG_SHA256 = "b1035f58bdee30c40a3c99df32853b463daa5ccd7bc769bce9e59f74d0c9e0c0"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",
@@ -77,9 +77,9 @@ VALID_CLASSIFICATIONS = ("kept", "moved", "split", "superseded-by-base", "remove
 STATIC_DIAGNOSTIC_SENTENCE = (
     "The FIRST post-code verification pass runs on the SAME INITIAL candidate and includes the "
     "required tests, the post-code advisor or `ce:review`, the verifier where the budget owes one, "
-    "and `aft_inspect` or applicable static diagnostics for every changed path. All findings join "
-    "the ONE correction batch. Running diagnostics for the first time only after correction is a "
-    "process defect."
+    "the Tier 4 Codex spec/result review where the unit's budget owes it, and `aft_inspect` or "
+    "applicable static diagnostics for every changed path. All findings join the first correction "
+    "batch. Running diagnostics for the first time only after correction is a process defect."
 )
 ADVISORY_BUDGET_TERMS = (
     "Finite verification and advice budget",
@@ -94,7 +94,9 @@ ADVISORY_BUDGET_TERMS = (
     "post-code-pair",
     "same-candidate",
     "simple-docs allowlist",
-    "ONE fresh correction",
+    "up to TWO fresh correction writers, one per fix cycle",
+    "`FIX_CYCLE_CAP = 2`",
+    "Tier 4 Codex",
     "finding IDs",
     "NEEDS_INPUT",
     "BLOCKED",
@@ -106,8 +108,28 @@ ADVISORY_BUDGET_TERMS = (
     "FIRST post-code verification pass",
     "SAME INITIAL candidate",
     "aft_inspect",
-    "ONE correction batch",
+    "first correction batch",
     "process defect",
+    "Mechanical escalation check after each fix-cycle writer",
+    "TINY_FIX_DENYLIST_PATH_PATTERNS",
+    "no new glob dialect",
+    "hasExecutableFileTripwire",
+    "expected-vs-unexpected",
+    "Any hit requires a fresh Gate 1",
+    "Fix-cycle ledger",
+    "cycle_no",
+    "escalation_check",
+    "`test result`",
+    "`recheck verdict`",
+    "An empty value is recorded as `none`",
+    "`abandoned` or `interrupted`",
+    "Intermediate cycle evidence is held in the conversation until the END",
+    "ONE complete ledger through `host_plan_write`",
+    "committed with Gate 2",
+    "no separate `docs(odd)` commit per cycle",
+    "counted per unit and never per finding",
+    "Exhaustion applies only after cycle 2",
+    "new finding with new finding IDs after cycle 2 also buys no third cycle",
 )
 HOST_TOOL_PROMPT_FRAGMENTS = (
     "may draft plan documents through the ask-gated `host_plan_write` fixed tool",
@@ -1047,6 +1069,42 @@ class CoordinatorSelectionRuleTests(unittest.TestCase):
             mutated_digest, digest,
             "positive control: changing a nested deny permission must change the digest",
         )
+
+
+class CorrectionCyclePromptSurfaces(unittest.TestCase):
+    """Q154 cycle-1 fix: escalation, ledger and exhaustion terms survive the assembler."""
+
+    def assembled(self):
+        result = run_assembler()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def test_cycle_gate_terms_survive_on_overlay_and_assembled_prompt(self):
+        assembled = self.assembled()
+        for surface, text in (
+            ("overlay.md", OVERLAY.read_text(encoding="utf-8")),
+            ("assembled stdout", assembled),
+        ):
+            with self.subTest(surface=surface):
+                self.assertEqual(advisory_budget_errors(text), [])
+        embedded = json.loads(CONFIG.read_text(encoding="utf-8"))["agent"]["gentle-orchestrator"]["prompt"]
+        self.assertEqual(advisory_budget_errors(embedded), [])
+
+    def test_mutations_remove_each_cycle_gate_family(self):
+        assembled = self.assembled()
+        for needle in (
+            "Any hit requires a fresh Gate 1 on the revised plan",
+            "ONE complete ledger through `host_plan_write`",
+            "Exhaustion applies only after cycle 2",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, assembled)
+                mutated = assembled.replace(needle, "removed", 1)
+                self.assertNotEqual(mutated, assembled)
+                self.assertTrue(
+                    advisory_budget_errors(mutated),
+                    "removing %r must fail the prompt control" % needle,
+                )
 
 
 if __name__ == "__main__":

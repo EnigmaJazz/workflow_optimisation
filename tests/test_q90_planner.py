@@ -113,7 +113,9 @@ class RealConfig(unittest.TestCase):
         for host in ("host_plan_write", "host_gate_verdict", "host_task_mark"):
             self.assertEqual(evidence["permission"].get(host), "deny", host)
         for needle in ("Gate 1", "Gate 2", "BEFORE the PM completes or ticks the unit",
-                       "BEFORE the work-unit commit", "Run Gate 2 again after any revision",
+                       "BEFORE the work-unit commit",
+                       "Gate 2 runs once on the cumulative candidate after the final fix cycle",
+                       "`FIX_CYCLE_CAP = 2`", "up to TWO fresh correction writers",
                        "not Gate 2 input",
                        "TECHNICAL verdict only", "never approves delivery",
                        "Never dispatch a writer or a review lens", "host_plan_write",

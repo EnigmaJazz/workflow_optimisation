@@ -2,9 +2,9 @@
 
 Scope: every sentence in the CURRENT prompt (`global-config/opencode.json` →
 `agent["gentle-orchestrator"].prompt`, sha256
-`ef3e750a3b2bc03ffb11168e63c5eec072346cfa1417eef866a88619d2165f0d`, 422 lines)
+`d2971f9c5f78bd895e5b304e784731fec75ffd3d3027a0b0c6e2ea30a3cb34d2`, 424 lines)
 containing MUST, NEVER, ALWAYS (case-insensitive, word boundary) or "hard rule".
-77 candidate sentences: **51 kept, 1 split, 10 superseded-by-base, 15
+78 candidate sentences: **52 kept, 1 split, 10 superseded-by-base, 15
 removed-by-design; zero unclassified.**
 
 Rows 1-72 were extracted from the pre-T3a1 prompt (sha256
@@ -12,11 +12,15 @@ Rows 1-72 were extracted from the pre-T3a1 prompt (sha256
 their source line numbers are extraction-time references. Rows 73-76 classify
 the T3a1 fixed-host-tool clauses and cite `T3a1` as their source. Row 77
 classifies the Q98 coordinator-selection sentence and cites `Q98` as its source.
+Row 78 classifies the Q154 single-owning-PM sentence and cites `Q154` as its
+source.
 
 Recount method: a candidate is one numbered row below; the classification
 tally counts each row's `Classification` cell. Row 77 is a candidate because the
 Q98 sentence contains `never`; its content survives in
-`overlay:user:workflow-routing`, so it is `kept`. The 77/51 counts are tallied
+`overlay:user:workflow-routing`, so it is `kept`. Row 78 is a candidate because
+the single-owning-PM sentence contains `never`; its content survives in
+`overlay:user:secure-odd-protocol`, so it is `kept`. The 78/52 counts are tallied
 from these rows, not predicted.
 
 Classification meanings:
@@ -110,6 +114,7 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 75 | T3a1 | "These are fixed control-plane exceptions, not generic shell, edit/write, or sandbox mutation authority, and a failed or unavailable test run is evidence, never permission to widen authority." | kept | overlay:user:host-tools-relay |
 | 76 | T3a1 | "`host_test_run` is not implemented in the current surface and remains inert until the host tool ships; it never grants authority today." | kept | overlay:user:host-tools-relay |
 | 77 | Q98 | "Coordinator selection is automatic: dispatch substantial ODD units to `pm-odd` and substantial Systematic units to `pm-systematic`; tiny fixes stay direct delegated-writer dispatches with no PM, and read-only requests start no coordinator; select by task class and the existing substantial-work test, never by whether the user asks for a PM." | kept | overlay:user:workflow-routing |
+| 78 | Q154 | "The master never starts a second PM for the same change; follow-up work and corrections go to the owning PM session." | kept | overlay:user:secure-odd-protocol |
 
 ## Structural coupling note
 

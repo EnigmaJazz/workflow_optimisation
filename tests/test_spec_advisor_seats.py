@@ -100,6 +100,8 @@ class PlannerWiring(unittest.TestCase):
         self.assertIn("before Gate 1", prompt)
         self.assertIn("`advisor-spec-post` is compulsory", prompt)
         self.assertIn("before Gate 2", prompt)
+        self.assertIn("Gate 2 runs once on the cumulative candidate after the final fix cycle", prompt)
+        self.assertIn("`FIX_CYCLE_CAP = 2`", prompt)
         self.assertIn("For your own broad reading use `explore`", prompt)
 
     def test_planner_prompt_uses_current_advisors_and_shared_gathering_lane(self):
