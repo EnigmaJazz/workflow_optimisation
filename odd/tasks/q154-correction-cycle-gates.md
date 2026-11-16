@@ -58,6 +58,18 @@ Make the correction-cycle contract mechanical and bounded:
 - `advisor-design-pre`, `advisor-integration-pre`, `advisor-security-pre`, `advisor-maintainability-pre` — skipped: no UI/UX, no cross-component/deployment surface, no security-relevant code change (S2 is a no-change finding; the security-relevant adjudication is documentation), no code-structure change.
 - `planner-evidence` — skipped: all facts established by the Planner's own reads (evidence base above).
 
+## Post-code advisor record (END gate)
+
+- `advisor-spec-post` (compulsory; session `ses_e1e4a518cffeVSVYFewtxYzgQJ`, LongCat 2.0) — RAW read, no BLOCKER. Threads: enumerate the 18 dirty paths against HEAD; execute the full GREEN suite plus the three-way sha match and the S2 zero-diff assertion over the guard; resolve the sha-provenance comment; confirm the R3 metadata/new-task-ID clause and the R4(iv) per-cycle classification wording on the surfaces. Conditioned on its read-only limits (no git execution; GREEN read, not re-executed).
+- `advisor-integration-post` (session `ses_e1e4a518cffdXrJ49cb75PKEXG`, Qwen) — RAW read, no BLOCKER. Same convergent threads.
+- No MISSING OPINION. Advice is evidence, never approval; Gate 2 was issued by the Planner, not derived from advice.
+
+## Independent verifier (END gate)
+
+- `gentle-ai-verify` (`ses_e1e461719ffeT3VJKMGky3gv44`), chosen because the class is a high normative contract change carrying a security-relevant escalation rule. Snapshot `11d07ea09449a8e4e7547935cccf0f0de314ccfb`, 18 files, +713/−67.
+- Observed: `verifier_manifest.py check` ok; `json.tool` parsed clean; `git diff --check` clean; `git diff --exit-code HEAD -- scripts/ systematic-routing-guard.ts` zero delta. Full discover executed with failures limited to environment excerpts (`AttributeError NoneType __dict__`, `/nonexistent/...`, `which sqlite3` → 1, `node Permission denied`, `REFUSED: sqlite3`). The verifier's own totals were truncated in its worker, and it emitted `EXTERNAL_CONTEXT_REQUIRED` for host tool-output lines 788–881 rather than widening its scope — not pursued; the orchestrator re-ran the host suite instead (below).
+- Orchestrator host re-run on the installed cumulative candidate: **1119 tests OK (skipped=1)**, `worktreeDigest sha256:504c5427…`. This is the verification of record for suite greenness.
+
 ## Execution order
 
 1. **Literal sweep (R10)** on the current tree; freeze the edit list from its result.
@@ -82,9 +94,39 @@ Extended pinned-test batch + anchor manifest check after each writer, against th
 - **Anchor clause count controls** (test_anchor_manifest.py count-exactly-once) — the rewritten PLANNER_CLAUSE keeps its exactly-once positive controls updated in R7.
 - **`correction_rounds_used` consumers** — the envelope example stays `0`; the value-space pin carries `0|1|2`; the counter-removal control needle is unchanged.
 
+## Owner amendment R8 (2026-11-16) — single owning PM session
+
+Owner direction, verbatim: "The master delegates each change to ONE PM session, which owns it from start to finish: planning, Gate 1, writers, every fix cycle, the Tier 4 handoff, post-code advice, Gate 2 and the END ledger write. The master never starts a second PM for the same change; follow-up work and corrections go to the owning PM session."
+
+Shipped on six surfaces: `WORKFLOW.md:66`; `docs/specs/pm-handoff.md:14`/`:16` and the byte-identical `global-config/skills/pm-handoff/SKILL.md:19`/`:21`; `global-config/skills/workflow-odd-secure/SKILL.md:10`; `overlay.md:120` (inside `user:secure-odd-protocol`, one clarifying parenthetical `(the master orchestrator)` at the heading only); the regenerated embedded prompt at `global-config/opencode.json:919`; recorded as `kept` at `normative-ledger.md` row 78.
+
+Terminology note (observed): the literal word "master" appeared NOWHERE in `WORKFLOW.md` or `overlay.md` before this amendment (grep: zero hits); those surfaces say "orchestrator". The owner's word was kept inside the rule and no global rename of existing "orchestrator" prose was performed.
+
+Codex targeted recheck of R8 identified one contradiction, now fixed: `opencode.json:2311`/`:2442` said "coordinator for exactly one … work unit" and "Keep one unit per PM session", while `docs/specs/pm-handoff.md:102` makes planning its own work unit with its own commit. Resolution: the owning PM session accepts SUCCESSIVE per-unit briefs for the change it owns — planning first, then implementation units — each brief keeping its own `unit_id`, anchors and cycle counter, so `FIX_CYCLE_CAP = 2` and `correction_rounds_used` stay per unit and session ownership never merges counters. The true statement that every PM Task brief is exactly one work unit is preserved (`pm-handoff.md:18`). Pinned by `tests/test_pm_handoff_spec.py` (`blanket_session_claim_errors`, `successive_briefs_errors`, per-surface mutation controls) and `tests/test_pm_layer_prompts.py:329` with injection proofs at `:559`.
+
+## Fix-Cycle Ledger
+
+| cycle_no | source | finding_ids | files_changed | escalation_check | test result | recheck verdict |
+|---|---|---|---|---|---|---|
+| 1 | codex | F1, F2, F3 | 9 files (WORKFLOW.md, docs/specs/pm-handoff.md, global-config/opencode.json, normative-ledger.md, overlay.md, pm-handoff SKILL.md, tests/test_orchestrator_prompt_source.py, tests/test_pm_handoff_skill.py, tests/test_pm_handoff_spec.py); 262+/12− | no hit: no denylisted path, no executable-tripwire path, no schema/CLI/pinned-anchor change beyond the named findings | orchestrator host run 1109 tests OK (1 skipped); focused batch 176 OK; verifier_manifest check ok; json.tool valid | all three MET on Codex targeted recheck; no regressions |
+| 2 | codex | R8 | 9 files (docs/specs/pm-handoff.md, global-config/opencode.json, global-config/plugins/workflow-health-check.ts, pm-handoff SKILL.md, tests/test_orchestrator_prompt_source.py, tests/test_pm_handoff_spec.py, tests/test_pm_layer_prompts.py, verify-workflow.sh, verify/checkers/check-runtime-agents.cjs); 253 authored lines | HIT: `global-config/plugins/workflow-health-check.ts` matches the denylist → escalated to Tier 2; ruling (a) ACCEPT with the waiver recorded below | orchestrator host run 1119 tests OK (1 skipped); verifier_manifest check ok; json.tool exit 0; git diff --check clean; zero diff under `scripts/**` and `systematic-routing-guard.ts` | Codex targeted recheck: APPROVED / R8 MET |
+
+Ledger notes: `correction_rounds_used` = 2 of 2 at END; no third cycle exists, so any further finding would return `NEEDS_INPUT`. Both cycle writers were fresh sandbox writers on the installed base. Cycle 1 was initially reported installed by the PM while the host tree was untouched (the writer had called only `sandbox_finish`, which exports a readable result but records no B→C applied result, so install refused with "has no B→C result"); the orchestrator detected it via an unchanged `worktreeDigest`, required `sandbox_apply`, and verified the applied text before accepting. Both cycle writers reached `sandbox_apply` thereafter.
+
+### Waiver (Tier 2 ruling, 2026-11-16)
+
+Fix cycle 2's diff includes `global-config/plugins/workflow-health-check.ts` 1+/1−, `verify-workflow.sh` 1+/1− and `verify/checkers/check-runtime-agents.cjs` 1+/1−, accepted as mechanical consequences of the ordered R8 fix rather than authority changes. `check-runtime-agents.cjs:1412` swaps the needles `exactly one` and `Keep one unit per PM session` — the exact text the finding removes — for `SUCCESSIVE per-unit briefs` and `session ownership never merges counters`; `verify-workflow.sh` changes only that checker's manifest digest; `workflow-health-check.ts` changes only `VERIFY_SCRIPT_SHA256` (7f76ec6b → ae1b0cdd) per the repository digest-pin rule. `systematic-routing-guard.ts` and `scripts/**` have zero diff, so S2 (guard unchanged) holds; the brief's "zero `global-config/plugins/**`" wording was broader than S2 and is corrected by this ruling. This is not a pinned-anchor change beyond the finding because the needle IS the finding's text, so no fresh Gate 1 is required.
+
+## Deploy note
+
+`VERIFY_SCRIPT_SHA256` and the workflow-health-check pin changed, so a V2 deploy (`python3 scripts/derive-v2-config.py --apply` plus a restart) follows the merge.
+
+
 
 ## Revisions
 - r1 2026-11-15T22:40:22Z planner: Q154 plan v2: Tier 4 pre-Gate-2, two-cycle cap 0|1|2, mechanical escalation, fix-cycle ledger; S2 no-change finding.
+- r2 2026-11-16T00:25:33Z gentle-orchestrator: END ledger: 2 cycles, cycle-2 denylist hit waived by Tier 2; record R8 amendment, post-code advice, verifier, Gate 2 PASS and the deploy note.
 
 ## Gates
 - q154-correction-cycle-gates PASS 2026-11-15T22:40:28Z planner ref=odd/tasks/q154-correction-cycle-gates.md rev1 commit d9a9b6f428c6e8f786f790272345342070e468c4
+- q154 PASS 2026-11-16T00:23:07Z planner ref=odd/tasks/q154-correction-cycle-gates.md rev1; Tier4 R8 APPROVED, waiver ACCEPTED, spec/integration post raw no BLOCKER, verifier GREEN env-fail only, zero diff scripts/**+guard

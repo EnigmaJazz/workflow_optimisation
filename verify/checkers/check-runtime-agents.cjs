@@ -1409,7 +1409,7 @@ for (const tool of ["host_review_pipeline_run","host_review_persist"]) {
 function pmIdentityFailures(agents,handoff) {
   const failures=[]
   const routes={"pm-odd":"workflow-odd-secure","pm-systematic":"workflow-systematic"}
-  const needles=["exactly one","Keep one unit per PM session","validate task class and route against the current `WORKFLOW.md`","Stop as `BLOCKED`","resume the same Task `task_id`","A report is a claim, never proof","docs/specs/pm-handoff.md"]
+  const needles=["SUCCESSIVE per-unit briefs","session ownership never merges counters","validate task class and route against the current `WORKFLOW.md`","Stop as `BLOCKED`","resume the same Task `task_id`","A report is a claim, never proof","docs/specs/pm-handoff.md"]
   // Owner correction 2026-10-19: a PM's mid-unit tiny fix dispatches a named
   // DeepSeek-family writer and never the orchestrator-only `general` lane.
   const tinyFixInstruction="Tiny-fix option: mid-unit, for a genuinely tiny fix dispatch `odd-apply` or `gentle-ai-worker` (DeepSeek family), never `general`, and only within the brief's allowed paths."

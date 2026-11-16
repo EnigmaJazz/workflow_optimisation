@@ -67,7 +67,10 @@ BUDGET_TERMS = (
     "owner decision, 2026-10-21",
 )
 ONE_CORRECTION_TERMS = (
-    "one initial writer plus ONE fresh correction writer",
+    "Two-cycle correction cap",
+    "`FIX_CYCLE_CAP = 2`",
+    "one initial writer plus up to TWO fresh correction writers, one per fix cycle",
+    "cycle 2 runs only when cycle 1's targeted recheck finds an unresolved defect or a regression on the same finding IDs",
     "all pre-commit post-code gates",
     "`ce:review` and external advice",
     "SAME candidate",
@@ -78,7 +81,9 @@ ONE_CORRECTION_TERMS = (
     "`NEEDS_INPUT`",
     "`BLOCKED`",
     "`correction_rounds_used`",
-    "`0|1`",
+    "`0|1|2`",
+    "past the cap the unit returns `NEEDS_INPUT`",
+    "a fresh Gate 1 escalation on the revised plan never resets the cap",
     "record any override separately",
     "metadata or a new task ID never silently resets the counter",
     "targeted native validator",
@@ -94,10 +99,103 @@ LOCAL_WRITER_TERMS = (
 STATIC_DIAGNOSTIC_SENTENCE = (
     "The FIRST post-code verification pass runs on the SAME INITIAL candidate and includes the "
     "required tests, the post-code advisor or `ce:review`, the verifier where the budget owes one, "
-    "and `aft_inspect` or applicable static diagnostics for every changed path. All findings join "
-    "the ONE correction batch. Running diagnostics for the first time only after correction is a "
-    "process defect."
+    "the Tier 4 Codex spec/result review where the unit's budget owes it, and `aft_inspect` or "
+    "applicable static diagnostics for every changed path. All findings join the first correction "
+    "batch. Running diagnostics for the first time only after correction is a process defect."
 )
+ESCALATION_TERMS = (
+    "Mechanical escalation check after each fix-cycle writer",
+    "any changed path outside the Gate 1 plan's target list",
+    "TINY_FIX_DENYLIST_PATH_PATTERNS",
+    "using that existing matching semantics and no new glob dialect",
+    "hasExecutableFileTripwire",
+    "a new or changed executable/shebang path not approved at Gate 1",
+    "any schema, CLI-flag or pinned-anchor change beyond the named finding",
+    "expected-vs-unexpected pinned-test/anchor-failure distinction",
+    "classified as expected (named by the finding) or unexpected",
+    "Any hit requires a fresh Gate 1 on the revised plan",
+    "the fresh Gate 1 authorizes the revised plan and never resets the cap",
+)
+LEDGER_TERMS = (
+    "Fix-cycle ledger",
+    "`cycle_no`",
+    "`source` (`codex|advisor|test|gate2`)",
+    "`finding_ids`",
+    "`files_changed`",
+    "`escalation_check`",
+    "`test result`",
+    "`recheck verdict`",
+    "An empty value is recorded as `none`",
+    "`abandoned` or `interrupted`",
+    "in the recheck-verdict column",
+    "Intermediate cycle evidence is held in the conversation until the END of the unit",
+    "append ONE complete ledger through `host_plan_write`",
+    "committed with Gate 2",
+    "no separate `docs(odd)` commit per cycle",
+    "summarise it in",
+    "`pm-unit-result/v1`",
+)
+EXHAUSTION_TERMS = (
+    "counted per unit and never per finding",
+    "Exhaustion applies only after cycle 2",
+    "the same unresolved blocker after cycle 2 buys no further cycle",
+    "a new finding with new finding IDs after cycle 2 also buys no third cycle",
+    "because the cap counts per unit, not per finding",
+)
+
+
+TRUE_BRIEF_CLAIM = "exactly one work unit"
+# The claim is true only of a single brief, so it is accepted only in its exact
+# brief-scoped form; any other prefix is a blanket PM-session claim.
+TRUE_BRIEF_PREFIXES = ("brief is ", "brief is still ")
+
+# Q154 cycle-2 fix: the owning PM session accepts SUCCESSIVE per-unit briefs, so a
+# blanket one-unit-per-session claim is FALSE. "Every PM Task brief is exactly one
+# work unit" stays TRUE: the brief is one unit, the session hosts several.
+SUCCESSIVE_BRIEFS_TERMS = (
+    "SUCCESSIVE per-unit briefs",
+    "session ownership never merges counters",
+)
+FORBIDDEN_BLANKET_SESSION_CLAIMS = (
+    "one unit per PM session",
+    "Keep one unit per PM session",
+    "coordinator for exactly one",
+)
+
+
+def blanket_session_claim_errors(text):
+    """Return every blanket one-unit-per-PM-session claim in TEXT.
+
+    ``exactly one work unit`` is legitimate only in its brief-scoped form, so an
+    occurrence is accepted only when it is prefixed by "brief is " or "brief is
+    still ". That keeps the true sentence while failing a blanket PM-session claim.
+    """
+    errors = [
+        "forbidden blanket PM-session claim: " + phrase
+        for phrase in FORBIDDEN_BLANKET_SESSION_CLAIMS
+        if phrase in text
+    ]
+    for match in re.finditer(TRUE_BRIEF_CLAIM, text):
+        if not text[:match.start()].endswith(TRUE_BRIEF_PREFIXES):
+            errors.append("blanket 'exactly one work unit' claim is not brief-scoped")
+    return errors
+
+
+def successive_briefs_errors(text):
+    """Return the missing successive-briefs rule or a deleted brief-scoped claim."""
+    errors = [
+        "missing successive-briefs term: " + term
+        for term in SUCCESSIVE_BRIEFS_TERMS
+        if term not in text
+    ]
+    scoped = [
+        match
+        for match in re.finditer(TRUE_BRIEF_CLAIM, text)
+        if text[:match.start()].endswith(TRUE_BRIEF_PREFIXES)
+    ]
+    if not scoped:
+        errors.append("missing the true brief-scoped claim: " + TRUE_BRIEF_CLAIM)
+    return errors
 
 
 def matrix_section(text):
@@ -164,6 +262,18 @@ def static_diagnostic_errors(text):
     return []
 
 
+def escalation_errors(text):
+    return ["missing escalation-check term: " + term for term in ESCALATION_TERMS if term not in text]
+
+
+def ledger_errors(text):
+    return ["missing fix-cycle-ledger term: " + term for term in LEDGER_TERMS if term not in text]
+
+
+def exhaustion_errors(text):
+    return ["missing post-cycle-2 exhaustion term: " + term for term in EXHAUSTION_TERMS if term not in text]
+
+
 def envelope_section(spec):
     match = re.search(r"^## Versioned result envelope$", spec, re.MULTILINE)
     if not match:
@@ -177,7 +287,8 @@ def envelope_errors(spec):
     envelope = envelope_section(spec)
     terms = (
         '"correction_rounds_used"',
-        '`0|1`',
+        '"fix_cycles"',
+        '`0|1|2`',
         '"docs_exemption"',
         '"changed_paths"',
         '"rationale"',
@@ -248,7 +359,9 @@ class PMHandoffSpecTest(unittest.TestCase):
                     "selects only the pre-code advisors the task class and impact require",
                     "RAW output", "never accepts a PM or orchestrator summary",
                     "Gate 1", "Gate 2", "BEFORE the PM completes or ticks the unit",
-                    "BEFORE the work-unit commit", "after any revision",
+                    "BEFORE the work-unit commit",
+                    "Gate 2 runs once on the cumulative candidate after the final fix cycle",
+                    "after any post-Gate-2 revision", "Tier 4 Codex",
                     "TECHNICAL only", "no writer and no review lens", "Deferred Q90-D1",
                     "only AFTER the PM layer becomes active")
         gaps = [term for term in required if term not in section]
@@ -448,7 +561,11 @@ class VerificationBudgetContractTest(unittest.TestCase):
         match = re.search(r"```json\n(.*?)```", self.spec, re.DOTALL)
         assert match is not None, "result envelope must contain a json code fence"
         payload = json.loads(match.group(1))
-        self.assertEqual((payload["correction_rounds_used"], "docs_exemption" in payload), (0, True))
+        rounds = payload["correction_rounds_used"]
+        self.assertIsInstance(rounds, int)
+        self.assertNotIsInstance(rounds, bool)
+        self.assertIn(rounds, (0, 1, 2))
+        self.assertEqual("docs_exemption" in payload, True)
 
     def test_workflow_declares_the_same_finite_budget(self):
         for check in (
@@ -462,14 +579,16 @@ class VerificationBudgetContractTest(unittest.TestCase):
 
     def test_odd_skill_applies_the_budget_and_local_rule(self):
         self.assertIn(BUDGET_HEADING.removeprefix("## "), self.odd_skill)
-        self.assertIn("ONE fresh correction", self.odd_skill)
+        self.assertIn("up to TWO fresh correction writers", self.odd_skill)
+        self.assertIn("`FIX_CYCLE_CAP = 2`", self.odd_skill)
         self.assertIn("exactly ONE changed file per writer Task", self.odd_skill)
         self.assertIn("true docs/metadata unit", self.odd_skill)
         self.assertIn("`gentle-ai-worker-local`", self.odd_skill)
 
     def test_systematic_skill_applies_the_budget_without_a_post_code_loop(self):
         self.assertIn(BUDGET_HEADING.removeprefix("## "), self.systematic_skill)
-        self.assertIn("ONE fresh correction", self.systematic_skill)
+        self.assertIn("up to TWO fresh correction writers", self.systematic_skill)
+        self.assertIn("`FIX_CYCLE_CAP = 2`", self.systematic_skill)
         self.assertIn("exactly ONE changed file per writer Task", self.systematic_skill)
         self.assertIn("true docs/metadata unit", self.systematic_skill)
         self.assertNotIn("post-code advice", self.systematic_skill.lower())
@@ -503,12 +622,24 @@ class VerificationBudgetContractTest(unittest.TestCase):
         self.assertTrue(docs_allowlist_errors(mutated), "a test-reader exemption must fail closed")
 
     def test_mutation_control_rejects_open_ended_correction_loop(self):
-        mutated = self.spec.replace(
-            "one initial writer plus ONE fresh correction writer",
+        needle = "one initial writer plus up to TWO fresh correction writers, one per fix cycle"
+        self.assertIn(needle, self.spec, "the correction-cap needle must be present to mutate")
+        for replacement in (
             "one initial writer and repeat as needed",
-            1,
-        )
-        self.assertTrue(one_correction_errors(mutated), "an open loop must fail the correction cap")
+            "one initial writer plus up to THREE fresh correction writers",
+        ):
+            with self.subTest(replacement=replacement):
+                mutated = self.spec.replace(needle, replacement, 1)
+                self.assertNotEqual(mutated, self.spec, "the mutation must change the spec")
+                self.assertTrue(one_correction_errors(mutated), "an open loop must fail the correction cap")
+
+    def test_mutation_control_rejects_reduced_or_open_correction_value_space(self):
+        self.assertIn("`0|1|2`", self.spec, "the value-space needle must be present to mutate")
+        for replacement in ("`0|1`", "any non-negative integer"):
+            with self.subTest(replacement=replacement):
+                mutated = self.spec.replace("`0|1|2`", replacement, 1)
+                self.assertNotEqual(mutated, self.spec, "the mutation must change the spec")
+                self.assertTrue(one_correction_errors(mutated), "a wrong value space must fail the cap")
 
     def test_mutation_control_rejects_unbounded_local_batch(self):
         mutated = self.spec.replace(
@@ -531,6 +662,257 @@ class VerificationBudgetContractTest(unittest.TestCase):
         self.assertTrue(verification_budget_errors(code_only))
         native_loop = self.spec.replace("no PM advisor or verifier cycle", "a PM advisor or verifier cycle", 1)
         self.assertTrue(one_correction_errors(native_loop))
+
+
+class CorrectionCycleGatesTest(unittest.TestCase):
+    """Q154 cycle-1 fix: mechanical escalation, operative ledger, and cycle-2 exhaustion."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.spec = SPEC_PATH.read_text(encoding="utf-8")
+        cls.workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
+        cls.overlay = (
+            Path(__file__).resolve().parents[1]
+            / "global-config/prompts/gentle-orchestrator/overlay.md"
+        ).read_text(encoding="utf-8")
+
+    def surfaces(self):
+        return (
+            ("pm-handoff spec", self.spec),
+            ("WORKFLOW.md", self.workflow),
+            ("overlay.md", self.overlay),
+        )
+
+    def test_escalation_check_is_mechanical_and_uses_existing_guard_semantics(self):
+        for name, text in self.surfaces():
+            with self.subTest(surface=name):
+                self.assertEqual(escalation_errors(text), [])
+
+    def test_fix_cycle_ledger_contract_is_operative(self):
+        for name, text in self.surfaces():
+            with self.subTest(surface=name):
+                self.assertEqual(ledger_errors(text), [])
+
+    def test_cycle_2_authorization_is_distinct_from_post_cycle_2_exhaustion(self):
+        needle = (
+            "cycle 2 runs only when cycle 1's targeted recheck finds an unresolved defect "
+            "or a regression on the same finding IDs"
+        )
+        for name, text in self.surfaces():
+            with self.subTest(surface=name):
+                self.assertEqual(exhaustion_errors(text), [])
+                self.assertIn(needle, text, "cycle-2 authorization must be stated explicitly")
+
+    def test_envelope_records_the_fix_cycle_ledger_fields(self):
+        match = re.search(r"```json\n(.*?)```", self.spec, re.DOTALL)
+        assert match is not None, "result envelope must contain a json code fence"
+        payload = json.loads(match.group(1))
+        self.assertIn("fix_cycles", payload)
+        row = payload["fix_cycles"][0]
+        for key in (
+            "cycle_no",
+            "source",
+            "finding_ids",
+            "files_changed",
+            "escalation_check",
+            "test_result",
+            "recheck_verdict",
+        ):
+            self.assertIn(key, row)
+
+    def test_mutation_controls_reject_removed_escalation_rule(self):
+        needles = (
+            "Any hit requires a fresh Gate 1 on the revised plan",
+            "TINY_FIX_DENYLIST_PATH_PATTERNS",
+            "hasExecutableFileTripwire",
+        )
+        for name, text in self.surfaces():
+            for needle in needles:
+                with self.subTest(surface=name, needle=needle):
+                    self.assertIn(needle, text, "the escalation needle must be present to mutate")
+                    mutated = text.replace(needle, "removed")
+                    self.assertNotEqual(mutated, text)
+                    self.assertTrue(escalation_errors(mutated), "removing the escalation rule must fail")
+
+    def test_mutation_controls_reject_incomplete_or_per_cycle_ledger(self):
+        mutations = (
+            ("An empty value is recorded as `none`", "Empty values may be omitted"),
+            ("append ONE complete ledger through `host_plan_write`", "append one ledger per cycle through `host_plan_write`"),
+            ("committed with Gate 2", "committed before Gate 2"),
+        )
+        for name, text in self.surfaces():
+            for old, new in mutations:
+                with self.subTest(surface=name, mutation=old):
+                    self.assertIn(old, text, "the ledger needle must be present to mutate")
+                    mutated = text.replace(old, new)
+                    self.assertNotEqual(mutated, text)
+                    self.assertTrue(ledger_errors(mutated), "a broken ledger contract must fail")
+
+    def test_mutation_controls_reject_collapsed_exhaustion_distinction(self):
+        mutations = (
+            ("counted per unit and never per finding", "counted per finding"),
+            (
+                "a new finding with new finding IDs after cycle 2 also buys no third cycle",
+                "a new finding after cycle 2 buys a third cycle",
+            ),
+            ("Exhaustion applies only after cycle 2", "A blocker during recheck does not buy another round"),
+        )
+        for name, text in self.surfaces():
+            for old, new in mutations:
+                with self.subTest(surface=name, mutation=old):
+                    self.assertIn(old, text, "the exhaustion needle must be present to mutate")
+                    mutated = text.replace(old, new)
+                    self.assertNotEqual(mutated, text)
+                    self.assertTrue(exhaustion_errors(mutated), "a collapsed distinction must fail")
+
+
+class SingleOwningPMSessionTest(unittest.TestCase):
+    """Q154 R8: the master hands each change to ONE owning PM session, on all six surfaces."""
+
+    NEEDLES = (
+        "never starts a second PM for the same change",
+        "owns it from start to finish",
+    )
+    MIRROR_PAIR = (
+        "docs/specs/pm-handoff.md",
+        "global-config/skills/pm-handoff/SKILL.md",
+    )
+    # Surfaces that must STATE the successive-briefs rule (the negative control
+    # below still scans all nine, including the carrier-only sources).
+    REQUIRED_SUCCESSIVE_SURFACES = (
+        "docs/specs/pm-handoff.md",
+        "global-config/skills/pm-handoff/SKILL.md",
+        "pm-odd",
+        "pm-systematic",
+        "opencode.json",
+    )
+
+    @staticmethod
+    def surfaces():
+        root = Path(__file__).resolve().parents[1]
+        config = json.loads((root / "global-config/opencode.json").read_text(encoding="utf-8"))
+        return {
+            "WORKFLOW.md": WORKFLOW_PATH.read_text(encoding="utf-8"),
+            "docs/specs/pm-handoff.md": SPEC_PATH.read_text(encoding="utf-8"),
+            "global-config/skills/pm-handoff/SKILL.md": (
+                root / "global-config/skills/pm-handoff/SKILL.md"
+            ).read_text(encoding="utf-8"),
+            "global-config/skills/workflow-odd-secure/SKILL.md": ODD_SKILL_PATH.read_text(encoding="utf-8"),
+            "global-config/prompts/gentle-orchestrator/overlay.md": (
+                root / "global-config/prompts/gentle-orchestrator/overlay.md"
+            ).read_text(encoding="utf-8"),
+            "opencode.json orchestrator prompt": config["agent"]["gentle-orchestrator"]["prompt"],
+        }
+
+    def ownership_errors(self, surfaces):
+        return [
+            "missing single-owning-PM term on %s: %s" % (name, term)
+            for name, text in surfaces.items()
+            for term in self.NEEDLES
+            if term not in text
+        ]
+
+    def test_rule_is_present_on_every_one_of_the_six_surfaces(self):
+        surfaces = self.surfaces()
+        self.assertEqual(len(surfaces), 6, "the rule is pinned on exactly six surfaces")
+        self.assertEqual(self.ownership_errors(surfaces), [])
+
+    def test_mirror_pair_carries_the_same_owning_pm_section(self):
+        for name in self.MIRROR_PAIR:
+            with self.subTest(surface=name):
+                text = self.surfaces()[name]
+                self.assertIn("## Single owning PM session", text)
+
+    def test_mutation_control_removing_the_rule_from_any_single_surface_fails(self):
+        surfaces = self.surfaces()
+        for name, text in surfaces.items():
+            for needle in self.NEEDLES:
+                with self.subTest(surface=name, needle=needle):
+                    self.assertIn(needle, text, "the needle must be present on %s to mutate it" % name)
+                    mutated = dict(surfaces)
+                    mutated[name] = text.replace(needle, "")
+                    self.assertNotEqual(mutated[name], text, "the mutation must change %s" % name)
+                    errors = self.ownership_errors(mutated)
+                    self.assertTrue(errors, "removing the rule from %s must fail the check" % name)
+                    self.assertTrue(
+                        any(error.startswith("missing single-owning-PM term on %s:" % name) for error in errors),
+                        "the failure must name the mutated surface %s: %r" % (name, errors),
+                    )
+
+    @staticmethod
+    def pm_prompts():
+        root = Path(__file__).resolve().parents[1]
+        config = json.loads((root / "global-config/opencode.json").read_text(encoding="utf-8"))
+        return {
+            name: config["agent"][name]["prompt"]
+            for name in ("pm-odd", "pm-systematic")
+        }
+
+    @staticmethod
+    def config_text():
+        root = Path(__file__).resolve().parents[1]
+        return (root / "global-config/opencode.json").read_text(encoding="utf-8")
+
+    def owning_surfaces(self):
+        """Every real surface that carries the owning-PM-session rule."""
+        surfaces = dict(self.surfaces())
+        surfaces.update(self.pm_prompts())
+        surfaces["opencode.json"] = self.config_text()
+        return surfaces
+
+    def test_no_blanket_one_unit_per_pm_session_claim_survives(self):
+        surfaces = self.owning_surfaces()
+        self.assertEqual(len(surfaces), 9, "nine real surfaces carry the owning-PM rule")
+        for name, text in surfaces.items():
+            with self.subTest(surface=name):
+                self.assertEqual(blanket_session_claim_errors(text), [])
+
+    def test_successive_briefs_rule_replaces_the_blanket_claim(self):
+        surfaces = self.owning_surfaces()
+        for name in self.REQUIRED_SUCCESSIVE_SURFACES:
+            with self.subTest(surface=name):
+                self.assertEqual(successive_briefs_errors(surfaces[name]), [])
+        for name in ("docs/specs/pm-handoff.md", "global-config/skills/pm-handoff/SKILL.md"):
+            with self.subTest(surface=name, needle="planning is the first brief"):
+                self.assertIn("run in the owning PM session as the FIRST of its successive briefs", surfaces[name])
+                self.assertIn("own work-unit commit before implementation units begin", surfaces[name])
+
+    def test_blanket_claim_and_deleted_true_claim_mutations_are_detected(self):
+        surfaces = self.owning_surfaces()
+        for name, text in surfaces.items():
+            for phrase in FORBIDDEN_BLANKET_SESSION_CLAIMS:
+                with self.subTest(surface=name, mutation=phrase):
+                    mutated = text + "\n" + phrase + "\n"
+                    self.assertIn(
+                        "forbidden blanket PM-session claim: " + phrase,
+                        blanket_session_claim_errors(mutated),
+                        "injecting %r into %s must be reported" % (phrase, name),
+                    )
+            with self.subTest(surface=name, mutation="unscoped exactly-one-work-unit"):
+                mutated = text + "\nThe coordinator handles exactly one work unit per dispatch.\n"
+                self.assertTrue(
+                    any("brief-scoped" in error for error in blanket_session_claim_errors(mutated)),
+                    "an unscoped exactly-one-work-unit claim in %s must be reported" % name,
+                )
+        for name in self.REQUIRED_SUCCESSIVE_SURFACES:
+            text = surfaces[name]
+            for term in SUCCESSIVE_BRIEFS_TERMS:
+                with self.subTest(surface=name, mutation="removed " + term):
+                    self.assertIn(term, text, "the successive-briefs term must be present in %s" % name)
+                    mutated = text.replace(term, "")
+                    self.assertNotEqual(mutated, text)
+                    self.assertIn(
+                        "missing successive-briefs term: " + term,
+                        successive_briefs_errors(mutated),
+                        "deleting %r from %s must be reported" % (term, name),
+                    )
+            with self.subTest(surface=name, mutation="deleted true brief claim"):
+                self.assertIn(TRUE_BRIEF_CLAIM, text, "the true brief claim must be present in %s" % name)
+                mutated = text.replace(TRUE_BRIEF_CLAIM, "a whole feature")
+                self.assertTrue(
+                    any("brief-scoped" in error for error in successive_briefs_errors(mutated)),
+                    "lazily deleting the true brief-scoped claim in %s must be reported" % name,
+                )
 
 
 if __name__ == "__main__":

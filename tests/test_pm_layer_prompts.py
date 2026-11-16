@@ -25,6 +25,7 @@ Run: python3 -m unittest tests/test_pm_layer_prompts.py -v
 """
 
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -95,6 +96,29 @@ PM_PLANNER_MISPLACED = (
     "planner bullet is not immediately after the tiny-fix paragraph and before "
     "the search-contract marker"
 )
+
+# Q154: the two-cycle correction cap the PM enforces and records.
+PM_CAP_SENTENCE = (
+    "The unit's correction cap is `FIX_CYCLE_CAP = 2` fix cycles; past the cap "
+    "return `NEEDS_INPUT`."
+)
+
+# Q154 cycle-2 fix: the owning PM session persists across SUCCESSIVE per-unit
+# briefs, so a blanket one-unit-per-session claim is false. "exactly one work
+# unit" stays true only for a single brief, which is why each occurrence must sit
+# in a brief-scoped clause.
+PM_SUCCESSIVE_TERMS = (
+    "SUCCESSIVE per-unit briefs",
+    "session ownership never merges counters",
+)
+PM_FORBIDDEN_SESSION_CLAIMS = (
+    "one unit per PM session",
+    "Keep one unit per PM session",
+    "coordinator for exactly one",
+)
+PM_TRUE_BRIEF_CLAIM = "exactly one work unit"
+# Accepted only in its exact brief-scoped form; any other prefix is blanket.
+PM_TRUE_BRIEF_PREFIXES = ("brief is ", "brief is still ")
 
 
 def assert_no_old_planning_blocking_wording(prompt):
@@ -193,6 +217,49 @@ def planner_handoff_gaps(data, agents=AGENT_NAMES):
     return gaps
 
 
+def pm_cap_gaps(data, agents=AGENT_NAMES):
+    """Return (agent, reason) for each PM prompt violating the correction-cap contract."""
+    gaps = []
+    for name in agents:
+        prompt = prompt_of(data, name)
+        if prompt is None:
+            gaps.append((name, "agent key absent or prompt not a string"))
+            continue
+        occurrences = prompt.count(PM_CAP_SENTENCE)
+        if occurrences != 1:
+            gaps.append((name, f"correction-cap sentence occurs {occurrences} times, not exactly once"))
+    return gaps
+
+
+def session_scope_gaps(data, agents=AGENT_NAMES):
+    """Return (agent, reason) for each PM prompt that keeps a blanket session claim.
+
+    The owning session hosts several successive briefs, so the blanket phrases are
+    forbidden. The true brief-scoped claim must survive, so a lazy deletion of the
+    whole sentence is reported too.
+    """
+    gaps = []
+    for name in agents:
+        prompt = prompt_of(data, name)
+        if prompt is None:
+            gaps.append((name, "agent key absent or prompt not a string"))
+            continue
+        for term in PM_SUCCESSIVE_TERMS:
+            if term not in prompt:
+                gaps.append((name, "missing successive-briefs term: " + term))
+        for phrase in PM_FORBIDDEN_SESSION_CLAIMS:
+            if phrase in prompt:
+                gaps.append((name, "forbidden blanket PM-session claim: " + phrase))
+        matches = list(re.finditer(PM_TRUE_BRIEF_CLAIM, prompt))
+        scoped = [m for m in matches if prompt[:m.start()].endswith(PM_TRUE_BRIEF_PREFIXES)]
+        unscoped = [m for m in matches if m not in scoped]
+        if unscoped:
+            gaps.append((name, "blanket 'exactly one work unit' claim is not brief-scoped"))
+        if not scoped:
+            gaps.append((name, "missing brief-scoped claim: " + PM_TRUE_BRIEF_CLAIM))
+    return gaps
+
+
 def probe(path=CONFIG_PATH):
     """Presence probe: one (agent, needle, present) triple per checked needle."""
     data = load_config(path)
@@ -255,6 +322,14 @@ class RealConfig(unittest.TestCase):
         gaps = planner_handoff_gaps(self.data)
         self.assertEqual(gaps, [], f"PM Planner handoff gaps: {gaps}")
 
+    def test_each_pm_prompt_carries_the_two_cycle_correction_cap(self):
+        gaps = pm_cap_gaps(self.data)
+        self.assertEqual(gaps, [], f"PM correction-cap gaps: {gaps}")
+
+    def test_each_pm_prompt_accepts_successive_unit_briefs(self):
+        gaps = session_scope_gaps(self.data)
+        self.assertEqual(gaps, [], f"PM session-scope gaps: {gaps}")
+
     def test_each_pm_prompt_pins_route_marker_and_envelope_discipline(self):
         needles = (
             "only for a genuinely tiny side fix found mid-unit",
@@ -293,6 +368,8 @@ class PositiveControl(unittest.TestCase):
             + " ".join(
                 (*PM_ANCHOR_NEEDLES, PM_PLANNING_SKIP_NEEDLE, PM_SKILL_NEEDLE, PM_TINY_FIX_INSTRUCTION)
             )
+            + "\n\n"
+            + PM_CAP_SENTENCE
             + "\n\n"
             + PM_PLANNER_BLOCK
         )
@@ -395,6 +472,19 @@ class PositiveControl(unittest.TestCase):
         self.assertEqual(len(missing), len(ORCHESTRATOR_NEEDLES) + len(PM_ANCHOR_NEEDLES))
         self.assertEqual({agent for agent, _, _ in missing}, {ORCHESTRATOR, "pm-odd"})
 
+    def test_missing_correction_cap_sentence_is_reported(self):
+        for name in AGENT_NAMES:
+            data = self._synthetic()
+            prompt = data["agent"][name]["prompt"]
+            assert prompt is not None, f"agent {name!r} prompt must be a string"
+            self.assertIn(PM_CAP_SENTENCE, prompt)
+            data["agent"][name]["prompt"] = prompt.replace(PM_CAP_SENTENCE, "", 1)
+            with self.subTest(agent=name):
+                self.assertIn(
+                    (name, "correction-cap sentence occurs 0 times, not exactly once"),
+                    pm_cap_gaps(data),
+                )
+
     def test_missing_planner_bullet_is_reported(self):
         for name in AGENT_NAMES:
             data = self._synthetic()
@@ -465,6 +555,46 @@ class PositiveControl(unittest.TestCase):
         )
         gaps = planner_handoff_gaps(data)
         self.assertIn(("pm-odd", PM_PLANNER_MISPLACED), gaps)
+
+    def test_injected_blanket_session_claim_is_reported_for_both_pms(self):
+        # Mutation proof: the negative control is non-vacuous on every forbidden
+        # phrase, injected as an appended sentence in each real PM prompt.
+        base = load_config()
+        self.assertEqual(session_scope_gaps(base), [], "the real prompts must be clean first")
+        for name in AGENT_NAMES:
+            for phrase in PM_FORBIDDEN_SESSION_CLAIMS:
+                with self.subTest(agent=name, phrase=phrase):
+                    data = load_config()
+                    prompt = data["agent"][name]["prompt"]
+                    data["agent"][name]["prompt"] = prompt + " " + phrase + "."
+                    self.assertIn(
+                        (name, "forbidden blanket PM-session claim: " + phrase),
+                        session_scope_gaps(data),
+                    )
+
+    def test_unscoped_exactly_one_work_unit_claim_is_reported(self):
+        data = load_config()
+        prompt = data["agent"]["pm-odd"]["prompt"]
+        data["agent"]["pm-odd"]["prompt"] = (
+            prompt + " The coordinator owns exactly one work unit for the whole change."
+        )
+        self.assertTrue(
+            any("brief-scoped" in reason for _, reason in session_scope_gaps(data)),
+            "an unscoped exactly-one-work-unit sentence must be reported",
+        )
+
+    def test_removed_successive_briefs_rule_is_reported(self):
+        for name in AGENT_NAMES:
+            for term in PM_SUCCESSIVE_TERMS:
+                with self.subTest(agent=name, term=term):
+                    data = load_config()
+                    prompt = data["agent"][name]["prompt"]
+                    self.assertIn(term, prompt, "the successive-briefs term must be present to mutate")
+                    data["agent"][name]["prompt"] = prompt.replace(term, "", 1)
+                    self.assertIn(
+                        (name, "missing successive-briefs term: " + term),
+                        session_scope_gaps(data),
+                    )
 
 
 if __name__ == "__main__":
