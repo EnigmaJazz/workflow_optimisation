@@ -13,7 +13,7 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
 - Explore the repository with Haiku subagents.
 - Delegate to Tier 4 (Codex) and Tier 5 (the OpenCode `gentle-orchestrator`) by the procedure under "Delegating" below.
 - Draft the Tier 3 prompt and open its TUI; the owner enters it (D12).
-- Use the advisor to review the final plan before delegating and to judge between competing plans (D18).
+- Use the advisor only at the D18 points: stuck, a plan conflict the evidence does not settle, and final acceptance of a large or high-risk plan. It is not used automatically on every plan.
 - Make the first evaluation of returned work.
 - Merge the repository's worktrees and branches (D35): from its own checkout, never inside one another live session is using. Conflicts, regenerated files and re-pinned digests are Tier 2's to resolve and verify.
 - Create V2 worktrees only under `~/ai-workspace/worktrees/<project>/` (D36), the root the sandbox can reach.
