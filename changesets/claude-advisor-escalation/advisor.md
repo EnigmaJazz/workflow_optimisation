@@ -8,7 +8,8 @@ replaces the harness's default advice to consult before starting and before decl
 
 1. **Stuck.** The same failure, error or typed refusal returns after a change meant to fix it; a
    retry hook fires (for example a "Jev-retry" notice); or a second dispatch round on one blocker
-   brought no new evidence.
+   brought no new evidence. A retry hook counts only when the cause is not already known: a known,
+   self-inflicted failure (for example a command that killed its own shell) is fixed, not escalated.
 2. **A genuine discrepancy between recommended plans.** Two plans, designs or pieces of advice
    conflict and the evidence in hand does not settle which is right.
 3. **Final acceptance of a plan for a big change.** Before a large or high-risk plan is locked and
