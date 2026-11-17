@@ -64,6 +64,47 @@ const checks = new Function("cfgPerm", "show", `${source}\nreturn {${functionNam
 const { agent, permission: globalPermissions } = config;
 const allowedAgents = ["gentle-orchestrator", "pm-odd", "pm-systematic"];
 
+// Q156: the five capture keys leave gatedHostMutations for an explicit allowed
+// list. Assert the absence and extract the parallel declaration.
+const reviewCaptureKeys = [
+  "host_review_capture_result",
+  "host_review_capture_unachievable",
+  "host_review_capture_correction_plan",
+  "host_review_capture_refuter",
+  "host_review_capture_validation",
+];
+const captureDeclarations = [...verifier.matchAll(/const\s+([A-Za-z_$][\w$]*)=\[([^\[\]]*)\]/g)].filter((match) => {
+  const values = [...match[2].matchAll(/"([^"]+)"/g)].map((value) => value[1]);
+  return values.length === reviewCaptureKeys.length && reviewCaptureKeys.every((key) => values.includes(key));
+});
+assert.equal(captureDeclarations.length, 1, "the verifier must declare exactly one explicit capture allowed list");
+const captureAllowedName = captureDeclarations[0][1];
+for (const key of reviewCaptureKeys) assert.ok(!gated.includes(key), `${key} must leave gatedHostMutations for the explicit allowed list`);
+const relaySweepLine = verifier.split("\n").find((line) => line.includes("RELAY_TOOL_EXPOSED"));
+const lensSweepLine = verifier.split("\n").find((line) => line.includes("GENTLE_AI_V3_4_PROVIDER_TASK_TOOL_EXPOSED"));
+assert.ok(relaySweepLine && relaySweepLine.includes(captureAllowedName), "relay sweep must join the capture allowed list");
+assert.ok(lensSweepLine && lensSweepLine.includes(captureAllowedName), "lens sweep must join the capture allowed list");
+for (const name of allowedAgents) {
+  for (const key of reviewCaptureKeys) assert.equal(agent[name].permission[key], "allow", `${name}.${key} must be allow`);
+  assert.equal(agent[name].permission.host_git_commit, "ask", `${name}.host_git_commit must stay ask`);
+}
+for (const key of reviewCaptureKeys) assert.equal(globalPermissions[key], "deny", `${key} must stay denied globally`);
+for (const [name, configured] of Object.entries(agent)) {
+  if (allowedAgents.includes(name)) continue;
+  for (const key of reviewCaptureKeys) {
+    const resolved = configured.permission?.[key] ?? globalPermissions[key];
+    assert.equal(resolved, "deny", `${name}.${key} must resolve to deny`);
+  }
+}
+for (const key of reviewCaptureKeys) {
+  for (const value of ["ask", "allow"]) {
+    const synthetic = `synthetic-${value}-capture-agent`;
+    const failures = checks.hostReviewNewGrantSweepFailures({ [synthetic]: { permission: { [key]: value } } });
+    assert.equal(failures.length, 1, `${key}=${value} capture sweep control must fire once`);
+    assert.equal(failures[0], `HOST_REVIEW_NEW_GRANT_OUTSIDE_ALLOWLIST: ${synthetic}.${key}`, `${key}=${value} capture sweep control message`);
+  }
+}
+
 assert.equal(globalPermissions.host_review_pipeline_run, "deny");
 assert.equal(globalPermissions.host_review_persist, "deny");
 assert.equal(globalPermissions.host_review_assess, "deny");

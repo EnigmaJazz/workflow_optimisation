@@ -1100,10 +1100,15 @@ const acknowledgeAskProbe=hostReviewAcknowledgeAllowFailures({permission:{host_r
 if (!acknowledgeAskProbe.some(failure=>failure.includes("HOST_REVIEW_ACKNOWLEDGE_APPROVED_NOT_ALLOW"))) fail("HOST_REVIEW_ACKNOWLEDGE_APPROVED_ASK_POSITIVE_CONTROL_FAILED")
 
 const registeredHostReads=["host_review_mode_status","host_review_status","host_review_lens_context","host_sandbox_result"]
-const gatedHostMutations=["host_review_diff_read","host_git_commit","host_git_push","host_gh_issue_create","host_plan_append","host_register_project","host_review_start","host_review_materialize","host_review_pipeline_run","host_review_persist","host_review_capture_result","host_review_capture_unachievable","host_review_acknowledge_approved","host_review_capture_correction_plan","host_review_capture_refuter","host_review_capture_validation","host_review_validate","host_review_recover","host_sandbox_result_install","host_git_clear_commit_intent"]
+const gatedHostMutations=["host_review_diff_read","host_git_commit","host_git_push","host_gh_issue_create","host_plan_append","host_register_project","host_review_start","host_review_materialize","host_review_pipeline_run","host_review_persist","host_review_acknowledge_approved","host_review_validate","host_review_recover","host_sandbox_result_install","host_git_clear_commit_intent"]
+// Q156: the five native-review correction capture grants left gatedHostMutations
+// for this explicit allowed list, so the coordinators can record review
+// corrections without a per-call prompt. The top-level default stays `deny`, so a
+// deleted or renamed key still fails closed, and no relay or lens agent holds any.
+const hostReviewCaptureMutations=["host_review_capture_result","host_review_capture_unachievable","host_review_capture_correction_plan","host_review_capture_refuter","host_review_capture_validation"]
 const retiredHostOperations=["host_sdd_verify_validate","host_sdd_attempt_status","host_sdd_attempt_acquire","host_sdd_attempt_begin","host_sdd_attempt_rescope","host_sdd_attempt_finish","host_sdd_attempt_reset","host_sdd_attempt_settle","host_sdd_attempt_grant","host_sdd_archive_compose","host_sdd_status","host_sdd_continue","host_sdd_task_result"]
 for (const name of registeredHostReads) if (gp[name]!=="allow") fail(`HOST_READ_PERMISSION_MISMATCH: ${name}`)
-for (const name of [...gatedHostMutations,...retiredHostOperations]) if (gp[name]!=="deny") fail(`HOST_MUTATION_OR_RETIRED_DEFAULT_NOT_DENY: ${name}`)
+for (const name of [...gatedHostMutations,...hostReviewCaptureMutations,...retiredHostOperations]) if (gp[name]!=="deny") fail(`HOST_MUTATION_OR_RETIRED_DEFAULT_NOT_DENY: ${name}`)
 for (const name of ["host_system","host_service_status","host_service_logs","host_tailscale_status","host_memory","host_disk_usage","host_network_listeners","host_process_list","host_docker_list","host_docker_logs"]) if (gp[name]==="allow") fail(`UNREGISTERED_HOST_INSPECTION_ADVERTISED: ${name}`)
 
 function cfgTool(agent,t) { return agent?.tools && typeof agent.tools==="object" ? agent.tools[t] : undefined }
@@ -1395,7 +1400,7 @@ function hostReviewNewGrantSweepFailures(agents) {
   const failures=[]
   for (const [name,agent] of Object.entries(agents??{})) {
     if (allowed.has(name)) continue
-    for (const tool of ["host_review_assess","host_review_diff_read","host_review_pipeline_run","host_review_persist"]) {
+    for (const tool of ["host_review_assess","host_review_diff_read","host_review_pipeline_run","host_review_persist","host_review_capture_result","host_review_capture_unachievable","host_review_capture_correction_plan","host_review_capture_refuter","host_review_capture_validation"]) {
       if (agent?.permission && typeof agent.permission==="object" && Object.prototype.hasOwnProperty.call(agent.permission,tool)) failures.push(`HOST_REVIEW_NEW_GRANT_OUTSIDE_ALLOWLIST: ${name}.${tool}`)
     }
   }
@@ -1406,6 +1411,35 @@ for (const tool of ["host_review_pipeline_run","host_review_persist"]) {
   const probe=hostReviewNewGrantSweepFailures({"synthetic-fourth-agent":{permission:{[tool]:tool==="host_review_pipeline_run"?"allow":"ask"}}})
   if (!probe.includes(`HOST_REVIEW_NEW_GRANT_OUTSIDE_ALLOWLIST: synthetic-fourth-agent.${tool}`)) fail(`HOST_REVIEW_NEW_GRANT_SWEEP_POSITIVE_CONTROL_FAILED: ${tool}`)
 }
+// Q156: the five capture grants are allowed only for the coordinator set. These
+// predicates keep literal inventories because the extracted verifier-harness
+// tests load them without the top-level declarations; the drift controls below
+// keep those literals tied to the explicit hostReviewCaptureMutations list.
+function hostReviewCaptureGlobalDefaultFailures(name,value) {
+  return value==="deny" ? [] : [`HOST_REVIEW_CAPTURE_GLOBAL_DEFAULT_NOT_DENY: ${name}=${show(value)}`]
+}
+function hostReviewCaptureGrantFailures(name,agent) {
+  const failures=[]
+  const permission=agent?.permission
+  const granted=permission && typeof permission==="object" && !Array.isArray(permission) ? permission : {}
+  for (const tool of ["host_review_capture_result","host_review_capture_unachievable","host_review_capture_correction_plan","host_review_capture_refuter","host_review_capture_validation"]) {
+    if (!Object.prototype.hasOwnProperty.call(granted,tool) || granted[tool]!=="allow") failures.push(`HOST_REVIEW_CAPTURE_NOT_ALLOW: ${name}.${tool}`)
+  }
+  return failures
+}
+for (const name of hostReviewCaptureMutations) for (const failure of hostReviewCaptureGlobalDefaultFailures(name,gp[name])) fail(failure)
+for (const name of coordinatorAgents) for (const failure of hostReviewCaptureGrantFailures(name,deployedAgents[name])) fail(failure)
+for (const name of hostReviewCaptureMutations) if (gatedHostMutations.includes(name)) fail(`HOST_REVIEW_CAPTURE_STILL_GATED: ${name}`)
+const captureGlobalDefaultProbe=hostReviewCaptureGlobalDefaultFailures("host_review_capture_result","ask")
+if (!captureGlobalDefaultProbe.includes('HOST_REVIEW_CAPTURE_GLOBAL_DEFAULT_NOT_DENY: host_review_capture_result="ask"')) fail("HOST_REVIEW_CAPTURE_GLOBAL_DEFAULT_POSITIVE_CONTROL_FAILED")
+if (hostReviewCaptureGlobalDefaultFailures("host_review_capture_result",undefined).length!==1) fail("HOST_REVIEW_CAPTURE_GLOBAL_DEFAULT_DELETION_POSITIVE_CONTROL_FAILED")
+const captureGrantOmitted=hostReviewCaptureGrantFailures("synthetic-capture-omitted",{permission:{}})
+if (captureGrantOmitted.length!==hostReviewCaptureMutations.length) fail("HOST_REVIEW_CAPTURE_GRANT_OMITTED_POSITIVE_CONTROL_FAILED")
+const captureGrantWrong=hostReviewCaptureGrantFailures("synthetic-capture-wrong",{permission:Object.fromEntries(hostReviewCaptureMutations.map((name)=>[name,"ask"]))})
+if (captureGrantWrong.length!==hostReviewCaptureMutations.length) fail("HOST_REVIEW_CAPTURE_GRANT_VALUE_POSITIVE_CONTROL_FAILED")
+const captureSweepDrift=hostReviewNewGrantSweepFailures(Object.fromEntries(hostReviewCaptureMutations.map((name)=>[`synthetic-drift-${name}`,{permission:{[name]:"deny"}}])))
+if (captureSweepDrift.length!==hostReviewCaptureMutations.length) fail("HOST_REVIEW_CAPTURE_SWEEP_INVENTORY_DRIFT")
+console.log("   ok: host_review_capture_* grants are allowed only for the coordinator set")
 function pmIdentityFailures(agents,handoff) {
   const failures=[]
   const routes={"pm-odd":"workflow-odd-secure","pm-systematic":"workflow-systematic"}
@@ -2165,12 +2199,12 @@ for (const [name,a] of Object.entries(deployedAgents)) {
 for (const name of ["asi-review-risk","asi-review-resilience","asi-review-readability","asi-review-reliability","asi-review-refuter","asi-review-validator"]) {
   const relay=deployedAgents[name]
   if (!relay || relay.mode!=="subagent" || relay.hidden!==true || cfgTool(relay,"*")!==false || cfgPerm(relay,"ctx_memory")!=="deny" || cfgPerm(relay,"task")?.["*"]!=="deny") fail(`RELAY_AGENT_ISOLATION_MISMATCH: ${name}`)
-  for (const t of [...registeredHostReads,...gatedHostMutations,"read","bash","edit","write","sandbox_read","sandbox_bash"]) if (cfgTool(relay,t)===true || cfgPerm(relay,t)==="allow" || cfgPerm(relay,t)==="ask") fail(`RELAY_TOOL_EXPOSED: ${name}.${t}`)
+  for (const t of [...registeredHostReads,...gatedHostMutations,...hostReviewCaptureMutations,"read","bash","edit","write","sandbox_read","sandbox_bash"]) if (cfgTool(relay,t)===true || cfgPerm(relay,t)==="allow" || cfgPerm(relay,t)==="ask") fail(`RELAY_TOOL_EXPOSED: ${name}.${t}`)
 }
 for (const name of ["review-risk","review-resilience","review-readability","review-reliability"]) {
   const lens=deployedAgents[name]
   if (!lens || lens.mode!=="subagent" || lens.hidden!==true || cfgTool(lens,"*")!==false || cfgPerm(lens,"ctx_memory")!=="deny") fail(`GENTLE_AI_V3_4_PROVIDER_TASK_AGENT_ISOLATION_MISMATCH: ${name}`)
-  for (const t of [...registeredHostReads,...gatedHostMutations,"read","bash","edit","write","task","sandbox_read","sandbox_bash"]) if (cfgTool(lens,t)===true || cfgPerm(lens,t)==="allow" || cfgPerm(lens,t)==="ask") fail(`GENTLE_AI_V3_4_PROVIDER_TASK_TOOL_EXPOSED: ${name}.${t}`)
+  for (const t of [...registeredHostReads,...gatedHostMutations,...hostReviewCaptureMutations,"read","bash","edit","write","task","sandbox_read","sandbox_bash"]) if (cfgTool(lens,t)===true || cfgPerm(lens,t)==="allow" || cfgPerm(lens,t)==="ask") fail(`GENTLE_AI_V3_4_PROVIDER_TASK_TOOL_EXPOSED: ${name}.${t}`)
 }
 
 const researcher=deployedAgents["explore"]
@@ -2201,6 +2235,11 @@ else {
    const acknowledgeOmitted=hostReviewAcknowledgeAllowFailures({permission:{}})
    if (!acknowledgeOmitted.length) fail("HOST_REVIEW_ACKNOWLEDGE_APPROVED_OMITTED_POSITIVE_CONTROL_FAILED")
   if (cfgPerm(orch,"host_review_start")!=="allow") fail(`ORCHESTRATOR_HOST_REVIEW_START_NOT_ALLOW: ${show(cfgPerm(orch,"host_review_start"))}`)
+  for (const name of hostReviewCaptureMutations) if (cfgPerm(orch,name)!=="allow") fail(`ORCHESTRATOR_HOST_REVIEW_CAPTURE_NOT_ALLOW: ${name}=${show(cfgPerm(orch,name))}`)
+  const captureOrchestratorOmitted=hostReviewCaptureGrantFailures("gentle-orchestrator",{permission:{}})
+  if (captureOrchestratorOmitted.length!==hostReviewCaptureMutations.length) fail("ORCHESTRATOR_HOST_REVIEW_CAPTURE_OMITTED_POSITIVE_CONTROL_FAILED")
+  const captureOrchestratorWrong=hostReviewCaptureGrantFailures("gentle-orchestrator",{permission:{host_review_capture_result:"ask"}})
+  if (!captureOrchestratorWrong.includes("HOST_REVIEW_CAPTURE_NOT_ALLOW: gentle-orchestrator.host_review_capture_result")) fail("ORCHESTRATOR_HOST_REVIEW_CAPTURE_VALUE_POSITIVE_CONTROL_FAILED")
   for (const failure of hostReviewMaterializeExceptionFailures(gatedHostMutations,orch)) fail(failure)
   for (const failure of hostReviewPipelineRunExceptionFailures(gatedHostMutations,orch)) fail(failure)
   for (const name of retiredHostOperations) if (cfgPerm(orch,name)!=="deny") fail(`ORCHESTRATOR_RETIRED_HOST_TOOL_EXPOSED: ${name}`)

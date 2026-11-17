@@ -38,7 +38,7 @@ CURRENT_PROMPT_SHA256 = "d2971f9c5f78bd895e5b304e784731fec75ffd3d3027a0b0c6e2ea3
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
 # Q151 moved `advisor-spec-post` to LongCat 2.0 and `advisor-evidence` to Muse Spark 1.3 Contributor.
-NONPROMPT_CONFIG_SHA256 = "b1035f58bdee30c40a3c99df32853b463daa5ccd7bc769bce9e59f74d0c9e0c0"
+NONPROMPT_CONFIG_SHA256 = "224d0a65117b8fe01cd73fa8de1598c0b5c2313cf49157c7f24392f1d64141a3"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",
