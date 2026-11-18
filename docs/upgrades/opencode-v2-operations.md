@@ -251,7 +251,7 @@ AFT is the one plugin with a V2-only version, set in `V2_PLUGIN_VERSIONS` (`scri
 
 - The shared source (`global-config/opencode.json`, `global-config/tui.json`) pins
   `@cortexkit/aft-opencode@0.62.0` exactly, because V1 (the rollback) was proven with it.
-- `V2_PLUGIN_VERSIONS` maps AFT to **0.63.5**, so the derived V2 config carries `@cortexkit/aft-opencode@~0.63.5`
+- `V2_PLUGIN_VERSIONS` maps AFT to **0.66.0**, so the derived V2 config carries `@cortexkit/aft-opencode@~0.66.0`
   and `derive` prints a note saying V2 runs it. Being a `~x.y.z` range, it takes patch updates through
   `v2-plugin-autoupdate.py` like the other plugins; a minor or major move is a deliberate edit of that map.
 - OpenCode 2.2.1+ rejected every 0.62.0 tool (cortexkit/aft#1141). 0.63.x carries the fix, so
@@ -262,6 +262,7 @@ AFT is the one plugin with a V2-only version, set in `V2_PLUGIN_VERSIONS` (`scri
   the 0.63.5 binary starts under `opencode-v2-secure.json`; the same probe on 0.63.4 fails with
   "cannot acquire storage lease". This was a binary-start probe only: confirm after the restart with the
   preflight "tool registration" check and one real AFT call.
+- Checked 2026-11-18: 0.66.0 loads and runs AFT tools under the V2 profile (isolated test), with a one-time index and call-graph rebuild on first start.
 
 ## Who runs what
 
@@ -282,7 +283,7 @@ proxy key or a token; when a probe needs it, read it from the systemd manager as
 | A `derive --apply` made things worse | Each replaced file has a `.bak-<timestamp>` beside it in the derived root (`scripts/derive-v2-config.py:417-421`). Copy them back, then restart. Nothing was deleted. |
 | A unit file was applied by a set | `python3 scripts/changeset.py revert --journal <journal-root>/opencode-v2-units/<run>/journal.jsonl --journal-root backups/changesets --allow-root ~/.config/systemd/user`, newest journal first, then `systemctl --user daemon-reload`. A hand-edited unit is reported as `drift` and left alone. |
 | A plugin update broke the server | `v2-plugin-autoupdate.py` rolls itself back (exit 4) and pins the previous exact version. For a manual pin, `git revert` the pin commit (or approve a different version with `plugin_pins.py`), then `derive --apply` and restart. |
-| AFT 0.63.5 misbehaves on V2 | Set `V2_PLUGIN_VERSIONS` back to `{}`, `derive --apply`, run `patch-aft-v2-schema.py <plugin-dir> --apply` on the 0.62.0 cache copy, restart. |
+| AFT 0.66.0 misbehaves on V2 | Set `V2_PLUGIN_VERSIONS` back to `{"@cortexkit/aft-opencode": "0.63.5"}`, `derive --apply`, restart. Per the AFT 0.64 release notes (not tested here), 0.64+ builds a new index store and leaves the pre-0.64 index folders in place, which 0.63.5 reuses, so do not run `aft cache prune-legacy` while 0.63.5 is the rollback. If 0.63.5 still refuses or fails on its index after rollback, remove its index folders so it rebuilds them. The 0.62.0 schema patch route applies only to a rollback to 0.62.0. |
 | The whole stack | Stop V2 (`systemctl --user stop secure-opencode-v2.service opencode-perm-v2.service`), start V1 (`systemctl --user start secure-opencode.service opencode-perm.service`), then `bash verify-workflow.sh < /dev/null`. V1's files were never changed by any V2 operation. |
 | Data | V1's `opencode.db` was only read by the swap and stayed the archive; after the cutover V2 writes its own copy under `~/.local/share/opencode-v2/data/opencode/`, so V1 does not see V2-era sessions. The database-level recovery commands belong to [`opencode-v2-cutover.md`](opencode-v2-cutover.md) ("Recovery"). |
 

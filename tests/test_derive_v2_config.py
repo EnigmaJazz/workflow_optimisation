@@ -469,12 +469,12 @@ class V2PluginVersions(unittest.TestCase):
     def setUp(self):
         self.m = load()
 
-    def test_v2_runs_aft_0635_while_v1_keeps_the_shared_pin(self):
-        # 0.63.4 exited in the V2 nono profile (storage lease opened "/"); 0.63.5 starts there (cortexkit/aft#1245).
-        self.assertEqual(self.m.V2_PLUGIN_VERSIONS, {"@cortexkit/aft-opencode": "0.63.5"})
+    def test_v2_runs_aft_0660_while_v1_keeps_the_shared_pin(self):
+        # 0.66.0 checked 2026-11-18 under nono with the V2 profile (isolated test); 0.63.5 remains the rollback.
+        self.assertEqual(self.m.V2_PLUGIN_VERSIONS, {"@cortexkit/aft-opencode": "0.66.0"})
         out, notes = self.m.derive_plugins(["@cortexkit/aft-opencode@0.62.0", "@fro.bot/systematic@3.27.2"])
-        self.assertEqual(out, ["@cortexkit/aft-opencode@~0.63.5", "@fro.bot/systematic@~3.27.2"])
-        self.assertTrue(any("aft-opencode: V2 runs 0.63.5" in n and "0.62.0 for V1" in n for n in notes))
+        self.assertEqual(out, ["@cortexkit/aft-opencode@~0.66.0", "@fro.bot/systematic@~3.27.2"])
+        self.assertTrue(any("aft-opencode: V2 runs 0.66.0" in n and "0.62.0 for V1" in n for n in notes))
 
     def test_an_override_still_moves_v2_ahead_of_the_shared_pin_on_v2_only(self):
         self.m.V2_PLUGIN_VERSIONS = {"@cortexkit/aft-opencode": "0.63.4"}
