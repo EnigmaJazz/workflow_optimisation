@@ -1,0 +1,18 @@
+{
+  "schema": "workflow-changeset/v1",
+  "id": "claude-delegation-d40",
+  "description": "Global Claude rule: add the D40 right-sized implementation route to Tier 2 delegation.",
+  "ops": [
+    {
+      "op": "file_remove",
+      "file": "~/.claude/rules/delegation.md",
+      "expect_sha256": "d179d95828a3eaeeff333300d3b869aa9fcb11c6068887295fb5b5d37c749f57"
+    },
+    {
+      "op": "file_create",
+      "file": "~/.claude/rules/delegation.md",
+      "content_file": "delegation.md",
+      "mode": "0644"
+    }
+  ]
+}
