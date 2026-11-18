@@ -38,7 +38,8 @@ CURRENT_PROMPT_SHA256 = "d2971f9c5f78bd895e5b304e784731fec75ffd3d3027a0b0c6e2ea3
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
 # Q151 moved `advisor-spec-post` to LongCat 2.0 and `advisor-evidence` to Muse Spark 1.3 Contributor.
-NONPROMPT_CONFIG_SHA256 = "224d0a65117b8fe01cd73fa8de1598c0b5c2313cf49157c7f24392f1d64141a3"
+# Q157 rewrote the planner description/prompt and the pm-odd, pm-systematic and advisor-spec-pre prompts.
+NONPROMPT_CONFIG_SHA256 = "d5d477cf037b5e5c8f3569e6330947ac84e05e96a7a6f0bdf8b83e680ba3d9aa"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",
@@ -1057,7 +1058,7 @@ class CoordinatorSelectionRuleTests(unittest.TestCase):
         serialised = json.dumps(tree, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         digest = hashlib.sha256(serialised.encode("utf-8")).hexdigest()
         self.assertEqual(digest, NONPROMPT_CONFIG_SHA256,
-                         "nonprompt config tree must match its pinned sha256")
+                         "nonprompt config tree must match its pinned sha256: observed %s" % digest)
 
         mutated_tree = copy.deepcopy(tree)
         mutated_tree["agent"]["explore"]["permission"]["edit"] = "allow"

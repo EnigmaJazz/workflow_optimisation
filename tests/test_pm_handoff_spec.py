@@ -915,5 +915,706 @@ class SingleOwningPMSessionTest(unittest.TestCase):
                 )
 
 
+# --- Q157: Planner continuity, evidence delegation, change-level advice -------
+
+SURFACE_FILES = {
+    "WORKFLOW.md": "WORKFLOW.md",
+    "docs/specs/pm-handoff.md": "docs/specs/pm-handoff.md",
+    "global-config/skills/pm-handoff/SKILL.md": "global-config/skills/pm-handoff/SKILL.md",
+    "global-config/skills/workflow-odd-secure/SKILL.md": (
+        "global-config/skills/workflow-odd-secure/SKILL.md"
+    ),
+    "global-config/skills/workflow-systematic/SKILL.md": (
+        "global-config/skills/workflow-systematic/SKILL.md"
+    ),
+}
+PROMPT_AGENTS = {
+    "planner prompt": "planner",
+    "pm-odd prompt": "pm-odd",
+    "pm-systematic prompt": "pm-systematic",
+}
+PLANNER_CONTINUITY_TERMS = (
+    "ONE owning Planner session",
+    "never starts a second Planner for the change",
+)
+PLANNER_CONTINUITY_SURFACES = (
+    "WORKFLOW.md",
+    "docs/specs/pm-handoff.md",
+    "global-config/skills/pm-handoff/SKILL.md",
+    "global-config/skills/workflow-odd-secure/SKILL.md",
+    "planner prompt",
+    "pm-odd prompt",
+    "pm-systematic prompt",
+)
+EVIDENCE_DELEGATION_TERMS = (
+    "unclear where the facts are or when the relevant sources are many",
+    "need not attempt and fail first",
+    "inline reads are for known locations that need no many-source gathering",
+    "`explore` is orientation only",
+)
+EVIDENCE_MANY_SOURCE_QUALIFICATION = "even if each source is known individually"
+EVIDENCE_MANY_SOURCE_PINS = (
+    ("WORKFLOW.md", 1),
+    ("docs/specs/pm-handoff.md", 2),
+    ("global-config/skills/pm-handoff/SKILL.md", 2),
+    ("planner prompt", 1),
+)
+EXPLORE_FACT_GATHERING_PHRASES = (
+    "For your own broad reading use `explore`",
+    "use `explore` for fact-gathering",
+    "use `explore` to gather the facts",
+)
+PLANNER_IDENTITY_PINS = (
+    ("WORKFLOW.md", "recorded by its Task session identity and `task_id`"),
+    ("WORKFLOW.md", "resumes for every successive unit and fix cycle"),
+    ("docs/specs/pm-handoff.md", "recorded by its Task session identity and `task_id`"),
+    ("docs/specs/pm-handoff.md", "resumes for every successive unit and fix cycle"),
+    (
+        "global-config/skills/pm-handoff/SKILL.md",
+        "recorded by its Task session identity and `task_id`",
+    ),
+    (
+        "global-config/skills/pm-handoff/SKILL.md",
+        "resumes for every successive unit and fix cycle",
+    ),
+    (
+        "global-config/skills/workflow-odd-secure/SKILL.md",
+        "recorded by its Task session identity and `task_id`",
+    ),
+    (
+        "global-config/skills/workflow-odd-secure/SKILL.md",
+        "resumes for every successive unit and fix cycle",
+    ),
+    ("planner prompt", "resume for every later unit and fix cycle"),
+    (
+        "pm-odd prompt",
+        "you record its `task_id` and resume that same identity for every later unit and fix cycle",
+    ),
+    (
+        "pm-systematic prompt",
+        "you record its `task_id` and resume that same identity for every later unit and fix cycle",
+    ),
+)
+EVIDENCE_DELEGATION_SURFACES = (
+    "docs/specs/pm-handoff.md",
+    "global-config/skills/pm-handoff/SKILL.md",
+    "WORKFLOW.md",
+    "planner prompt",
+)
+ALL_CHANGE_PHASE_SURFACES = (
+    "WORKFLOW.md",
+    "docs/specs/pm-handoff.md",
+    "global-config/skills/pm-handoff/SKILL.md",
+    "global-config/skills/workflow-odd-secure/SKILL.md",
+    "global-config/skills/workflow-systematic/SKILL.md",
+    "planner prompt",
+    "pm-odd prompt",
+    "pm-systematic prompt",
+)
+EXTENDED_CHANGE_PHASE_SURFACES = (
+    "WORKFLOW.md",
+    "docs/specs/pm-handoff.md",
+    "global-config/skills/pm-handoff/SKILL.md",
+    "planner prompt",
+)
+CHANGE_PHASE_ELEMENTS = (
+    (
+        "pre phase in the first planning unit",
+        "the change's FIRST planning unit hosts the mandatory pre-code advice",
+        ALL_CHANGE_PHASE_SURFACES,
+    ),
+    (
+        "post phase in the final implementation unit",
+        "the FINAL implementation unit hosts the mandatory post-code check on the cumulative candidate",
+        ALL_CHANGE_PHASE_SURFACES,
+    ),
+    (
+        "metadata unit never substitutes",
+        "the END/metadata unit never substitutes",
+        ALL_CHANGE_PHASE_SURFACES,
+    ),
+    (
+        "intermediate units do not restart phases",
+        "intermediate units never restart the phases",
+        ALL_CHANGE_PHASE_SURFACES,
+    ),
+    (
+        "no planning waiver",
+        "a planning unit of a code or normative-contract change is never waived as documents-only",
+        ALL_CHANGE_PHASE_SURFACES,
+    ),
+    (
+        "change boundary",
+        "one newly routed owner-requested outcome",
+        EXTENDED_CHANGE_PHASE_SURFACES,
+    ),
+    ("units are substeps", "units are substeps", EXTENDED_CHANGE_PHASE_SURFACES),
+    (
+        "no intermediate-gate deadlock",
+        "rests on the change-level advice record",
+        EXTENDED_CHANGE_PHASE_SURFACES,
+    ),
+    (
+        "single-unit composition",
+        "hosts both phases in sequence",
+        EXTENDED_CHANGE_PHASE_SURFACES,
+    ),
+    (
+        "no code and no normative change",
+        "implements no code and no normative contract",
+        EXTENDED_CHANGE_PHASE_SURFACES,
+    ),
+)
+PLANNER_PHASE_HOST_CLAUSES = (
+    (
+        "the change's FIRST planning unit",
+        "Before Gate 1 and before implementation the change's FIRST planning unit hosts the "
+        "mandatory pre-code advice",
+        "pre advice precedes Gate 1",
+    ),
+    (
+        "the FINAL implementation unit",
+        "before Gate 2 and before its commit the FINAL implementation unit hosts the mandatory "
+        "post-code check on the cumulative candidate",
+        "post check precedes Gate 2",
+    ),
+)
+PLANNER_PHASE_HOST_PINS = tuple(
+    ("planner prompt", clause, label)
+    for _host, clause, label in PLANNER_PHASE_HOST_CLAUSES
+)
+PHASE_ORDERING_PINS = PLANNER_PHASE_HOST_PINS + (
+    ("planner prompt", "BEFORE the work-unit commit", "Gate 2 precedes the commit"),
+    ("pm-odd prompt", "before Gate 1", "pre advice precedes Gate 1"),
+    ("pm-odd prompt", "before Gate 2", "post check precedes Gate 2"),
+    ("pm-odd prompt", "before the commit", "Gate 2 precedes the commit"),
+    ("pm-systematic prompt", "before Gate 1", "pre advice precedes Gate 1"),
+    ("pm-systematic prompt", "before Gate 2", "post check precedes Gate 2"),
+    ("pm-systematic prompt", "before the commit", "Gate 2 precedes the commit"),
+    ("WORKFLOW.md", "Before Gate 1 and before implementation", "pre advice precedes Gate 1"),
+    ("WORKFLOW.md", "Before Gate 2 and before its commit", "post check precedes Gate 2"),
+    ("WORKFLOW.md", "BEFORE the work-unit commit", "Gate 2 precedes the commit"),
+    (
+        "docs/specs/pm-handoff.md",
+        "Before Gate 1 and before implementation",
+        "pre advice precedes Gate 1",
+    ),
+    (
+        "docs/specs/pm-handoff.md",
+        "Before Gate 2 and before its commit",
+        "post check precedes Gate 2",
+    ),
+    ("docs/specs/pm-handoff.md", "BEFORE the work-unit commit", "Gate 2 precedes the commit"),
+    (
+        "global-config/skills/pm-handoff/SKILL.md",
+        "Before Gate 1 and before implementation",
+        "pre advice precedes Gate 1",
+    ),
+    (
+        "global-config/skills/pm-handoff/SKILL.md",
+        "Before Gate 2 and before its commit",
+        "post check precedes Gate 2",
+    ),
+    (
+        "global-config/skills/pm-handoff/SKILL.md",
+        "BEFORE the work-unit commit",
+        "Gate 2 precedes the commit",
+    ),
+    (
+        "global-config/skills/workflow-odd-secure/SKILL.md",
+        "before its Gate 1 and before implementation",
+        "pre advice precedes Gate 1",
+    ),
+    (
+        "global-config/skills/workflow-odd-secure/SKILL.md",
+        "before its Gate 2 and commit",
+        "post check precedes Gate 2",
+    ),
+    (
+        "global-config/skills/workflow-odd-secure/SKILL.md",
+        "occurs before the work-unit commit",
+        "Gate 2 precedes the commit",
+    ),
+    (
+        "global-config/skills/workflow-systematic/SKILL.md",
+        "hosts the mandatory pre-code advice before its Gate 1",
+        "pre advice precedes Gate 1",
+    ),
+    (
+        "global-config/skills/workflow-systematic/SKILL.md",
+        "hosts the mandatory post-code check on the cumulative candidate before its Gate 2 and commit",
+        "post check precedes Gate 2",
+    ),
+)
+FORBIDDEN_PHASE_CLAIMS = (
+    "each fix cycle reruns the change-level advice phases",
+    "the metadata unit hosts the post-code check",
+)
+REMOVED_PLANNER_WORDING = (
+    "You are the Planner for exactly one ODD work unit.",
+    "`planner-evidence` runs only when facts cannot be established by the Planner's own reads.",
+    "`planner-evidence` runs only when the plan needs facts you cannot establish through your own reads, not by default.",
+    "Documentation, metadata and comment-only units are exempt.",
+)
+REMOVED_WORDING_SURFACES = (
+    "planner prompt",
+    "docs/specs/pm-handoff.md",
+    "global-config/skills/pm-handoff/SKILL.md",
+)
+FORBIDDEN_BLANKET_WAIVERS = (
+    "a planning unit of a code change takes no advice",
+    "planning units are exempt",
+    "every unit takes no pre-code advice",
+)
+WAIVER_PINS = (
+    (
+        "planner prompt",
+        "Documentation, metadata and comment-only units that stand alone remain exempt",
+    ),
+    ("planner prompt", "Those zero-advisor cases apply only to a standalone unit"),
+    (
+        "WORKFLOW.md",
+        "none for standalone documentation, metadata, comment-only, tiny or passive units",
+    ),
+    (
+        "WORKFLOW.md",
+        "a true simple-docs unit whose change does not implement code takes zero advisor and zero verifier Tasks",
+    ),
+    (
+        "WORKFLOW.md",
+        "runs on the FINAL implementation unit over the cumulative candidate before its Gate 2 and commit",
+    ),
+    (
+        "WORKFLOW.md",
+        "a planning unit of a code or normative-contract change never takes that exception",
+    ),
+    (
+        "docs/specs/pm-handoff.md",
+        "none for standalone documentation, metadata, comment-only, tiny or passive changes",
+    ),
+    (
+        "docs/specs/pm-handoff.md",
+        "a planning unit of a code change is never treated as simple docs",
+    ),
+    (
+        "docs/specs/pm-handoff.md",
+        "Only a standalone true docs/metadata unit inside the allowlist or a standalone genuinely passive tiny fix owes neither",
+    ),
+    (
+        "docs/specs/pm-handoff.md",
+        "takes the applicable pre-code advice even when its own diff is in the allowlist",
+    ),
+    (
+        "docs/specs/pm-handoff.md",
+        "never hosts the change-level pre-code or post-code phase",
+    ),
+    (
+        "global-config/skills/pm-handoff/SKILL.md",
+        "never hosts the change-level pre-code or post-code phase",
+    ),
+    (
+        "global-config/skills/workflow-odd-secure/SKILL.md",
+        "A standalone true docs/metadata unit inside the actual-diff allowlist takes zero advisor and `gentle-ai-verify` Tasks",
+    ),
+    (
+        "global-config/skills/workflow-systematic/SKILL.md",
+        "Only a standalone true docs/metadata unit inside the allowlist takes zero advisor and verifier Tasks",
+    ),
+)
+STANDALONE_ZERO_ADVICE_PINS = (
+    (
+        "WORKFLOW.md",
+        "standalone passive tiny fixes and standalone simple-docs changes keep zero advice",
+    ),
+    ("docs/specs/pm-handoff.md", "Simple docs get zero pre-advice, zero post-advice"),
+    (
+        "global-config/skills/pm-handoff/SKILL.md",
+        "Simple docs get zero pre-advice, zero post-advice",
+    ),
+    (
+        "global-config/skills/workflow-odd-secure/SKILL.md",
+        "zero advisor and `gentle-ai-verify` Tasks",
+    ),
+    (
+        "global-config/skills/workflow-systematic/SKILL.md",
+        "takes zero advisor and verifier Tasks",
+    ),
+)
+
+
+def planner_contract_surfaces():
+    """Return the eight real surfaces that carry a Planner contract rule, plus the config."""
+    root = Path(__file__).resolve().parents[1]
+    surfaces = {
+        name: (root / path).read_text(encoding="utf-8")
+        for name, path in SURFACE_FILES.items()
+    }
+    config = json.loads((root / "global-config/opencode.json").read_text(encoding="utf-8"))
+    for name, agent in PROMPT_AGENTS.items():
+        surfaces[name] = config["agent"][agent]["prompt"]
+    return surfaces, config
+
+
+def continuity_errors(surfaces):
+    return [
+        "missing single-owning-Planner term on %s: %s" % (name, term)
+        for name in PLANNER_CONTINUITY_SURFACES
+        for term in PLANNER_CONTINUITY_TERMS
+        if term not in surfaces[name]
+    ]
+
+
+def evidence_delegation_errors(surfaces):
+    return [
+        "missing evidence-delegation term on %s: %s" % (name, term)
+        for name in EVIDENCE_DELEGATION_SURFACES
+        for term in EVIDENCE_DELEGATION_TERMS
+        if term not in surfaces[name]
+    ]
+
+
+def many_source_qualification_errors(surfaces):
+    """Pin the many-source qualification and its occurrence count per surface."""
+    return [
+        "many-source qualification count on %s: expected %d, found %d"
+        % (name, expected, surfaces[name].count(EVIDENCE_MANY_SOURCE_QUALIFICATION))
+        for name, expected in EVIDENCE_MANY_SOURCE_PINS
+        if surfaces[name].count(EVIDENCE_MANY_SOURCE_QUALIFICATION) != expected
+    ]
+
+
+def planner_identity_errors(surfaces):
+    return [
+        "missing Planner identity clause on %s: %s" % (surface, term)
+        for surface, term in PLANNER_IDENTITY_PINS
+        if term not in surfaces[surface]
+    ]
+
+
+def phase_ordering_errors(surfaces):
+    return [
+        "missing phase ordering on %s: %s" % (name, label)
+        for name, needle, label in PHASE_ORDERING_PINS
+        if needle not in surfaces[name]
+    ]
+
+
+def explore_fact_gathering_errors(surfaces):
+    return [
+        "forbidden explore fact-gathering on %s: %s" % (name, phrase)
+        for name in EVIDENCE_DELEGATION_SURFACES
+        for phrase in EXPLORE_FACT_GATHERING_PHRASES
+        if phrase in surfaces[name]
+    ]
+
+
+def change_phase_errors(surfaces):
+    """Return missing change-level elements plus any injected per-unit phase claim."""
+    errors = []
+    for element, needle, required in CHANGE_PHASE_ELEMENTS:
+        for name in required:
+            if needle not in surfaces[name]:
+                errors.append(
+                    "missing change-level element %r on %s: %s" % (element, name, needle)
+                )
+    for name in ALL_CHANGE_PHASE_SURFACES:
+        for claim in FORBIDDEN_PHASE_CLAIMS:
+            if claim in surfaces[name]:
+                errors.append("forbidden phase claim on %s: %s" % (name, claim))
+    errors.extend(phase_ordering_errors(surfaces))
+    return errors
+
+
+def removed_wording_errors(surfaces):
+    return [
+        "removed wording returned on %s: %s" % (name, phrase)
+        for name in REMOVED_WORDING_SURFACES
+        for phrase in REMOVED_PLANNER_WORDING
+        if phrase in surfaces[name]
+    ]
+
+
+def blanket_waiver_errors(surfaces, names=ALL_CHANGE_PHASE_SURFACES):
+    return [
+        "forbidden blanket waiver on %s: %s" % (name, claim)
+        for name in names
+        for claim in FORBIDDEN_BLANKET_WAIVERS
+        if claim in surfaces[name]
+    ]
+
+
+def waiver_pin_errors(surfaces):
+    return [
+        "missing waiver pin on %s: %s" % (surface, term)
+        for surface, term in WAIVER_PINS
+        if term not in surfaces[surface]
+    ]
+
+
+def standalone_zero_advice_errors(surfaces):
+    return [
+        "missing standalone zero-advice pin on %s: %s" % (surface, term)
+        for surface, term in STANDALONE_ZERO_ADVICE_PINS
+        if term not in surfaces[surface]
+    ]
+
+
+class PlannerContinuityContractTest(unittest.TestCase):
+    """Q157: one owning Planner per change, evidence delegation, change-level phases."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.surfaces, cls.config = planner_contract_surfaces()
+
+    def test_continuity_rule_is_pinned_on_seven_surfaces(self):
+        self.assertEqual(len(PLANNER_CONTINUITY_SURFACES), 7)
+        self.assertEqual(continuity_errors(self.surfaces), [])
+
+    def test_overlay_and_orchestrator_prompt_are_out_of_scope(self):
+        root = Path(__file__).resolve().parents[1]
+        overlay = (
+            root / "global-config/prompts/gentle-orchestrator/overlay.md"
+        ).read_text(encoding="utf-8")
+        orchestrator = self.config["agent"]["gentle-orchestrator"]["prompt"]
+        for name, text in (("overlay.md", overlay), ("orchestrator prompt", orchestrator)):
+            for term in PLANNER_CONTINUITY_TERMS:
+                with self.subTest(surface=name, term=term):
+                    self.assertNotIn(term, text)
+
+    def test_evidence_delegation_rule_is_pinned_on_four_surfaces(self):
+        self.assertEqual(len(EVIDENCE_DELEGATION_SURFACES), 4)
+        self.assertEqual(evidence_delegation_errors(self.surfaces), [])
+
+    def test_many_source_qualification_is_counted_and_mutation_detected(self):
+        self.assertEqual(
+            {name for name, _ in EVIDENCE_MANY_SOURCE_PINS},
+            set(EVIDENCE_DELEGATION_SURFACES),
+        )
+        self.assertEqual(many_source_qualification_errors(self.surfaces), [])
+        for surface, expected in EVIDENCE_MANY_SOURCE_PINS:
+            with self.subTest(surface=surface, expected=expected):
+                text = self.surfaces[surface]
+                self.assertEqual(
+                    text.count(EVIDENCE_MANY_SOURCE_QUALIFICATION),
+                    expected,
+                    "the qualification must occur exactly %d times on %s"
+                    % (expected, surface),
+                )
+                mutated = dict(self.surfaces)
+                mutated[surface] = text.replace(EVIDENCE_MANY_SOURCE_QUALIFICATION, "", 1)
+                self.assertNotEqual(
+                    mutated[surface], text, "the mutation must change the %s text" % surface
+                )
+                self.assertEqual(
+                    many_source_qualification_errors(mutated),
+                    [
+                        "many-source qualification count on %s: expected %d, found %d"
+                        % (surface, expected, expected - 1)
+                    ],
+                )
+
+    def test_change_level_phases_are_pinned_on_every_required_surface(self):
+        self.assertEqual(len(ALL_CHANGE_PHASE_SURFACES), 8)
+        self.assertEqual(change_phase_errors(self.surfaces), [])
+        self.assertEqual(blanket_waiver_errors(self.surfaces), [])
+
+    def test_continuity_and_evidence_needles_are_preconditioned_and_mutation_detected(self):
+        for term in PLANNER_CONTINUITY_TERMS:
+            for name in PLANNER_CONTINUITY_SURFACES:
+                text = self.surfaces[name]
+                with self.subTest(surface=name, term=term):
+                    self.assertIn(term, text, "the needle must be present on %s to mutate it" % name)
+                    mutated = dict(self.surfaces)
+                    mutated[name] = text.replace(term, "")
+                    self.assertNotEqual(mutated[name], text)
+                    self.assertTrue(
+                        any(name in error for error in continuity_errors(mutated)),
+                        continuity_errors(mutated),
+                    )
+        for term in EVIDENCE_DELEGATION_TERMS:
+            for name in EVIDENCE_DELEGATION_SURFACES:
+                text = self.surfaces[name]
+                with self.subTest(surface=name, term=term):
+                    self.assertIn(term, text, "the needle must be present on %s to mutate it" % name)
+                    mutated = dict(self.surfaces)
+                    mutated[name] = text.replace(term, "")
+                    self.assertNotEqual(mutated[name], text)
+                    self.assertTrue(
+                        any(name in error for error in evidence_delegation_errors(mutated)),
+                        evidence_delegation_errors(mutated),
+                    )
+
+    def test_each_change_level_element_is_preconditioned_and_mutation_detected(self):
+        for element, needle, required in CHANGE_PHASE_ELEMENTS:
+            for name in required:
+                text = self.surfaces[name]
+                with self.subTest(element=element, surface=name):
+                    self.assertIn(
+                        needle, text, "the %r needle must be present on %s" % (element, name)
+                    )
+                    mutated = dict(self.surfaces)
+                    mutated[name] = text.replace(needle, "removed")
+                    self.assertNotEqual(mutated[name], text)
+                    self.assertTrue(
+                        any(
+                            element in error and name in error
+                            for error in change_phase_errors(mutated)
+                        ),
+                        change_phase_errors(mutated),
+                    )
+
+    def test_injection_controls_reject_fix_cycle_restart_and_metadata_host(self):
+        for name in ALL_CHANGE_PHASE_SURFACES:
+            for claim in FORBIDDEN_PHASE_CLAIMS:
+                with self.subTest(surface=name, claim=claim):
+                    mutated = dict(self.surfaces)
+                    mutated[name] = self.surfaces[name] + "\n" + claim + ".\n"
+                    self.assertIn(
+                        "forbidden phase claim on %s: %s" % (name, claim),
+                        change_phase_errors(mutated),
+                    )
+
+    def test_removed_planner_wording_is_absent_and_injection_is_rejected(self):
+        self.assertEqual(removed_wording_errors(self.surfaces), [])
+        for name in REMOVED_WORDING_SURFACES:
+            for phrase in REMOVED_PLANNER_WORDING:
+                with self.subTest(surface=name, phrase=phrase):
+                    mutated = dict(self.surfaces)
+                    mutated[name] = self.surfaces[name] + "\n" + phrase + "\n"
+                    self.assertTrue(
+                        any(
+                            name in error and phrase in error
+                            for error in removed_wording_errors(mutated)
+                        ),
+                        removed_wording_errors(mutated),
+                    )
+
+    def test_each_amended_waiver_sentence_is_single_and_mutation_detected(self):
+        for surface, term in WAIVER_PINS:
+            with self.subTest(surface=surface, term=term):
+                self.assertEqual(
+                    self.surfaces[surface].count(term),
+                    1,
+                    "the waiver pin must occur exactly once on %s: %s" % (surface, term),
+                )
+        self.assertEqual(waiver_pin_errors(self.surfaces), [])
+        for surface, term in WAIVER_PINS:
+            with self.subTest(surface=surface, term=term, mutation="removed"):
+                mutated = dict(self.surfaces)
+                mutated[surface] = self.surfaces[surface].replace(term, "", 1)
+                self.assertIn(
+                    "missing waiver pin on %s: %s" % (surface, term),
+                    waiver_pin_errors(mutated),
+                )
+
+    def test_standalone_passive_and_simple_docs_keep_zero_advice(self):
+        self.assertEqual(standalone_zero_advice_errors(self.surfaces), [])
+        fixture = "\n".join(term for _, term in STANDALONE_ZERO_ADVICE_PINS)
+        self.assertEqual(blanket_waiver_errors({"fixture": fixture}, ("fixture",)), [])
+        for surface, term in STANDALONE_ZERO_ADVICE_PINS:
+            with self.subTest(surface=surface, mutation="removed"):
+                mutated = dict(self.surfaces)
+                mutated[surface] = self.surfaces[surface].replace(term, "", 1)
+                self.assertIn(
+                    "missing standalone zero-advice pin on %s: %s" % (surface, term),
+                    standalone_zero_advice_errors(mutated),
+                )
+        for claim in FORBIDDEN_BLANKET_WAIVERS:
+            with self.subTest(claim=claim):
+                self.assertIn(
+                    "forbidden blanket waiver on fixture: " + claim,
+                    blanket_waiver_errors({"fixture": fixture + "\n" + claim}, ("fixture",)),
+                )
+
+    def test_planner_identity_records_and_resumes_the_same_identity(self):
+        self.assertEqual(planner_identity_errors(self.surfaces), [])
+        for surface, term in PLANNER_IDENTITY_PINS:
+            with self.subTest(surface=surface, term=term):
+                text = self.surfaces[surface]
+                self.assertIn(term, text, "the identity clause must be present on %s" % surface)
+                mutated = dict(self.surfaces)
+                mutated[surface] = text.replace(term, "", 1)
+                self.assertNotEqual(mutated[surface], text)
+                self.assertIn(
+                    "missing Planner identity clause on %s: %s" % (surface, term),
+                    planner_identity_errors(mutated),
+                )
+
+    def test_phase_ordering_clauses_are_preconditioned_and_mutation_detected(self):
+        self.assertEqual(phase_ordering_errors(self.surfaces), [])
+        for surface, needle, label in PHASE_ORDERING_PINS:
+            with self.subTest(surface=surface, needle=needle):
+                text = self.surfaces[surface]
+                self.assertIn(
+                    needle, text, "the phase-ordering needle must be present on %s" % surface
+                )
+                mutated = dict(self.surfaces)
+                mutated[surface] = text.replace(needle, "")
+                self.assertNotEqual(mutated[surface], text)
+                self.assertIn(
+                    "missing phase ordering on %s: %s" % (surface, label),
+                    phase_ordering_errors(mutated),
+                )
+
+    def test_phase_ordering_is_coupled_to_its_host_clause(self):
+        self.assertEqual(phase_ordering_errors(self.surfaces), [])
+        prompt = self.surfaces["planner prompt"]
+        for host, clause, label in PLANNER_PHASE_HOST_CLAUSES:
+            with self.subTest(host=host, label=label):
+                self.assertEqual(
+                    prompt.count(clause),
+                    1,
+                    "the coupled clause must occur exactly once on planner prompt: %s" % clause,
+                )
+                self.assertIn(host, clause)
+                mutated_clause = (
+                    clause.replace("Before", "After", 1)
+                    if clause.startswith("Before")
+                    else clause.replace("before", "after", 1)
+                )
+                self.assertNotEqual(mutated_clause, clause)
+                mutated = dict(self.surfaces)
+                mutated["planner prompt"] = prompt.replace(clause, mutated_clause, 1)
+                self.assertNotEqual(mutated["planner prompt"], prompt)
+                self.assertEqual(
+                    phase_ordering_errors(mutated),
+                    ["missing phase ordering on planner prompt: %s" % label],
+                )
+                generic = (
+                    "before Gate 1"
+                    if label == "pre advice precedes Gate 1"
+                    else "before Gate 2"
+                )
+                self.assertIn(
+                    generic,
+                    mutated["planner prompt"],
+                    "an unrelated ordering occurrence must survive the single-clause rewrite",
+                )
+
+    def test_explore_is_orientation_only_and_fact_gathering_is_rejected(self):
+        self.assertEqual(explore_fact_gathering_errors(self.surfaces), [])
+        for name in EVIDENCE_DELEGATION_SURFACES:
+            for phrase in EXPLORE_FACT_GATHERING_PHRASES:
+                with self.subTest(surface=name, phrase=phrase):
+                    mutated = dict(self.surfaces)
+                    mutated[name] = self.surfaces[name] + "\n" + phrase + "\n"
+                    self.assertIn(
+                        "forbidden explore fact-gathering on %s: %s" % (name, phrase),
+                        explore_fact_gathering_errors(mutated),
+                    )
+
+    def test_mirror_carries_the_planner_section_identically(self):
+        heading = "## Single owning Planner session"
+        spec = self.surfaces["docs/specs/pm-handoff.md"]
+        mirror = self.surfaces["global-config/skills/pm-handoff/SKILL.md"]
+        self.assertIn(heading, spec)
+        self.assertIn(heading, mirror)
+        spec_section = spec.split(heading, 1)[1].split("\n## ", 1)[0]
+        mirror_section = mirror.split(heading, 1)[1].split("\n## ", 1)[0]
+        self.assertEqual(spec_section, mirror_section)
+        stale = mirror.replace(spec_section, spec_section + " stale extra clause", 1)
+        self.assertNotEqual(stale.split(heading, 1)[1].split("\n## ", 1)[0], spec_section)
+
+
 if __name__ == "__main__":
     unittest.main()

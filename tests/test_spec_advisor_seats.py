@@ -1,6 +1,6 @@
 """Specification advisors, the planner's own explore, and independent pre/post model seats.
 
-The planner calls `advisor-spec-pre` before Gate 1 and `advisor-spec-post` before Gate 2 on every code unit. Specification,
+The planner calls `advisor-spec-pre` on the change's first planning unit before Gate 1 and `advisor-spec-post` on the final implementation unit before Gate 2; an intermediate unit consumes the change-level advice record. Specification,
 design and security advisors use distinct OpenCode Go models and gather missing facts through the shared evidence agent.
 
 Run: python3 -m unittest tests/test_spec_advisor_seats.py -v
@@ -28,6 +28,44 @@ MUTATION = ("edit", "write", "bash", "sandbox_apply", "sandbox_copy_in", "sandbo
 def allowed_mutations(name):
     permission = AGENTS[name].get("permission", {})
     return [tool for tool in MUTATION if permission.get(tool) not in (None, "deny")]
+
+
+EXPLORE_ORIENTATION_TERMS = ("`explore` is orientation only", "never for fact-gathering")
+EXPLORE_FACT_GATHERING_PHRASES = (
+    "For your own broad reading use `explore`",
+    "use `explore` for fact-gathering",
+    "use `explore` to gather the facts",
+)
+SPEC_ADVISOR_PHASE_HOST_TERMS = (
+    "`advisor-spec-pre` is compulsory only on the change's FIRST planning unit",
+    "`advisor-spec-post` is compulsory only on the change's FINAL implementation unit",
+    "An intermediate unit consumes the existing change-level advice record",
+)
+UNIT_WIDE_SPEC_ADVISOR_PHRASES = (
+    "compulsory for every code unit",
+    "on every code unit",
+    "for every code unit",
+)
+
+
+def explore_fact_gathering_gaps(prompt):
+    gaps = [term for term in EXPLORE_ORIENTATION_TERMS if term not in prompt]
+    gaps.extend(phrase for phrase in EXPLORE_FACT_GATHERING_PHRASES if phrase in prompt)
+    return gaps
+
+
+def spec_advisor_phase_host_gaps(prompt):
+    gaps = [
+        "missing phase-host clause: " + term
+        for term in SPEC_ADVISOR_PHASE_HOST_TERMS
+        if term not in prompt
+    ]
+    gaps.extend(
+        "unit-wide spec-advisor mandate: " + phrase
+        for phrase in UNIT_WIDE_SPEC_ADVISOR_PHRASES
+        if phrase in prompt
+    )
+    return gaps
 
 
 class SpecAdvisors(unittest.TestCase):
@@ -102,7 +140,7 @@ class PlannerWiring(unittest.TestCase):
         self.assertIn("before Gate 2", prompt)
         self.assertIn("Gate 2 runs once on the cumulative candidate after the final fix cycle", prompt)
         self.assertIn("`FIX_CYCLE_CAP = 2`", prompt)
-        self.assertIn("For your own broad reading use `explore`", prompt)
+        self.assertIn("`explore` is orientation only", prompt)
 
     def test_planner_prompt_uses_current_advisors_and_shared_gathering_lane(self):
         prompt = AGENTS["planner"]["prompt"]
@@ -112,6 +150,27 @@ class PlannerWiring(unittest.TestCase):
         self.assertIn("advisor-evidence", prompt)
         self.assertNotIn("Gemini", prompt)
         self.assertNotIn("Argon", prompt)
+
+
+    def test_planner_scopes_spec_advisors_to_designated_phase_hosts(self):
+        prompt = AGENTS["planner"]["prompt"]
+        self.assertEqual(spec_advisor_phase_host_gaps(prompt), [])
+        for phrase in UNIT_WIDE_SPEC_ADVISOR_PHRASES:
+            with self.subTest(phrase=phrase):
+                mutated = prompt + " " + phrase + "."
+                self.assertTrue(
+                    any(phrase in gap for gap in spec_advisor_phase_host_gaps(mutated)),
+                    "restored unit-wide spec-advisor wording must be rejected: %r"
+                    % spec_advisor_phase_host_gaps(mutated),
+                )
+
+    def test_planner_explore_is_orientation_only_and_rejects_fact_gathering(self):
+        prompt = AGENTS["planner"]["prompt"]
+        self.assertEqual(explore_fact_gathering_gaps(prompt), [])
+        for phrase in EXPLORE_FACT_GATHERING_PHRASES:
+            with self.subTest(phrase=phrase):
+                mutated = prompt + " " + phrase + "."
+                self.assertIn(phrase, explore_fact_gathering_gaps(mutated))
 
 
 class OpenCodeGoPreSeats(unittest.TestCase):
@@ -187,6 +246,65 @@ class SeatsRevertedFromClaudeAgent(unittest.TestCase):
 
     def test_claude_agent_fallback_chains_are_removed(self):
         self.assertEqual([k for k in FALLBACK["fallbackModels"] if k.startswith("claude-agent/")], [])
+
+
+INVENTORY_NEEDLES = {
+    "advisor-spec-pre": (
+        "occurrence inventory",
+        "check coverage per rule",
+        "ONE `advisor-evidence` request",
+        "report every unchanged occurrence of a changed rule as unmet",
+        "if the inventory is missing or incomplete",
+        "make ONE `advisor-evidence` request that searches all occurrences",
+        "within at most 2 requests per advice request",
+    ),
+    "planner": (
+        "supply the occurrence inventory",
+        "each occurrence path and line across the relevant surfaces",
+    ),
+}
+SPEC_INVENTORY_NEEDLES = (
+    "the brief must also carry the occurrence inventory",
+    "each occurrence `path:line` across the relevant surfaces",
+    "check coverage per rule",
+)
+
+
+def inventory_gaps(text, needles):
+    return [needle for needle in needles if needle not in text]
+
+
+class OccurrenceInventory(unittest.TestCase):
+    """Q157 T6b: the changed-rule occurrence inventory reaches every advising surface."""
+
+    def test_advisor_spec_pre_checks_coverage_and_requests_once(self):
+        prompt = AGENTS["advisor-spec-pre"]["prompt"]
+        self.assertEqual(inventory_gaps(prompt, INVENTORY_NEEDLES["advisor-spec-pre"]), [])
+        for preserved in ("advisor-evidence", "at most 2", "Advice is evidence, never approval"):
+            self.assertIn(preserved, prompt)
+
+    def test_planner_prompt_supplies_the_inventory(self):
+        self.assertEqual(
+            inventory_gaps(AGENTS["planner"]["prompt"], INVENTORY_NEEDLES["planner"]), []
+        )
+
+    def test_pm_handoff_spec_and_mirror_require_the_inventory_in_the_brief(self):
+        for relative in (
+            "docs/specs/pm-handoff.md",
+            "global-config/skills/pm-handoff/SKILL.md",
+        ):
+            with self.subTest(path=relative):
+                text = (REPO / relative).read_text(encoding="utf-8")
+                self.assertEqual(inventory_gaps(text, SPEC_INVENTORY_NEEDLES), [])
+
+    def test_removing_an_inventory_needle_is_detected(self):
+        for name, needles in INVENTORY_NEEDLES.items():
+            prompt = AGENTS[name]["prompt"]
+            for needle in needles:
+                with self.subTest(agent=name, needle=needle):
+                    self.assertEqual(prompt.count(needle), 1)
+                    mutated = prompt.replace(needle, "removed clause", 1)
+                    self.assertIn(needle, inventory_gaps(mutated, needles))
 
 
 if __name__ == "__main__":

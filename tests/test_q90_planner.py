@@ -28,6 +28,21 @@ READ_TOOLS = ("read", "codegraph_codegraph_explore", "ast_grep_search", "aft_out
 MUTATION_TOOLS = ("bash", "edit", "write", "sandbox_bash", "sandbox_edit", "sandbox_write",
                   "sandbox_apply_patch", "sandbox_apply", "sandbox_copy_in", "sandbox_copy_out",
                   "sandbox_discard", "sandbox_finish", "aft_import", "aft_safety", "ast_grep_replace")
+Q157_PLANNER_PROMPT_NEEDLES = (
+    "ONE owning Planner session",
+    "unclear where the facts are or when the relevant sources are many",
+    "even if each source is known individually",
+    "the change's FIRST planning unit hosts the mandatory pre-code advice",
+    "the FINAL implementation unit hosts the mandatory post-code check on the cumulative candidate",
+    "hosts both phases in sequence",
+    "implements no code and no normative contract",
+    "supply the occurrence inventory",
+)
+
+
+def planner_prompt_gaps(prompt):
+    """Return the Q157 Planner-prompt needles missing from PROMPT."""
+    return [needle for needle in Q157_PLANNER_PROMPT_NEEDLES if needle not in prompt]
 
 
 def load_config():
@@ -124,6 +139,7 @@ class RealConfig(unittest.TestCase):
         for needle in ("facts only", "path:line", "no task dispatch", "EXTERNAL_CONTEXT_REQUIRED",
                        "Native built-in `grep` is unavailable"):
             self.assertIn(needle, evidence["prompt"], needle)
+        self.assertEqual(planner_prompt_gaps(self.agents[PLANNER]["prompt"]), [])
     def test_wiring_and_narrow_sweeps(self):
         verifier = verifier_text()
         for needle in (
@@ -221,3 +237,13 @@ class NegativeControls(unittest.TestCase):
                         agents, gp = self.mutated()
                         agents[name][key][tool_id] = True if key == "tools" else "allow"
                         self.assert_detected(agents, gp, f"{tag}: {tool_id}")
+
+    def test_planner_prompt_mutation_control_is_direct(self):
+        # Q157: mutate the prompt string itself; the prompt check must reject each removal.
+        prompt = self.config["agent"][PLANNER]["prompt"]
+        self.assertEqual(planner_prompt_gaps(prompt), [])
+        for needle in Q157_PLANNER_PROMPT_NEEDLES:
+            with self.subTest(needle=needle):
+                self.assertEqual(prompt.count(needle), 1)
+                mutated = prompt.replace(needle, "removed clause", 1)
+                self.assertIn(needle, planner_prompt_gaps(mutated))
