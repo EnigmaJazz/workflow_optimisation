@@ -1,0 +1,18 @@
+{
+  "schema": "workflow-changeset/v1",
+  "id": "claude-advisor-opencode-plans",
+  "description": "Advisor rule: OpenCode-route plans take no Opus plan review; Codex spec (D1) plus advisor-spec-pre cover them.",
+  "ops": [
+    {
+      "op": "file_remove",
+      "file": "~/.claude/rules/advisor.md",
+      "expect_sha256": "3df411c8f50c9fc4dd581be082e23af3af098c049d2917c69f76f89ebb85f62b"
+    },
+    {
+      "op": "file_create",
+      "file": "~/.claude/rules/advisor.md",
+      "content_file": "advisor.md",
+      "mode": "0644"
+    }
+  ]
+}
