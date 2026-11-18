@@ -65,8 +65,9 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    | Escalation | the Q147 ladder only |
 4. **Advice.** Pre-code: a Sonnet subagent checks the plan against the spec. Post-code: a one-shot
    Codex review of the diff (Tier 2's own changes). Fix cycles take neither (Q154).
-5. **Codex fixes its own simple finding** within that finding's `file:line`. Tier 2 runs the tests,
-   checks scope and rechecks; Codex does not recheck its own fix.
+5. **Codex proposes the fix for its own simple finding** as a unified diff in its final message,
+   limited to that finding's `file:line`; its sandbox stays read-only. Tier 2 applies the diff, runs
+   the tests, checks scope and rechecks; Codex does not recheck its own fix.
 6. **Seat and fallback changes** keep D3, D27, D7 and the advisor-independence rule; the verifier checks them.
 7. **Outgrows the ceiling or hits an exclusion:** stop and move it to the OpenCode route.
 8. **Staged work:** author the fix on the host, reject the stage, and dispatch the repository's master

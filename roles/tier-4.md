@@ -25,8 +25,9 @@ phase; it does not restate this procedure.
 ## Must not
 
 - Write the per-stage implementation plan (the Planner keeps it, D1).
-- Implement the change, except a fix to its own simple finding when Tier 2 asks, limited to that
-  finding's `file:line`; it does not recheck its own fix (D40).
+- Implement the change. For its own simple finding, when Tier 2 asks, it proposes the fix as a
+  unified diff limited to that finding's `file:line`; Tier 2 applies it, and Codex does not recheck
+  it (D40).
 - Write Engram; Tier 2 owns all Engram writes (D23), so Tier 4 hands findings to Tier 2.
 
 ## Inputs
