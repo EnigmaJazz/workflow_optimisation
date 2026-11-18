@@ -1,7 +1,7 @@
 {
   "schema": "workflow-changeset/v1",
   "id": "claude-advisor-opencode-plans",
-  "description": "Advisor rule: OpenCode-route plans take no Opus plan review; Codex spec (D1) plus advisor-spec-pre cover them.",
+  "description": "Advisor rule: Opus reviews Tier 2's initial plan before Codex writes the spec (D1); advisor-spec-pre checks the fine-grained code plan against that spec.",
   "ops": [
     {
       "op": "file_remove",

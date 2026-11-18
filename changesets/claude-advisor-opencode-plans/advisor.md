@@ -14,8 +14,9 @@ replaces the harness's default advice to consult before starting and before decl
    conflict and the evidence in hand does not settle which is right.
 3. **Final acceptance of a plan for a big change.** Before a large or high-risk plan is locked and
    delegated (Task Size "large", or a Risk line naming a high-risk item). Small and routine work
-   does not qualify. A plan made on the OpenCode route does not qualify either: Codex writes its
-   spec first (D1) and the OpenCode `advisor-spec-pre` checks the plan against that spec.
+   does not qualify. The Opus review is of Tier 2's initial plan, before it goes to Codex for the
+   spec (D1); the fine-grained code plan is checked against that spec by the OpenCode
+   `advisor-spec-pre`, not by Opus.
 
 Outside these points, decide without escalating: raise effort, add a check (test, build, script)
 or ask the owner one question instead. A cause stated without evidence is still a hypothesis;
