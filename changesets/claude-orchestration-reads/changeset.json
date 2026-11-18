@@ -1,0 +1,29 @@
+{
+  "schema": "workflow-changeset/v1",
+  "id": "claude-orchestration-reads",
+  "description": "Global Claude rules: never read check output (oldest-batch replay); read inbox by sequence above the last handled one; silent ack.",
+  "ops": [
+    {
+      "op": "file_remove",
+      "file": "~/.claude/rules/orchestration-watch.md",
+      "expect_sha256": "18a662307f1d1a61734f0fd9d450ec56b28f61e132e8d1d99b62516a881d0ec9"
+    },
+    {
+      "op": "file_create",
+      "file": "~/.claude/rules/orchestration-watch.md",
+      "content_file": "orchestration-watch.md",
+      "mode": "0644"
+    },
+    {
+      "op": "file_remove",
+      "file": "~/.claude/agents/coordinator.md",
+      "expect_sha256": "2fcfb45d879f064288d1a705c655bfec331c48db05ab9adb64164932213d1fc9"
+    },
+    {
+      "op": "file_create",
+      "file": "~/.claude/agents/coordinator.md",
+      "content_file": "coordinator.md",
+      "mode": "0644"
+    }
+  ]
+}
