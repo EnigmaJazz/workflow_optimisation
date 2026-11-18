@@ -8,6 +8,8 @@ One row per routed task. Append after every task — including probes (flagged `
 
 ## Row Contract
 
+D40 direct-route rows (Tier 2 or Codex implementing on the host) write `<class> (direct)` in Class chosen, carry the Risk line, predicted size and exclusion checklist in Notes, and are excluded from the R12 prove-out count like probe rows.
+
 | Date | Task | Class chosen | Reclassification | Gate outcome | Probe | Evidence reference | Notes |
 |---|---|---|---|---|---|---|---|
 | 2026-10-18 | Q72 T1b: recover sandbox-tool-contract and relocate blocked-apply guidance | global tooling change | none | pending verification | false | verify-workflow.sh; global-config/AGENTS.md; global-config/plugins/workflow-health-check.ts | Deployed AGENTS.md had the marker pair, so recovery replaces it; insertion-before-grep handles missing deployed markers. No commit. |

@@ -11,8 +11,8 @@ deploys and self-heals all of it. Changes here take effect in every project on t
 
 ## Claude Code's role here
 
-- **Manager role (Tier 1/Tier 2, D5, D26).** Claude Code manages and delegates; it writes no code
-  and makes no change without an explicit owner override. It uses Haiku subagents to explore and
+- **Manager role (Tier 1/Tier 2, D5, D26).** Claude Code manages and delegates; it writes code
+  only on the D40 direct route (`roles/tier-2.md` "Direct route (D40)") or under an explicit owner override. It uses Haiku subagents to explore and
   owns all Engram writes (D23). Full definitions: `roles/` (`tier-1.md`, `tier-2.md`, `tier-2s.md`,
   `tier-4.md`); the OpenCode agents implement.
 - `WORKFLOW.md` is written for the OpenCode `gentle-orchestrator` (read-only, delegates every

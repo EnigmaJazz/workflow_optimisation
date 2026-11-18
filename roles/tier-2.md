@@ -44,10 +44,44 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
 8. **Close the loop.** Read the terminal state of every session you started before reporting; tell the owner
    which commits only the owner may make (protected paths) with the exact commands.
 
+## Direct route (D40)
+
+1. **Classify before editing.** Eligible: mechanical, understood, no contract effect, at most about
+   100 authored lines (generated pins excluded). Excluded: permission widening, security guards,
+   protected paths, consent, the broker trust boundary, contracts others consume, plugin or verifier
+   logic, a frontier model added to a fallback chain. Verifier needles and pin regeneration are
+   eligible with a Codex review and a verifier run. Write the ROUTER-LOG row first: route `direct`,
+   Risk line, predicted size, exclusion checklist. Direct rows are excluded from the prove-out count.
+2. **Work in Tier 2's own checkout** on a branch, tests first, verification executed.
+3. **Size the worker to the job.**
+
+   | Job | Worker |
+   |---|---|
+   | Find files, callers, references | Haiku explorer (`Explore`, `grep`, `search`) |
+   | Mechanical edit to a known spot (seat swap, rename, pin bump, needle update) | Sonnet `implementer` |
+   | Edit that needs judgement, or a plan check against the spec | Opus subagent |
+   | Codex fix to its own finding | Codex at low reasoning effort |
+   | Codex exploration during a review | its `luna` subagent |
+   | Escalation | the Q147 ladder only |
+4. **Advice.** Pre-code: a Sonnet subagent checks the plan against the spec. Post-code: a one-shot
+   Codex review of the diff (Tier 2's own changes). Fix cycles take neither (Q154).
+5. **Codex fixes its own simple finding** within that finding's `file:line`. Tier 2 runs the tests,
+   checks scope and rechecks; Codex does not recheck its own fix.
+6. **Seat and fallback changes** keep D3, D27, D7 and the advisor-independence rule; the verifier checks them.
+7. **Outgrows the ceiling or hits an exclusion:** stop and move it to the OpenCode route.
+8. **Staged work:** author the fix on the host, reject the stage, and dispatch the repository's master
+   to have its general subagent apply the patch verbatim (no PM, no gate stages); native review then
+   assesses the rebuilt stage clone. Unstaged or applied work lands as a branch commit that Tier 2
+   merges (D35) once the project has no unapplied stages.
+9. **Commit** with a `ROUTED: <class>@direct (<date>)` trailer; the owner commits protected paths;
+   native review assesses every direct commit from the last reviewed boundary, recorded in the row.
+
 ## Must not
 
-- Tier 2 writes no code and makes no change without an explicit owner override (D5). A change made
+- Write code outside the direct route (D40) without an explicit owner override (D5). A change made
   under an override is limited to what the override names.
+- Use the direct route for an excluded change, split a change to fit the ceiling, or work inside a
+  live master's worktree (D35, D36).
 - Enter the Tier 3 prompt itself; only the owner may.
 
 ## Inputs

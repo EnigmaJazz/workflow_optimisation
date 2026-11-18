@@ -20,8 +20,12 @@ apply come from the task class in `WORKFLOW.md`, not from the brief.
 3. **Assess.** Run `gentle-ai review assess` on the candidate and report the result. Never start a
    native review: it needs the owner's per-candidate consent, so it runs in the daily review on the
    staged changes (D37).
-4. **Fix.** Fix the blockers the checks above report, then re-check only those blockers.
-5. **Hand back.** Report ONCE, at the terminal state: a completed candidate with its evidence per
+4. **Staged-fix brief (D40).** When Tier 2's brief carries a host-authored patch for a stage it has
+   rejected, hand the patch to the `general` subagent to apply verbatim to the rebuilt stage in the
+   sandbox: no PM and no gate stages. The sandbox, S17, the stage-finish test run (D30), assess and
+   D37 consent still apply. If the patch does not apply cleanly, stop and report; never edit it.
+5. **Fix.** Fix the blockers the checks above report, then re-check only those blockers.
+6. **Hand back.** Report ONCE, at the terminal state: a completed candidate with its evidence per
    `S#`, the assess result (`review_due`, `review_due_reason`) and any open blocker. Then stop.
 
 Tier 2 and Tier 4 examine the candidate. The next phase starts only when they confirm this one is

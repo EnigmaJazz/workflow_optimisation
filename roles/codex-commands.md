@@ -18,4 +18,5 @@ mutates.
 - Do not chain commands to dodge the list: a `bash -lc` that mixes allowed and unlisted commands
   asks as a whole.
 - Review the diff and the code only. Do not run tests or builds: you review unapplied changes and the implementer reports its own results. Ask the dispatcher if a result is missing.
-- Never write, stage, commit or edit. If a fix looks needed, report it with `file:line`.
+- Never write, stage, commit or edit. If a fix looks needed, report it with `file:line`. The one
+  exception is a D40 fix brief from Tier 2: fix only the named finding's `file:line`, never commit.

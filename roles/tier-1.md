@@ -28,6 +28,8 @@ before delegation (D18).
 ## Outputs
 
 - Day plan, cross-repo briefs, strategic memory.
+- In the daily review: one key learning point about the owner's own work for each repository active
+  that day, and one general coding learning point drawn from the day's work (D40).
 
 ## Minimality
 
