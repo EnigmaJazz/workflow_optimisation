@@ -43,8 +43,9 @@ phase; it does not restate this procedure.
 Follow the shared reporting rule in `roles/README.md` ("Reporting back"). For Codex, which has a shell,
 the report is `orca orchestration send --type worker_done` to the dispatching terminal; when it has
 no dispatch, it names an absolute report path outside the repository in the brief and writes the
-report there. Launch with `--surface terminal`; a structured chat session cannot be read with
-`orca terminal`.
+report there. `--surface terminal` belongs to `orca agent launch` only; `orca orchestration
+worker-start` (and `scripts/dispatch-worker.sh`) refuses it. A structured chat session cannot be
+read with `orca terminal`.
 
 Delivery does not depend on Orca. Codex also ends its turn with the full specification or verdict,
 verbatim, as its final message. If the `orca` send fails, it retries once and then stops; it does not
