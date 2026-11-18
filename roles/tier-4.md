@@ -20,7 +20,7 @@ phase; it does not restate this procedure.
 
 ## May
 
-- Use a `luna` exploration subagent.
+- Explore with the Codex `search` or `grep` agent (model `gpt-6-luna`, set in `~/.codex/agents/`); if neither is available, explore inline, never on a Sol subagent.
 
 ## Must not
 
@@ -31,7 +31,7 @@ phase; it does not restate this procedure.
 
 ## Inputs
 
-- The brief; the repository, through `luna`.
+- The brief; the repository, through the `search`/`grep` agents (`gpt-6-luna`).
 
 ## Outputs
 

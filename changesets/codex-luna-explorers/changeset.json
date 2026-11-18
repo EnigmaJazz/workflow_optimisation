@@ -1,0 +1,29 @@
+{
+  "schema": "workflow-changeset/v1",
+  "id": "codex-luna-explorers",
+  "description": "Codex search and grep explorer agents run on gpt-6-luna (the Tier 4 luna explorer).",
+  "ops": [
+    {
+      "op": "file_remove",
+      "file": "~/.codex/agents/search.toml",
+      "expect_sha256": "1a92336594182d38697ac5bdc48a7ed02726bc875606ee465bdeea61fb7e6dcf"
+    },
+    {
+      "op": "file_create",
+      "file": "~/.codex/agents/search.toml",
+      "content_file": "search.toml",
+      "mode": "0644"
+    },
+    {
+      "op": "file_remove",
+      "file": "~/.codex/agents/grep.toml",
+      "expect_sha256": "31dc30a9cf3a0dcf80ac50deac326d5e8e8e871e5023a5a4b31ca6238393fdd8"
+    },
+    {
+      "op": "file_create",
+      "file": "~/.codex/agents/grep.toml",
+      "content_file": "grep.toml",
+      "mode": "0644"
+    }
+  ]
+}

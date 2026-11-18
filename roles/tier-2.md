@@ -61,7 +61,7 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    | Mechanical edit to a known spot (seat swap, rename, pin bump, needle update) | Sonnet `implementer` |
    | Edit that needs judgement, or a plan check against the spec | Opus subagent |
    | Codex fix to its own finding | Codex at low reasoning effort |
-   | Codex exploration during a review | its `luna` subagent |
+   | Codex exploration during a review or spec | its `search`/`grep` agent (`gpt-6-luna`) |
    | Escalation | the Q147 ladder only |
 4. **Advice.** Pre-code: a Sonnet subagent checks the plan against the spec. Post-code: a one-shot
    Codex review of the diff (Tier 2's own changes). Fix cycles take neither (Q154).
