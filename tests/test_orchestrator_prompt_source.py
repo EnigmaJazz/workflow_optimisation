@@ -33,7 +33,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "d2971f9c5f78bd895e5b304e784731fec75ffd3d3027a0b0c6e2ea30a3cb34d2"
+CURRENT_PROMPT_SHA256 = "1ca9844b4692d106554e2b7160e3df7804fb3087bb16c99c0b83ec9902bf2196"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -1105,6 +1105,47 @@ class CorrectionCyclePromptSurfaces(unittest.TestCase):
                     advisory_budget_errors(mutated),
                     "removing %r must fail the prompt control" % needle,
                 )
+
+
+class OrcaReportPromptSurfaces(unittest.TestCase):
+    """Q165: the orchestrator prompt tells the model to report through host_orca_report."""
+
+    NEEDLES = (
+        "host_orca_report",
+        "`worker_done` exactly once",
+        "never invent or guess the identifiers",
+        "no Orca dispatch preamble",
+    )
+    BULLET_START = "- When a turn starts from an Orca dispatch, report to the coordinator only through `host_orca_report`"
+
+    def missing(self, text):
+        return [needle for needle in self.NEEDLES if needle not in text]
+
+    def surfaces(self):
+        result = run_assembler()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        embedded = json.loads(CONFIG.read_text(encoding="utf-8"))["agent"]["gentle-orchestrator"]["prompt"]
+        return (
+            ("overlay.md", OVERLAY.read_text(encoding="utf-8")),
+            ("assembled stdout", result.stdout),
+            ("embedded opencode.json prompt", embedded),
+        )
+
+    def test_reporting_terms_present_on_every_surface(self):
+        for surface, text in self.surfaces():
+            with self.subTest(surface=surface):
+                self.assertEqual(self.missing(text), [])
+
+    def test_mutation_removing_bullet_is_detected(self):
+        overlay = OVERLAY.read_text(encoding="utf-8")
+        self.assertEqual(self.missing(overlay), [], "positive control: unmutated overlay passes")
+        lines = overlay.split("\n")
+        kept = [line for line in lines if not line.startswith(self.BULLET_START)]
+        self.assertEqual(len(kept), len(lines) - 1, "exactly one bullet line must be removed")
+        mutated = "\n".join(kept)
+        self.assertNotEqual(mutated, overlay)
+        self.assertEqual(self.missing(mutated), list(self.NEEDLES),
+                         "removing the bullet must report every needle missing")
 
 
 if __name__ == "__main__":
