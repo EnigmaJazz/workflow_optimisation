@@ -45,6 +45,12 @@ no dispatch, it names an absolute report path outside the repository in the brie
 report there. Launch with `--surface terminal`; a structured chat session cannot be read with
 `orca terminal`.
 
+Delivery does not depend on Orca. Codex also ends its turn with the full specification or verdict,
+verbatim, as its final message. If the `orca` send fails, it retries once and then stops; it does not
+write a file (the sandbox is read-only). Tier 2 recovers an undelivered report from the Codex
+session log (`~/.codex/sessions/<yyyy>/<mm>/<dd>/rollout-*.jsonl`, the file that names the dispatch
+id), commits a spec to `docs/specs/q-specs/`, and sends it to the master itself.
+
 ## Minimality
 
 Pending owner review. Specification: only the criteria the owner asked for, assumptions marked as
