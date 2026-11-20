@@ -3,7 +3,10 @@
   "startProviders": [
     "openai",
     "opencode-go",
-    "kinver"
+    "kinver",
+    "opencode",
+    "google",
+    "claude-agent"
   ],
   "agentFallbackModels": {
     "frontend-apply": [
@@ -326,6 +329,47 @@
         ]
       }
     ],
+    "opencode-go/glm-5.3": [
+      {
+        "providerID": "opencode-go",
+        "modelID": "deepseek-v4.1-flash",
+        "variant": "default",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      },
+      {
+        "providerID": "deepseek",
+        "modelID": "deepseek-flash",
+        "variant": "high",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      },
+      {
+        "providerID": "openrouter",
+        "modelID": "~google/gemini-flash-latest",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      },
+      {
+        "providerID": "openrouter",
+        "modelID": "deepseek/deepseek-v4.1-flash",
+        "variant": "default",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      }
+    ],
     "opencode-go/qwen3.8-flash": [
       {
         "providerID": "deepseek",
@@ -349,6 +393,37 @@
       }
     ],
     "opencode-go/qwen3.7-plus": [
+      {
+        "providerID": "openrouter",
+        "modelID": "~google/gemini-flash-latest",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      },
+      {
+        "providerID": "deepseek",
+        "modelID": "deepseek-flash",
+        "variant": "high",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      },
+      {
+        "providerID": "openrouter",
+        "modelID": "deepseek/deepseek-v4.1-flash",
+        "variant": "default",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      }
+    ],
+    "google/gemini-4-neon": [
       {
         "providerID": "openrouter",
         "modelID": "~google/gemini-flash-latest",
@@ -601,7 +676,38 @@
         ]
       }
     ],
-    "opencode-go/claude-haiku-5-5": [
+    "opencode/hy4-flash-free": [
+      {
+        "providerID": "opencode-go",
+        "modelID": "hy4",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      },
+      {
+        "providerID": "deepseek",
+        "modelID": "deepseek-flash",
+        "variant": "high",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      },
+      {
+        "providerID": "openrouter",
+        "modelID": "deepseek/deepseek-v4.1-flash",
+        "variant": "default",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      }
+    ],
+    "claude-agent/haiku": [
       {
         "providerID": "deepseek",
         "modelID": "deepseek-flash",
@@ -758,6 +864,72 @@
       {
         "providerID": "openai",
         "modelID": "gpt-6-luna",
+        "variant": "high",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      },
+      {
+        "providerID": "openrouter",
+        "modelID": "deepseek/deepseek-v4.1-flash",
+        "variant": "default",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      }
+    ],
+    "opencode": [
+      {
+        "providerID": "deepseek",
+        "modelID": "deepseek-flash",
+        "variant": "high",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      },
+      {
+        "providerID": "openrouter",
+        "modelID": "deepseek/deepseek-v4.1-flash",
+        "variant": "default",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      }
+    ],
+    "google": [
+      {
+        "providerID": "deepseek",
+        "modelID": "deepseek-flash",
+        "variant": "high",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      },
+      {
+        "providerID": "openrouter",
+        "modelID": "deepseek/deepseek-v4.1-flash",
+        "variant": "default",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      }
+    ],
+    "claude-agent": [
+      {
+        "providerID": "deepseek",
+        "modelID": "deepseek-flash",
         "variant": "high",
         "capabilities": [
           "files",
