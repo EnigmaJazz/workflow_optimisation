@@ -1288,7 +1288,7 @@ class Templates(Case):
 ROLLUP_HEADER = ["row_type", "date", "subscription", "tier", "calls", "input", "output",
                  "cache_read", "cache_write", "cost_usd", "cost_observed_calls", "window",
                  "sample_count", "max_used_pct", "observed_increase_pct",
-                 "comparable_delta_count", "source", "status", "last_seen"]
+                 "comparable_delta_count", "source", "status", "last_seen", "capabilities"]
 ROLLUP_GROUPS = ["antigravity", "claude", "deepseek", "google-api", "openai",
                  "opencode-cc", "opencode-go", "typesafe"]
 
@@ -1351,6 +1351,19 @@ class Rollup(Case):
         self.run_cli("rollup", "--from", "2026-11-04", "--to", "9999-12-31", expect=2)
         self.assertEqual(self.db.read_bytes(), before)  # existing ledger unmodified
         self.rollup()  # positive control
+
+    def test_span_cap_is_366_inclusive_days_before_connect(self):
+        doc = json.loads(self.rollup("2025-01-01", "2026-01-01", "--json"))
+        self.assertEqual(len(doc["days"]), 366)  # positive control reaches the read-only path
+        self.db.unlink()
+        p = self.run_proc("rollup", "--from", "2025-01-01", "--to", "2026-01-02")
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn("usage_ledger: rollup", p.stderr)
+        self.assertFalse(self.db.exists())  # absent ledger never created
+        self.run_cli("report")
+        before = self.db.read_bytes()
+        self.run_cli("rollup", "--from", "2025-01-01", "--to", "2026-01-02", expect=2)
+        self.assertEqual(self.db.read_bytes(), before)  # existing ledger unmodified
 
     def test_usage_totals_tiers_cost_coverage_and_manual_attribution(self):
         self.seed([
@@ -1466,8 +1479,14 @@ class Rollup(Case):
         self.assertEqual([c["source"] for c in cov],
                          ["claude", "codex", "opencode", "opencode-v2", "proxy-polls",
                           "codex-limits", "claude-statusline"])
-        self.assertEqual(list(cov[0]), ["source", "status", "last_attempt", "last_seen", "rejected"])
+        self.assertEqual(list(cov[0]), ["source", "status", "last_attempt", "last_seen", "rejected",
+                                        "capabilities"])
         self.assertEqual((cov[0]["status"], cov[0]["last_seen"]), ("ok", iso(t)))
+        by_source = {c["source"]: c for c in cov}
+        self.assertEqual(by_source["claude"]["capabilities"], ["usage"])
+        self.assertNotIn("quota", by_source["claude"]["capabilities"])
+        self.assertEqual(by_source["proxy-polls"]["capabilities"], ["quota"])
+        self.assertNotIn("usage", by_source["proxy-polls"]["capabilities"])
         self.assertEqual({c["status"] for c in cov[1:]}, {"missing"})  # absent capabilities visible
         self.assertTrue(all(c["last_attempt"].endswith("Z") for c in cov if c["last_attempt"]))
         self.assertNotIn(str(self.tmp), json.dumps(doc))
@@ -1511,11 +1530,13 @@ class Rollup(Case):
         self.seed([dict(ts="2026-11-04T10:00:00.000Z", subscription="claude", input=2)])
         lines = self.rollup("2026-11-04", "2026-11-04").splitlines()
         self.assertEqual(lines[0].split("\t"), ROLLUP_HEADER)
+        self.assertEqual(len(ROLLUP_HEADER), 20)
         rows = [dict(zip(ROLLUP_HEADER, line.split("\t"))) for line in lines[1:]]
         total = next(r for r in rows if r["row_type"] == "usage"
                      and r["subscription"] == "claude" and r["tier"] == "")
         self.assertEqual((total["calls"], total["input"], total["cost_usd"],
                           total["cost_observed_calls"]), ("1", "2", "unknown", "0"))
+        self.assertEqual(total["capabilities"], "unknown")  # non-coverage rows stay NULL
         tier = next(r for r in rows if r["row_type"] == "usage"
                     and r["subscription"] == "claude" and r["tier"] == "unattributed")
         self.assertEqual(tier["input"], "2")
@@ -1523,7 +1544,8 @@ class Rollup(Case):
                      and r["subscription"] == "claude" and r["window"] == "5h")
         self.assertEqual((empty["sample_count"], empty["max_used_pct"]), ("0", "unknown"))
         coverage = next(r for r in rows if r["row_type"] == "coverage")
-        self.assertEqual((coverage["source"], coverage["status"]), ("claude", "missing"))
+        self.assertEqual((coverage["source"], coverage["status"], coverage["capabilities"]),
+                         ("claude", "missing", "usage"))
         self.assertTrue(any(r["date"] == "period" for r in rows))
 
     def test_help_and_report_check_surfaces_are_unchanged(self):

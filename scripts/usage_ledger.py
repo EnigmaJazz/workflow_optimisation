@@ -1041,7 +1041,12 @@ ROLLUP_SOURCES = ("claude", "codex", "opencode", "opencode-v2", "proxy-polls",
                   "codex-limits", "claude-statusline")
 ROLLUP_COLS = ("row_type date subscription tier calls input output cache_read cache_write "
                "cost_usd cost_observed_calls window sample_count max_used_pct "
-               "observed_increase_pct comparable_delta_count source status last_seen").split()
+               "observed_increase_pct comparable_delta_count source status last_seen "
+               "capabilities").split()
+
+ROLLUP_CAPABILITIES = {"claude": ["usage"], "codex": ["usage"], "opencode": ["usage"],
+                       "opencode-v2": ["usage"], "proxy-polls": ["quota"],
+                       "codex-limits": ["quota"], "claude-statusline": ["quota"]}
 
 
 def rollup_dates(frm, to):
@@ -1056,6 +1061,9 @@ def rollup_dates(frm, to):
         sys.exit(2)
     if first > last:
         print("usage_ledger: rollup --from must not be after --to", file=sys.stderr)
+        sys.exit(2)
+    if (last - first).days + 1 > 366:
+        print("usage_ledger: rollup span must be at most 366 days", file=sys.stderr)
         sys.exit(2)
     return first, last
 
@@ -1175,7 +1183,8 @@ def rollup_coverage(db):
         out.append({"source": source, "status": mark.get("status") or "missing",
                     "last_attempt": mark.get("last_attempt"),
                     "last_seen": mark.get("last_seen"),
-                    "rejected": mark.get("rejected")})
+                    "rejected": mark.get("rejected"),
+                    "capabilities": list(ROLLUP_CAPABILITIES.get(source, []))})
     return out
 
 
@@ -1213,14 +1222,14 @@ def rollup_cell(value):
 
 
 def rollup_row(row_type, date, subscription, tier, usage=None, window=None, quota=None,
-               source=None, status=None, last_seen=None):
+               source=None, status=None, last_seen=None, capabilities=None):
     u = usage or {}
     q = quota or {}
     return [row_type, date, subscription, tier, u.get("calls"), u.get("input"), u.get("output"),
             u.get("cache_read"), u.get("cache_write"), u.get("cost_usd"),
             u.get("cost_observed_calls"), window, q.get("sample_count"), q.get("max_used_pct"),
             q.get("observed_increase_pct"), q.get("comparable_delta_count"), source, status,
-            last_seen]
+            last_seen, capabilities]
 
 
 def rollup_section_rows(date, usage, quota):
@@ -1247,7 +1256,8 @@ def rollup_tsv(doc):
     for coverage in doc["coverage"]:
         print("\t".join(rollup_cell(value) for value in rollup_row(
             "coverage", None, None, None, source=coverage["source"],
-            status=coverage["status"], last_seen=coverage["last_seen"])))
+            status=coverage["status"], last_seen=coverage["last_seen"],
+            capabilities=",".join(coverage["capabilities"]))))
 
 
 def rollup(db, a):
