@@ -12,7 +12,10 @@ heuristic accepts two documented limitations: a same-size/same-mtime content edi
 missed, and a touch with unchanged content re-reads the file (rows stay unchanged).
 Proxy/V2 reads overlap the last six hours and retry pending V2 ids by indexed id, so
 there is no full change-data-capture for arbitrary amendments older than that overlap;
-use an explicit `--since` to replay a bounded window. `check` exit code: 0 ok,
+use an explicit `--since` to replay a bounded window. A `quota` table in the same
+schema version 2 keeps numeric quota samples from read-only proxy poll coverage,
+Codex rate-limit payloads and the last rendered Claude statusline line; the
+statusline root is read only and never written. `check` exit code: 0 ok,
 1 downgrade-model, 2 skip-tier3 (worst subscription), 3 bad config or an incompatible
 source.
 """
@@ -22,6 +25,7 @@ import glob
 import json
 import math
 import os
+import re
 import sqlite3
 import sys
 import uuid
@@ -51,6 +55,19 @@ TSV_COLS = ("source", "status", "inserted", "updated", "unchanged", "last_seen")
 JSON_COLS = (*TSV_COLS, "rejected")
 STATES = ("ok", "downgrade-model", "skip-tier3")
 OVERLAP_MS = 6 * 3600 * 1000  # proxy/V2 re-read overlap; pending ids are retried separately
+QUOTA_COLS = ("source", "subscription", "window", "ts", "used_pct", "resets_at", "cap_usd")
+PROXY_WINDOWS = (("fiveHour", "5h"), ("weekly", "7d"), ("monthly", "month"))
+CODEX_WINDOWS = {300: "5h", 10080: "7d"}  # rate-limit window_minutes -> ledger window
+STATUSLINE_SEGMENT = r"[0-9]+[dhm](?: [0-9]+[dhm])*"
+STATUSLINE_LINE = re.compile(
+    rf"^session (?P<session>[0-9]{{1,3}})%, resets in (?P<session_reset>{STATUSLINE_SEGMENT})"
+    rf" · week (?P<week>[0-9]{{1,3}})%, resets in (?P<week_reset>{STATUSLINE_SEGMENT})$")
+QUOTA_SCHEMA = """CREATE TABLE IF NOT EXISTS quota (
+  source TEXT NOT NULL, subscription TEXT NOT NULL,
+  window TEXT NOT NULL CHECK (window IN ('5h','7d','month')), ts TEXT NOT NULL,
+  used_pct REAL NOT NULL CHECK (used_pct >= 0 AND used_pct <= 100),
+  resets_at TEXT, cap_usd REAL CHECK (cap_usd IS NULL OR cap_usd >= 0),
+  PRIMARY KEY (source, subscription, window, ts))"""
 
 
 class LedgerError(Exception):
@@ -143,6 +160,7 @@ def migrate(db):
                 # One-time: the proxy agent used to be overloaded into `stage`.
                 db.execute("UPDATE usage SET agent=COALESCE(agent, stage), stage=NULL WHERE source='opencode'")
             db.execute(CURSOR_SCHEMA)
+            db.execute(QUOTA_SCHEMA)
             db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
     except sqlite3.Error:
         db.rollback()
@@ -173,6 +191,48 @@ def put(db, **row):
     sets = ", ".join(f"{c}=:{c}" for c in COLS if c not in ("source", "key"))
     db.execute(f"UPDATE usage SET {sets} WHERE source=:source AND key=:key", v)
     return "updated"
+
+
+def put_quota(db, **row):
+    """Upsert one quota sample; the primary key is (source, subscription, window, ts)."""
+    v = {c: row.get(c) for c in QUOTA_COLS}
+    v["used_pct"] = float(v["used_pct"])
+    old = db.execute("SELECT used_pct, resets_at, cap_usd FROM quota"
+                     " WHERE source=? AND subscription=? AND window=? AND ts=?",
+                     (v["source"], v["subscription"], v["window"], v["ts"])).fetchone()
+    if old is None:
+        db.execute("INSERT INTO quota (source, subscription, window, ts, used_pct, resets_at, cap_usd)"
+                   " VALUES (:source, :subscription, :window, :ts, :used_pct, :resets_at, :cap_usd)", v)
+        return "inserted"
+    if tuple(old) == (v["used_pct"], v["resets_at"], v["cap_usd"]):
+        return "unchanged"
+    db.execute("UPDATE quota SET used_pct=:used_pct, resets_at=:resets_at, cap_usd=:cap_usd"
+               " WHERE source=:source AND subscription=:subscription AND window=:window AND ts=:ts", v)
+    return "updated"
+
+
+def quota_pct(value):
+    return (value is not None and not isinstance(value, bool) and isinstance(value, (int, float))
+            and math.isfinite(value) and 0 <= value <= 100)
+
+
+def quota_usd(value):
+    return (value is not None and not isinstance(value, bool) and isinstance(value, (int, float))
+            and math.isfinite(value) and value >= 0)
+
+
+def quota_reset(value, epoch=False):
+    """Normalize a reset marker to UTC ISO; unavailable or invalid markers stay NULL."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        if epoch:
+            if not isinstance(value, (int, float)) or not math.isfinite(value):
+                return None
+            return iso_utc(datetime.fromtimestamp(value, timezone.utc))
+        return iso_utc(value)
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
 
 
 def cursor_mark(db, source, path):
@@ -403,7 +463,7 @@ def codex_events(path, floor_ms):
     return events, rejected, seen, last
 
 
-def jsonl_sync(db, source, root, explicit_since, floor_ms, floor_day, parser):
+def jsonl_sync(db, source, root, explicit_since, floor_ms, floor_day, parser, insert=put):
     if not os.path.isdir(root):
         raise MissingSource()
     marks = cursor_marks(db, source)
@@ -434,7 +494,7 @@ def jsonl_sync(db, source, root, explicit_since, floor_ms, floor_day, parser):
         updates[path] = {"schema_version": SCHEMA_VERSION, "size": st.st_size,
                          "mtime_ns": st.st_mtime_ns, "since_floor": file_day}
     for ev in resolve(events):
-        counts[put(db, **ev)] += 1
+        counts[insert(db, **ev)] += 1
     for path, mark in updates.items():
         write_cursor(db, source, path, mark)
     return counts, last, seen, rejected, skipped, ok
@@ -509,6 +569,179 @@ def proxy_sync(db, a, floor_ms, floor_day):
                                         "watermark": watermark, "since_floor": floor_day,
                                         "pending_ids": []})
     return counts, last, seen, rejected, 1 if prior else 0, True
+
+
+# --------------------------------------------------------------------------- quota
+
+def poll_projection():
+    """usage_polls projection: ids, coverage flag and json_extract of the three windows only."""
+    parts = ["id", "backend", "polled_at", "ok", "json_valid(windows)"]
+    for key, _window in PROXY_WINDOWS:
+        parts += [
+            f"CASE WHEN json_valid(windows) THEN json_type(windows, '$.{key}') END",
+            f"CASE WHEN NOT json_valid(windows) THEN NULL"
+            f" WHEN json_type(windows, '$.{key}.usedPct') IN ('true','false') THEN NULL"
+            f" ELSE json_extract(windows, '$.{key}.usedPct') END",
+            f"CASE WHEN json_valid(windows) THEN json_extract(windows, '$.{key}.resetsAt') END",
+            f"CASE WHEN NOT json_valid(windows) THEN NULL"
+            f" WHEN json_type(windows, '$.{key}.capUsd') IN ('true','false') THEN NULL"
+            f" ELSE json_extract(windows, '$.{key}.capUsd') END",
+        ]
+    return ", ".join(parts)
+
+
+POLL_QUERY = (f"SELECT {poll_projection()} FROM usage_polls"
+              " WHERE backend IN (?,?) AND polled_at >= ? ORDER BY backend, polled_at, id")
+
+
+def quota_proxy_sync(db, a, floor_ms, floor_day):
+    """Read only usage_polls coverage rows from the proxy; failed polls never become samples."""
+    path = a.proxy
+    if not os.path.isfile(path):
+        raise MissingSource()
+    columns = table_columns(path, "usage_polls")
+    if not columns:
+        raise MissingSource()  # a proxy that has not published polls yet is unavailable, not broken
+    if not {"id", "backend", "polled_at", "ok", "windows"} <= set(columns):
+        raise BadSource()
+    mark = cursor_mark(db, "proxy-polls", path) or {}
+    floor_ms, floor_day = resume_floor(mark, bool(a.since), floor_ms, floor_day)
+    prior = int(mark.get("watermark") or 0)
+    lower = floor_ms if a.since else (max(floor_ms, prior - OVERLAP_MS) if prior else floor_ms)
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            rows = con.execute(POLL_QUERY, ("go", "cc", iso_utc(lower))).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        raise BadSource()
+    counts = {"inserted": 0, "updated": 0, "unchanged": 0}
+    seen = rejected = 0
+    last = None
+    watermark = max(prior, 0)
+    for r in rows:
+        try:
+            ts = iso_utc(r[2])
+            moment = parse_ts(ts)
+        except (ValueError, TypeError, OverflowError, OSError):
+            rejected += 1
+            continue
+        seen += 1
+        if last is None or moment > parse_ts(last):
+            last = ts
+        watermark = max(watermark, int(moment.timestamp() * 1000))
+        if r[3] != 1:
+            continue  # a failed poll is coverage only
+        if not r[4]:
+            rejected += 1
+            continue
+        subscription = BACKENDS.get(r[1])
+        if subscription is None:
+            rejected += 1
+            continue
+        for i, (_key, window) in enumerate(PROXY_WINDOWS):
+            base = 5 + 4 * i
+            if r[base] is None:
+                continue
+            if not quota_pct(r[base + 1]):
+                rejected += 1
+                continue
+            counts[put_quota(db, source="proxy-polls", subscription=subscription, window=window,
+                             ts=ts, used_pct=float(r[base + 1]),
+                             resets_at=quota_reset(r[base + 2]),
+                             cap_usd=float(r[base + 3]) if quota_usd(r[base + 3]) else None)] += 1
+    write_cursor(db, "proxy-polls", path, {"schema_version": SCHEMA_VERSION,
+                                           "watermark": watermark, "since_floor": floor_day})
+    return counts, last, seen, rejected, 1 if prior else 0, True
+
+
+def codex_quota_events(path, floor_ms):
+    """Rate-limit snapshots are independent of token acceptance: info may be null."""
+    events, rejected, seen, last = [], 0, 0, None
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for n, line in enumerate(f):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                rejected += 1
+                continue
+            if not isinstance(d, dict) or not isinstance(d.get("payload"), dict):
+                rejected += 1
+                continue
+            limits = d["payload"].get("rate_limits")
+            if not isinstance(limits, dict):
+                continue
+            try:
+                ts = iso_utc(d["timestamp"])
+            except (KeyError, ValueError, TypeError, OverflowError, OSError):
+                rejected += 1
+                continue
+            if epoch_ms(ts) < floor_ms:
+                continue
+            if last is None or parse_ts(ts) > parse_ts(last):
+                last = ts
+            for slot in ("primary", "secondary"):
+                sample = limits.get(slot)
+                if not isinstance(sample, dict):
+                    continue
+                seen += 1
+                minutes = sample.get("window_minutes")
+                window = (CODEX_WINDOWS.get(minutes)
+                          if isinstance(minutes, (int, float)) and not isinstance(minutes, bool) else None)
+                if window is None:
+                    continue  # unmapped window lengths are skipped, never guessed
+                if not quota_pct(sample.get("used_percent")):
+                    rejected += 1
+                    continue
+                events.append(dict(source="codex-limits", subscription="openai", window=window, ts=ts,
+                                   used_pct=float(sample["used_percent"]),
+                                   resets_at=quota_reset(sample.get("resets_at"), epoch=True),
+                                   cap_usd=None, key=f"{window}:{ts}", _order=(path, n, slot)))
+    return events, rejected, seen, last
+
+
+def statusline_files(root):
+    return sorted(p for p in glob.glob(os.path.join(root, "**", "*"), recursive=True) if os.path.isfile(p))
+
+
+def statusline_sync(db, a, floor_ms, floor_day):
+    """READ the last rendered statusline line per file; nothing is ever written under the root."""
+    root = a.statusline_root
+    if not os.path.isdir(root):
+        raise MissingSource()
+    samples, seen, rejected, last, ok = {}, 0, 0, None, True
+    for path in statusline_files(root):
+        try:
+            st = os.stat(path)
+            with open(path, encoding="utf-8", errors="replace") as f:
+                lines = [line.strip() for line in f if line.strip()]
+        except OSError:
+            ok = False
+            continue
+        if not lines:
+            continue
+        seen += 1
+        m = STATUSLINE_LINE.match(lines[-1])
+        if not m or not (0 <= int(m["session"]) <= 100 and 0 <= int(m["week"]) <= 100):
+            rejected += 1
+            continue
+        try:
+            ts = iso_utc(datetime.fromtimestamp(st.st_mtime, timezone.utc))
+        except (ValueError, TypeError, OverflowError, OSError):
+            rejected += 1
+            continue
+        if last is None or parse_ts(ts) > parse_ts(last):
+            last = ts
+        for window, pct in (("5h", int(m["session"])), ("7d", int(m["week"]))):
+            key = (window, ts)
+            if key not in samples or pct > samples[key]["used_pct"]:
+                samples[key] = dict(source="claude-statusline", subscription="claude", window=window,
+                                    ts=ts, used_pct=float(pct), resets_at=None, cap_usd=None)
+    counts = {"inserted": 0, "updated": 0, "unchanged": 0}
+    for key in sorted(samples):
+        counts[put_quota(db, **samples[key])] += 1
+    return counts, last, seen, rejected, 0, ok
 
 
 V2_PROJECTED = """SELECT id, session_id, time_created,
@@ -667,6 +900,10 @@ def sync(db, a):
                                                   codex_events)),
         ("opencode", proxy_sync),
         ("opencode-v2", v2_sync),
+        ("proxy-polls", quota_proxy_sync),
+        ("codex-limits", lambda d, x, f, day: jsonl_sync(d, "codex-limits", x.codex_root, bool(x.since),
+                                                         f, day, codex_quota_events, put_quota)),
+        ("claude-statusline", statusline_sync),
     )]
     if a.json_out:
         print(json.dumps({"schema_version": SCHEMA_VERSION,
@@ -814,7 +1051,7 @@ def main(argv=None):
     s.add_argument("--proxy", default=home("~/.local/state/opencode-go-proxy/proxy.sqlite"))
     s.add_argument("--opencode-db", default=home("~/.local/share/opencode-v2/data/opencode/opencode.db"))
     s.add_argument("--statusline-root", default=home("~/.codecast/statusline"),
-                   help="reserved for the U2 statusline read source; U1 never writes to it")
+                   help="Claude statusline READ root: the last rendered line is read, never written")
     s.add_argument("--json", action="store_true", dest="json_out",
                    help="emit {schema_version:2,sources:[...]} with allow-listed counts only")
     r = cmd("record", record, tier=None, ts=None, kind="usage", session=None, model=None, project=None, stage=None)

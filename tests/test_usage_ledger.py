@@ -18,6 +18,8 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "usage_ledger.py"
 SECRET = "SECRET-MESSAGE-CONTENT"
 JSON_COLS = ["source", "status", "inserted", "updated", "unchanged", "last_seen", "rejected"]
+SYNC_SOURCES = ["claude", "codex", "opencode", "opencode-v2",
+                "proxy-polls", "codex-limits", "claude-statusline"]
 LEGACY_SCHEMA = """CREATE TABLE usage (
   source TEXT NOT NULL, key TEXT NOT NULL, ts TEXT NOT NULL, subscription TEXT NOT NULL, tier TEXT,
   kind TEXT NOT NULL DEFAULT 'usage', session TEXT, model TEXT, project TEXT, stage TEXT,
@@ -163,6 +165,64 @@ class Case(unittest.TestCase):
         if extra:
             data.update(extra)
         return (mid, "ses-1", typ, 0, ts_ms, ts_ms, json.dumps(data))
+
+    # ---- quota fixtures ---------------------------------------------------
+
+    def source_order(self, data):
+        self.assertEqual([s["source"] for s in data["sources"]], SYNC_SOURCES)
+
+    def quota(self, sql="select * from quota order by source, subscription, window, ts"):
+        c = sqlite3.connect(self.db)
+        c.row_factory = sqlite3.Row
+        try:
+            return [dict(r) for r in c.execute(sql)]
+        finally:
+            c.close()
+
+    def polls_db(self, rows):
+        p = self.tmp / "polls.sqlite"
+        c = sqlite3.connect(p)
+        c.execute("create table requests (id integer primary key, started_at text, session_key text, agent text,"
+                  " requested_model text, logical_model text, backend text, fresh_in int, cache_read int,"
+                  " cache_write int, output int)")
+        c.execute("create table usage_polls (id integer primary key, backend text not null,"
+                  " polled_at text not null, ok integer not null, windows text, problems text, error text,"
+                  " schema_signature text, account text)")
+        c.execute("create index usage_polls_backend_polled_at on usage_polls(backend, polled_at)")
+        c.executemany("insert into usage_polls values (?,?,?,?,?,?,?,?,?)", rows)
+        c.commit()
+        c.close()
+        return p
+
+    def poll(self, pid, backend, ts, windows, ok=1):
+        return (pid, backend, ts, ok, json.dumps(windows), SECRET, SECRET, SECRET, SECRET)
+
+    def rate_limits(self, primary=None, secondary=None):
+        limits = {}
+        if primary is not None:
+            limits["primary"] = primary
+        if secondary is not None:
+            limits["secondary"] = secondary
+        return limits
+
+    def codex_rate(self, ts, limits, info="null"):
+        payload = {"type": "token_count", "rate_limits": limits}
+        if info == "null":
+            payload["info"] = None
+        else:
+            payload["info"] = {"total_token_usage": {"input_tokens": 1},
+                               "last_token_usage": {"input_tokens": 1, "output_tokens": 1}}
+        return {"type": "event_msg", "timestamp": ts, "payload": payload}
+
+    def statusline(self, name, text, mtime):
+        p = self.tmp / "statusline" / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+        os.utime(p, (mtime.timestamp(), mtime.timestamp()))
+        return p
+
+    def status_line(self, session, week, sd="2h", wd="3d"):
+        return f"session {session}%, resets in {sd} · week {week}%, resets in {wd}\n"
 
 
 class ClaudeIngest(Case):
@@ -493,7 +553,10 @@ class SyncSurface(Case):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         data = json.loads(p.stdout)
         self.assertEqual(data["schema_version"], 2)
-        self.assertEqual([s["source"] for s in data["sources"]], ["claude", "codex", "opencode", "opencode-v2"])
+        self.source_order(data)
+        for mutated in (data["sources"] + [{"source": "extra"}], data["sources"][:-1]):
+            with self.assertRaises(AssertionError):
+                self.source_order({"sources": mutated})
         for s in data["sources"]:
             self.assertEqual(list(s), JSON_COLS)
         self.assertNotIn(str(self.tmp), p.stdout)
@@ -907,10 +970,12 @@ class U1Fixes(Case):
                         "--proxy", proxy, "--opencode-db", v2, "--json")
         result = {r["source"]: r for r in json.loads(out)["sources"]}
         self.assertEqual({s: r["rejected"] for s, r in result.items()},
-                         {"claude": 12, "codex": 6, "opencode": 1, "opencode-v2": 7})
+                         {"claude": 12, "codex": 6, "opencode": 1, "opencode-v2": 7,
+                          "proxy-polls": 0, "codex-limits": 0, "claude-statusline": 0})
         rows = self.rows()
         self.assertEqual(len(rows), 5)  # four healthy sources plus valid parent of bad advisor
-        self.assertEqual({r["source"] for r in rows}, set(result))
+        self.assertEqual({r["source"] for r in rows}, {"claude", "codex", "opencode", "opencode-v2"})
+        self.assertEqual(set(result), set(SYNC_SOURCES))  # all seven sources report
         self.assertIn(SECRET, path.read_text())  # positive control for privacy scan
         self.assertNotIn(SECRET, json.dumps(rows) + out)
         self.assertNotIn(SECRET.encode(), self.db.read_bytes())
@@ -950,6 +1015,274 @@ class U1Fixes(Case):
         self.assertIn("opencode-v2/openai 5576 rows", row)
         self.assertNotIn("BLOCKED_FOR_HOST_EXECUTION", row)
         self.assertIn("two syncs idempotent apart from live activity", row)
+
+
+class QuotaSchema(Case):
+    def test_quota_table_is_created_in_the_v2_migration_and_is_idempotent(self):
+        self.run_cli("report")
+        c = sqlite3.connect(self.db)
+        try:
+            self.assertEqual(c.execute("pragma user_version").fetchone()[0], 2)
+            self.assertEqual([r[1] for r in c.execute("pragma table_info(quota)")],
+                             ["source", "subscription", "window", "ts", "used_pct", "resets_at", "cap_usd"])
+            self.assertEqual([r[1] for r in c.execute("pragma table_info(quota)") if r[5]],
+                             ["source", "subscription", "window", "ts"])
+            c.execute("drop table quota")
+            c.commit()
+        finally:
+            c.close()
+        self.run_cli("report")  # IF NOT EXISTS: an existing v2 database gains the table, version stays 2
+        c = sqlite3.connect(self.db)
+        try:
+            self.assertEqual(c.execute("pragma user_version").fetchone()[0], 2)
+            self.assertEqual(c.execute("select count(*) from sqlite_master where name='quota'").fetchone()[0], 1)
+            for sql in ("insert into quota values ('s','s','day','t',1,null,null)",
+                        "insert into quota values ('s','s','5h','t',-1,null,null)",
+                        "insert into quota values ('s','s','5h','t',101,null,null)",
+                        "insert into quota values ('s','s','5h','t',1,null,-1)"):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    c.execute(sql)
+        finally:
+            c.close()
+
+    def test_future_version_refusal_still_precedes_quota_creation(self):
+        c = sqlite3.connect(self.db)
+        c.execute(LEGACY_SCHEMA)
+        c.execute("pragma user_version=3")
+        c.commit()
+        c.close()
+        self.run_cli("report", expect=3)
+        c = sqlite3.connect(self.db)
+        try:
+            self.assertEqual(c.execute("pragma user_version").fetchone()[0], 3)
+            self.assertEqual(c.execute("select count(*) from sqlite_master where name='quota'").fetchone()[0], 0)
+        finally:
+            c.close()
+
+
+class ProxyPolls(Case):
+    def windows(self, pct, cap=None, reset=None):
+        return {"usedPct": pct, "resetsAt": reset, "capUsd": cap}
+
+    def test_both_backends_map_windows_and_keep_zero_and_cap(self):
+        t = utcnow().replace(microsecond=0) - timedelta(minutes=5)
+        ts, reset = iso(t), iso(t + timedelta(hours=5))
+        proxy = self.polls_db([
+            self.poll(1, "go", ts, {"fiveHour": self.windows(1, reset=reset),
+                                    "weekly": self.windows(43, reset=reset),
+                                    "monthly": self.windows(64, reset=reset)}),
+            self.poll(2, "cc", ts, {"fiveHour": self.windows(0, 14, reset)}),
+        ])
+        out = self.table(self.sync("--proxy", proxy))
+        self.assertEqual(out["proxy-polls"]["inserted"], "4")
+        got = self.quota()
+        self.assertEqual([(r["source"], r["subscription"], r["window"], r["used_pct"], r["cap_usd"])
+                          for r in got],
+                         [("proxy-polls", "opencode-cc", "5h", 0.0, 14.0),
+                          ("proxy-polls", "opencode-go", "5h", 1.0, None),
+                          ("proxy-polls", "opencode-go", "7d", 43.0, None),
+                          ("proxy-polls", "opencode-go", "month", 64.0, None)])
+        self.assertEqual({r["resets_at"] for r in got}, {reset})
+        self.assertEqual({r["ts"] for r in got}, {ts})
+
+    def test_failed_polls_are_coverage_and_one_bad_window_rejects_only_itself(self):
+        t = utcnow().replace(microsecond=0) - timedelta(minutes=5)
+        ts = iso(t)
+        proxy = self.polls_db([
+            self.poll(1, "go", ts, {"fiveHour": self.windows(9)}, ok=0),
+            self.poll(2, "go", ts, {"fiveHour": self.windows("bad"), "weekly": self.windows(10),
+                                    "monthly": self.windows(101)}),
+            (3, "cc", ts, 1, "not-json " + SECRET, SECRET, SECRET, SECRET, SECRET),
+        ])
+        out = self.table(self.sync("--proxy", proxy))
+        self.assertEqual(out["proxy-polls"]["inserted"], "1")
+        mark = self.mark("proxy-polls")
+        self.assertEqual(mark["rows_seen"], 3)
+        self.assertEqual(mark["rejected"], 3)
+        (row,) = self.quota()
+        self.assertEqual((row["window"], row["used_pct"], row["subscription"]), ("7d", 10.0, "opencode-go"))
+
+    def test_watermark_overlaps_and_keeps_both_backends(self):
+        t = utcnow().replace(microsecond=0) - timedelta(hours=1)
+        proxy = self.polls_db([
+            self.poll(1, "go", iso(t), {"fiveHour": self.windows(1)}),
+            self.poll(2, "cc", iso(t), {"fiveHour": self.windows(2)}),
+        ])
+        self.sync("--proxy", proxy)
+        self.assertEqual(len(self.quota()), 2)
+        later = t + timedelta(minutes=10)
+        with sqlite3.connect(proxy) as c:
+            c.execute("insert into usage_polls values (?,?,?,?,?,?,?,?,?)",
+                      self.poll(3, "go", iso(later), {"fiveHour": self.windows(3)}))
+        out = self.table(self.sync("--proxy", proxy))
+        self.assertEqual((out["proxy-polls"]["inserted"], out["proxy-polls"]["unchanged"]), ("1", "2"))
+        self.assertEqual(self.mark("proxy-polls", str(proxy))["watermark"], epoch_ms(later))
+
+    def test_proxy_without_usage_polls_is_missing_not_an_error(self):
+        out = self.table(self.sync("--proxy", self.proxy_db([])))
+        self.assertEqual(out["proxy-polls"]["status"], "missing")
+        self.assertEqual(out["opencode"]["status"], "empty")
+
+
+class CodexLimits(Case):
+    def test_window_minutes_map_and_epoch_seconds_become_utc(self):
+        t = utcnow().replace(microsecond=0) - timedelta(minutes=5)
+        resets = int((t + timedelta(hours=5)).timestamp())
+        self.codex_file("r.jsonl", [self.codex_rate(iso(t), self.rate_limits(
+            {"used_percent": 20, "window_minutes": 300, "resets_at": resets},
+            {"used_percent": 40, "window_minutes": 10080, "resets_at": resets + 100}))])
+        out = self.table(self.sync("--codex-root", self.tmp / "codex"))
+        self.assertEqual(out["codex-limits"]["inserted"], "2")
+        got = self.quota()
+        self.assertEqual([(r["source"], r["subscription"], r["window"], r["used_pct"]) for r in got],
+                         [("codex-limits", "openai", "5h", 20.0), ("codex-limits", "openai", "7d", 40.0)])
+        self.assertEqual([r["resets_at"] for r in got],
+                         [iso(datetime.fromtimestamp(resets, timezone.utc)),
+                          iso(datetime.fromtimestamp(resets + 100, timezone.utc))])
+        self.assertEqual(self.rows(), [])  # info=null: quota only, no token row
+
+    def test_quota_is_independent_of_token_acceptance(self):
+        t = utcnow().replace(microsecond=0) - timedelta(minutes=5)
+        path = self.codex_file("r.jsonl", [self.codex_rate(
+            iso(t), self.rate_limits({"used_percent": 20, "window_minutes": 300}))])
+        self.sync("--codex-root", self.tmp / "codex")
+        self.assertEqual(self.rows(), [])
+        self.assertEqual(len(self.quota()), 1)
+        with path.open("a") as f:
+            f.write(json.dumps(self.codex_rate(iso(t + timedelta(seconds=1)), self.rate_limits(
+                {"used_percent": 21, "window_minutes": 300}), info="usage")) + "\n")
+        out = self.table(self.sync("--codex-root", self.tmp / "codex"))
+        self.assertEqual(out["codex-limits"]["inserted"], "1")
+        self.assertEqual(len(self.rows()), 1)  # positive control: accepted tokens still land
+        self.assertEqual(len(self.quota()), 2)
+
+    def test_unsupported_window_is_skipped_with_a_supported_control(self):
+        t = utcnow().replace(microsecond=0) - timedelta(minutes=5)
+        self.codex_file("r.jsonl", [self.codex_rate(iso(t), self.rate_limits(
+            {"used_percent": 50, "window_minutes": 60},
+            {"used_percent": 30, "window_minutes": 10080}))])
+        out = self.table(self.sync("--codex-root", self.tmp / "codex"))
+        self.assertEqual(out["codex-limits"]["inserted"], "1")
+        self.assertEqual([(r["window"], r["used_pct"]) for r in self.quota()], [("7d", 30.0)])
+
+
+class Statusline(Case):
+    def test_last_rendered_line_yields_two_rows_keyed_by_mtime(self):
+        t = utcnow().replace(microsecond=123000) - timedelta(minutes=3)
+        p = self.statusline("s1.txt", SECRET + " 2%\n" + self.status_line("2", "10"), t)
+        out = self.table(self.sync())
+        self.assertEqual(out["claude-statusline"]["inserted"], "2")
+        got = self.quota()
+        expected = iso(datetime.fromtimestamp(p.stat().st_mtime, timezone.utc))
+        self.assertEqual([(r["source"], r["subscription"], r["window"], r["used_pct"], r["resets_at"])
+                          for r in got],
+                         [("claude-statusline", "claude", "5h", 2.0, None),
+                          ("claude-statusline", "claude", "7d", 10.0, None)])
+        self.assertEqual({r["ts"] for r in got}, {expected})
+        again = self.table(self.sync())
+        self.assertEqual((again["claude-statusline"]["inserted"],
+                          again["claude-statusline"]["unchanged"]), ("0", "2"))
+        self.assertEqual(self.quota(), got)
+
+    def test_multi_stamp_conflicts_resolve_to_the_maximum_with_unknown_reset(self):
+        t = utcnow().replace(microsecond=0) - timedelta(minutes=3)
+        self.statusline("a.txt", self.status_line("2", "10"), t)
+        self.statusline("b.txt", self.status_line("5", "4"), t)
+        self.sync()
+        self.assertEqual([(r["window"], r["used_pct"], r["resets_at"]) for r in self.quota()],
+                         [("5h", 5.0, None), ("7d", 10.0, None)])
+
+    def test_zero_is_valid_and_malformed_or_out_of_range_samples_are_skipped(self):
+        t = utcnow().replace(microsecond=0) - timedelta(minutes=3)
+        self.statusline("a.txt", self.status_line("0", "0", "0m", "0m"), t)
+        self.statusline("b.txt", self.status_line("101", "10"), t)
+        self.statusline("c.txt", "session 2%, resets in 2h\n", t)
+        self.statusline("d.txt", self.status_line("-1", "10"), t)
+        out = self.table(self.sync())
+        self.assertEqual(out["claude-statusline"]["inserted"], "2")
+        mark = self.mark("claude-statusline")
+        self.assertEqual((mark["rows_seen"], mark["rejected"]), (4, 3))
+        self.assertEqual([(r["window"], r["used_pct"]) for r in self.quota()],
+                         [("5h", 0.0), ("7d", 0.0)])
+
+    def test_statusline_root_is_read_only_and_missing_root_is_not_created(self):
+        t = utcnow().replace(microsecond=0) - timedelta(minutes=3)
+        p = self.statusline("a.txt", self.status_line("2", "10"), t)
+        before = (sorted(os.listdir(p.parent)), {q.name: q.read_bytes() for q in p.parent.iterdir()})
+        self.sync()
+        after = (sorted(os.listdir(p.parent)), {q.name: q.read_bytes() for q in p.parent.iterdir()})
+        self.assertEqual(after, before)
+        fresh = self.tmp / "fresh-statusline"
+        out = self.table(self.sync("--statusline-root", fresh))
+        self.assertEqual(out["claude-statusline"]["status"], "missing")
+        self.assertFalse(fresh.exists())
+
+
+class QuotaPrivacy(Case):
+    def test_secret_in_quota_metadata_never_reaches_the_ledger_or_output(self):
+        t = utcnow().replace(microsecond=0) - timedelta(minutes=3)
+        ts = iso(t)
+        windows = {"fiveHour": {"usedPct": 1, "note": SECRET}, "problems": SECRET,
+                   "error": SECRET, "account": SECRET}
+        proxy = self.polls_db([self.poll(1, "go", ts, windows),
+                               (2, "cc", ts, 0, SECRET, SECRET, SECRET, SECRET, SECRET)])
+        path = self.statusline("s.txt", SECRET + "\n" + self.status_line("2", "10"), t)
+        self.codex_file("r.jsonl", [self.codex_rate(ts, self.rate_limits(
+            {"used_percent": 20, "window_minutes": 300, "note": SECRET}))])
+        procs = [
+            self.run_proc("sync", "--claude-root", self.tmp / "none-claude",
+                          "--codex-root", self.tmp / "codex", "--proxy", proxy,
+                          "--opencode-db", self.tmp / "none-v2.db",
+                          "--statusline-root", self.tmp / "statusline"),
+            self.run_proc("report"),
+        ]
+        self.assertTrue(all(p.returncode == 0 for p in procs), [(p.returncode, p.stderr) for p in procs])
+        self.assertEqual({r["source"] for r in self.quota()},
+                         {"proxy-polls", "codex-limits", "claude-statusline"})  # ingestion happened
+        self.assertIn(SECRET, path.read_text())  # positive controls: the secret exists at the source
+        self.assertIn(SECRET, proxy.read_bytes().decode("utf-8", "replace"))
+        for p in procs:
+            self.assertNotIn(SECRET, p.stdout)
+            self.assertNotIn(SECRET, p.stderr)
+        for f in glob.glob(str(self.db) + "*"):
+            self.assertNotIn(SECRET.encode(), Path(f).read_bytes())
+
+
+class Templates(Case):
+    ROOT = SCRIPT.parent.parent
+
+    def check_service(self, text):
+        lines = [line.strip() for line in text.splitlines()]
+        for line in ("Type=oneshot",
+                     "ExecStart=/usr/bin/python3 %h/ai-workspace/workflow_optimisation-main/"
+                     "scripts/usage_ledger.py sync",
+                     "Environment=USAGE_LEDGER_DB=%h/.local/state/usage-ledger/ledger.sqlite",
+                     "UMask=0077"):
+            self.assertIn(line, lines)
+        lowered = [line.lower() for line in lines]
+        for forbidden in ("network", "restart", "requires="):
+            self.assertNotIn(forbidden, " ".join(lowered))
+
+    def check_timer(self, text):
+        lines = [line.strip() for line in text.splitlines()]
+        for line in ("OnBootSec=2min", "OnUnitActiveSec=10min", "Unit=usage-ledger-sync.service"):
+            self.assertIn(line, lines)
+
+    def test_service_is_a_restricted_oneshot_at_the_stable_checkout(self):
+        text = (self.ROOT / "docs/systemd/usage-ledger-sync.service.template").read_text()
+        self.check_service(text)
+        with self.assertRaises(AssertionError):
+            self.check_service(text.replace("UMask=0077", "UMask=0022"))
+        with self.assertRaises(AssertionError):
+            self.check_service(text.replace("Type=oneshot", "Type=simple"))
+
+    def test_timer_boots_after_two_minutes_and_runs_every_ten(self):
+        text = (self.ROOT / "docs/systemd/usage-ledger-sync.timer.template").read_text()
+        self.check_timer(text)
+        with self.assertRaises(AssertionError):
+            self.check_timer(text.replace("OnUnitActiveSec=10min", "OnUnitActiveSec=9min"))
+        with self.assertRaises(AssertionError):
+            self.check_timer(text.replace("Unit=usage-ledger-sync.service", "Unit=other.service"))
 
 
 if __name__ == "__main__":
