@@ -4,6 +4,7 @@ Every test drives the CLI as production does, with synthetic fixtures only.
 Run: python3 -m unittest tests.test_usage_ledger -v
 """
 
+import glob
 import json
 import os
 import sqlite3
@@ -11,10 +12,31 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "usage_ledger.py"
 SECRET = "SECRET-MESSAGE-CONTENT"
+JSON_COLS = ["source", "status", "inserted", "updated", "unchanged", "last_seen", "rejected"]
+LEGACY_SCHEMA = """CREATE TABLE usage (
+  source TEXT NOT NULL, key TEXT NOT NULL, ts TEXT NOT NULL, subscription TEXT NOT NULL, tier TEXT,
+  kind TEXT NOT NULL DEFAULT 'usage', session TEXT, model TEXT, project TEXT, stage TEXT,
+  calls INTEGER NOT NULL DEFAULT 1, input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0,
+  cache_read INTEGER NOT NULL DEFAULT 0, cache_write INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (source, key))"""
+LEGACY_COLS = ("source key ts subscription tier kind session model project stage calls "
+               "input output cache_read cache_write").split()
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+def iso(dt):
+    return dt.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def epoch_ms(dt):
+    return int(dt.timestamp() * 1000)
 
 
 class Case(unittest.TestCase):
@@ -24,16 +46,44 @@ class Case(unittest.TestCase):
         self.tmp = Path(self._tmp.name)
         self.db = self.tmp / "ledger.sqlite"
 
-    def run_cli(self, *args, env=None, expect=0):
+    def run_proc(self, *args, env=None):
         e = {**os.environ, "USAGE_LEDGER_DB": str(self.db), **(env or {})}
-        p = subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], capture_output=True, text=True, env=e)
+        return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], capture_output=True, text=True, env=e)
+
+    def run_cli(self, *args, expect=0, env=None):
+        p = self.run_proc(*args, env=env)
         self.assertEqual(p.returncode, expect, p.stdout + p.stderr)
         return p.stdout
+
+    def sync(self, *extra, expect=0):
+        return self.run_cli("sync", "--claude-root", self.tmp / "none-claude",
+                            "--codex-root", self.tmp / "none-codex", "--proxy", self.tmp / "none-proxy.sqlite",
+                            "--opencode-db", self.tmp / "none-v2.db", "--statusline-root", self.tmp / "statusline",
+                            *extra, expect=expect)
+
+    def table(self, out):
+        lines = out.splitlines()
+        head = lines[0].split("\t")
+        return {r[0]: dict(zip(head, r)) for r in (l.split("\t") for l in lines[1:])}
+
+    def marks(self):
+        c = sqlite3.connect(self.db)
+        c.row_factory = sqlite3.Row
+        try:
+            return {(r["source"], r["path"]): json.loads(r["mark"]) for r in c.execute("select * from cursor")}
+        finally:
+            c.close()
+
+    def mark(self, source, path=""):
+        return self.marks().get((source, path))
 
     def rows(self, sql="select * from usage order by ts, key"):
         c = sqlite3.connect(self.db)
         c.row_factory = sqlite3.Row
-        return [dict(r) for r in c.execute(sql)]
+        try:
+            return [dict(r) for r in c.execute(sql)]
+        finally:
+            c.close()
 
     def write_jsonl(self, path, objs):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -47,6 +97,72 @@ class Case(unittest.TestCase):
         p = self.tmp / "config.json"
         p.write_text(json.dumps(cfg))
         return p
+
+    # ---- fixture builders -------------------------------------------------
+
+    def claude_event(self, mid, ts, input=10, output=1, rid="r1", uid=None, model="claude-sonnet-x",
+                     agent=None, session="s1", cwd="/work/proj", usage=None, text=SECRET):
+        u = {"input_tokens": input, "output_tokens": output,
+             "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+        if usage:
+            u.update(usage)
+        e = {"type": "assistant", "timestamp": ts, "sessionId": session, "cwd": cwd, "requestId": rid,
+             "message": {"id": mid, "role": "assistant", "model": model,
+                         "content": [{"type": "text", "text": text}], "usage": u}}
+        if uid:
+            e["uuid"] = uid
+        if agent:
+            e["agentId"] = agent
+        return e
+
+    def claude_file(self, name, events):
+        path = self.tmp / "claude" / "p" / name
+        self.write_jsonl(path, events)
+        return path
+
+    def codex_file(self, name, events):
+        path = self.tmp / "codex" / "2026" / "11" / "04" / name
+        self.write_jsonl(path, events)
+        return path
+
+    def proxy_db(self, rows, cost=True):
+        p = self.tmp / "proxy.sqlite"
+        c = sqlite3.connect(p)
+        c.execute("create table requests (id integer primary key, started_at text, session_key text, agent text,"
+                  " requested_model text, logical_model text, backend text, fresh_in int, cache_read int,"
+                  " cache_write int, output int" + (", cost_usd real" if cost else "") + ")")
+        for row in rows:
+            cols = [k for k in row if k != "cost_usd" or cost]
+            c.execute(f"insert into requests ({','.join(cols)}) values ({','.join('?' * len(cols))})",
+                      [row[k] for k in cols])
+        c.commit()
+        c.close()
+        return p
+
+    def v2_db(self, rows, sessions=None):
+        p = self.tmp / "v2.db"
+        c = sqlite3.connect(p)
+        c.execute("create table session_message (id text primary key, session_id text, type text, seq int,"
+                  " time_created int, time_updated int, data text)")
+        if sessions is not None:
+            c.execute("create table session (id text primary key, directory text)")
+            c.executemany("insert into session values (?,?)", sessions)
+        c.executemany("insert into session_message values (?,?,?,?,?,?,?)", rows)
+        c.commit()
+        c.close()
+        return p
+
+    def v2_row(self, mid, provider, ts_ms, inp=10, out=4, cr=3, cw=2, cost=0.25, completed=True,
+               typ="assistant", extra=None):
+        data = {"model": {"id": f"m-{provider}", "providerID": provider}, "agent": "build",
+                "tokens": {"input": inp, "output": out, "cache": {"read": cr, "write": cw}},
+                "time": {} if not completed else {"completed": ts_ms},
+                "content": SECRET, "snapshot": SECRET}
+        if cost is not None:
+            data["cost"] = cost
+        if extra:
+            data.update(extra)
+        return (mid, "ses-1", typ, 0, ts_ms, ts_ms, json.dumps(data))
 
 
 class ClaudeIngest(Case):
@@ -141,15 +257,16 @@ class OpencodeIngest(Case):
             c.commit()
         return proxy, oc
 
-    def test_attributes_repository_and_stage_where_known(self):
+    def test_attributes_repository_and_agent_where_known(self):
         proxy, oc = self.fixture()
         self.run_cli("ingest-opencode", "--proxy", proxy, "--opencode-db", oc)
         a, b = self.rows()
-        self.assertEqual((a["subscription"], a["tier"], a["project"], a["stage"], a["model"]),
+        self.assertEqual((a["subscription"], a["tier"], a["project"], a["agent"], a["model"]),
                          ("opencode-go", "5", "/work/repo-a", "planner", "kimi"))
+        self.assertIsNone(a["stage"])  # stage no longer overloads the proxy agent
         self.assertEqual((a["input"], a["cache_read"], a["cache_write"], a["output"]), (10, 20, 30, 40))
-        self.assertEqual((b["subscription"], b["project"], b["stage"], b["model"], b["cache_read"]),
-                         ("opencode-cc", None, None, "m2", 0))
+        self.assertEqual((b["subscription"], b["project"], b["agent"], b["stage"], b["model"], b["cache_read"]),
+                         ("opencode-cc", None, None, None, "m2", 0))
 
     def test_missing_opencode_db_still_ingests_without_repository(self):
         proxy, oc = self.fixture(with_sessions=False)
@@ -267,6 +384,572 @@ class Check(Case):
     def test_example_config_is_valid(self):
         example = SCRIPT.with_name("usage-ledger.example.json")
         self.run_cli("check", "--config", example, "--now", self.NOW)
+
+
+class Migration(Case):
+    def legacy(self, version=1):
+        c = sqlite3.connect(self.db)
+        c.execute(LEGACY_SCHEMA)
+        c.execute("insert into usage (source,key,ts,subscription,tier,kind,session,model,project,stage,calls,"
+                  "input,output,cache_read,cache_write) values ('opencode','1','2026-11-04T08:00:00.000Z',"
+                  "'opencode-go','5','usage','s1','kimi','/repo','planner',1,10,20,30,40)")
+        c.execute("insert into usage (source,key,ts,subscription,tier,kind,session,model,project,stage,calls,"
+                  "input,output,cache_read,cache_write) values ('manual','x','2026-11-04T09:00:00.000Z',"
+                  "'claude','2','usage',null,null,null,'build',1,5,0,0,0)")
+        c.execute(f"pragma user_version={version}")
+        c.commit()
+        c.close()
+
+    def test_v1_proxy_stage_moves_to_agent_and_manual_stage_stays(self):
+        self.legacy(1)
+        before = self.rows()
+        self.run_cli("report")
+        after = self.rows()
+        self.assertEqual([(r["source"], r["key"], r["calls"], r["input"]) for r in after],
+                         [(r["source"], r["key"], r["calls"], r["input"]) for r in before])
+        oc = next(r for r in after if r["source"] == "opencode")
+        man = next(r for r in after if r["source"] == "manual")
+        self.assertEqual((oc["agent"], oc["stage"]), ("planner", None))
+        self.assertEqual((man["agent"], man["stage"]), (None, "build"))
+        c = sqlite3.connect(self.db)
+        try:
+            self.assertEqual(c.execute("pragma user_version").fetchone()[0], 2)
+            cols = [r[1] for r in c.execute("pragma table_info(usage)")]
+            self.assertEqual(cols[-2:], ["agent", "cost_usd"])
+        finally:
+            c.close()
+        self.run_cli("report")
+        self.assertEqual(self.rows(), after)
+
+    def test_future_version_is_refused_without_mutation(self):
+        c = sqlite3.connect(self.db)
+        c.execute(LEGACY_SCHEMA)
+        c.execute("insert into usage (source,key,ts,subscription) values ('manual','x','2026-11-04T09:00:00.000Z','claude')")
+        c.execute("pragma user_version=3")
+        c.commit()
+        before = [r[1] for r in c.execute("pragma table_info(usage)")]
+        c.close()
+        self.run_cli("report", expect=3)
+        c = sqlite3.connect(self.db)
+        try:
+            self.assertEqual(c.execute("pragma user_version").fetchone()[0], 3)
+            self.assertEqual([r[1] for r in c.execute("pragma table_info(usage)")], before)
+            self.assertEqual(c.execute("select count(*) from usage").fetchone()[0], 1)
+        finally:
+            c.close()
+
+    def test_failed_migration_rolls_back_version(self):
+        c = sqlite3.connect(self.db)
+        c.execute(LEGACY_SCHEMA)
+        c.execute("insert into usage (source,key,ts,subscription,stage) "
+                  "values ('opencode','k','2026-11-04T09:00:00.000Z','opencode-go','planner')")
+        c.execute("create trigger fail_stage before update on usage "
+                  "begin select raise(ABORT, 'forced migration failure'); end")
+        c.execute("pragma user_version=1")
+        c.commit()
+        before = [r[1] for r in c.execute("pragma table_info(usage)")]
+        c.close()
+        self.run_cli("report", expect=3)
+        c = sqlite3.connect(self.db)
+        try:
+            self.assertEqual(c.execute("pragma user_version").fetchone()[0], 1)
+            self.assertEqual([r[1] for r in c.execute("pragma table_info(usage)")], before)
+            self.assertEqual(c.execute("select stage from usage").fetchone()[0], "planner")
+            self.assertEqual(c.execute("select count(*) from sqlite_master where name='cursor'").fetchone()[0], 0)
+            c.execute("drop trigger fail_stage")
+            c.commit()
+        finally:
+            c.close()
+        self.run_cli("report")
+        (row,) = self.rows()
+        self.assertEqual((row["agent"], row["stage"]), ("planner", None))
+
+
+class SyncSurface(Case):
+    def test_cursor_schema_marks_are_allow_listed(self):
+        t = utcnow() - timedelta(hours=1)
+        self.claude_file("a.jsonl", [self.claude_event("m1", iso(t))])
+        self.sync("--claude-root", self.tmp / "claude")
+        self.assertGreater(len(self.rows()), 0)
+        c = sqlite3.connect(self.db)
+        try:
+            self.assertEqual([r[1] for r in c.execute("pragma table_info(cursor)")], ["source", "path", "mark"])
+        finally:
+            c.close()
+        for (source, path), mark in self.marks().items():
+            self.assertEqual(mark["schema_version"], 2)
+            self.assertNotIn(SECRET, path + json.dumps(mark))
+        status = self.mark("claude")
+        self.assertEqual(status["status"], "ok")
+        self.assertGreaterEqual(status["rows_seen"], 1)
+        self.assertIn("rejected", status)
+
+    def test_json_key_set_is_allow_listed_and_path_free(self):
+        t = utcnow() - timedelta(hours=1)
+        self.claude_file("a.jsonl", [self.claude_event("m1", iso(t))])
+        p = self.run_proc("sync", "--claude-root", self.tmp / "claude", "--codex-root", self.tmp / "none-codex",
+                          "--proxy", self.tmp / "none-proxy.sqlite", "--opencode-db", self.tmp / "none-v2.db",
+                          "--statusline-root", self.tmp / "statusline", "--json")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        data = json.loads(p.stdout)
+        self.assertEqual(data["schema_version"], 2)
+        self.assertEqual([s["source"] for s in data["sources"]], ["claude", "codex", "opencode", "opencode-v2"])
+        for s in data["sources"]:
+            self.assertEqual(list(s), JSON_COLS)
+        self.assertNotIn(str(self.tmp), p.stdout)
+        self.assertNotIn("/", p.stdout)
+        self.assertNotIn(SECRET, p.stdout + p.stderr)
+
+
+class Fingerprint(Case):
+    def test_size_and_mtime_changes_reread(self):
+        t = utcnow() - timedelta(hours=1)
+        path = self.claude_file("a.jsonl", [self.claude_event("m1", iso(t))])
+        st = path.stat()
+        out = self.table(self.sync("--claude-root", self.tmp / "claude"))
+        self.assertEqual(out["claude"]["inserted"], "1")
+        out = self.table(self.sync("--claude-root", self.tmp / "claude"))
+        self.assertEqual(out["claude"]["inserted"], "0")  # unchanged: cursor skip
+
+        os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))  # mtime-only
+        out = self.table(self.sync("--claude-root", self.tmp / "claude"))
+        self.assertEqual(out["claude"]["inserted"], "0")
+        self.assertEqual(out["claude"]["unchanged"], "1")
+
+        st2 = path.stat()
+        with path.open("a") as f:
+            f.write(json.dumps(self.claude_event("m2", iso(t + timedelta(seconds=1)))) + "\n")
+        os.utime(path, ns=(st2.st_atime_ns, st2.st_mtime_ns))  # size-only
+        out = self.table(self.sync("--claude-root", self.tmp / "claude"))
+        self.assertEqual(out["claude"]["inserted"], "1")
+        self.assertEqual(len(self.rows()), 2)
+
+
+class V2Sync(Case):
+    def test_allow_listed_numbers_pending_and_rejections(self):
+        ms = epoch_ms(utcnow() - timedelta(minutes=5))
+        self.v2_db([
+            self.v2_row("v1", "openai", ms),
+            self.v2_row("v2", "google", ms - 1000, inp=5, out=6, cr=7, cw=8, cost=0),
+            self.v2_row("v3", "deepseek", ms - 2000, inp=1, out=2, cr=0, cw=0, cost=None),
+            self.v2_row("v4", "opencode-go", ms - 3000),
+            self.v2_row("v5", "openai", ms - 4000, typ="user"),
+            self.v2_row("v6", "openai", ms - 5000, completed=False),
+            ("v7", "ses-1", "assistant", 0, ms - 6000, ms - 6000, "not-json-" + SECRET),
+            self.v2_row("v8", "unknown-provider", ms - 7000),
+            self.v2_row("v9", "openai", ms - 8000, inp=-1),
+        ])
+        out = self.table(self.sync("--opencode-db", self.tmp / "v2.db"))
+        self.assertEqual(out["opencode-v2"]["status"], "ok")
+        got = {r["key"]: r for r in self.rows()}
+        self.assertEqual(set(got), {"v1", "v2", "v3"})
+        a = got["v1"]
+        self.assertEqual((a["subscription"], a["input"], a["output"], a["cache_read"], a["cache_write"],
+                          a["cost_usd"]), ("openai", 10, 4, 3, 2, 0.25))
+        self.assertEqual((a["session"], a["agent"], a["tier"], a["project"]), ("ses-1", "build", None, None))
+        self.assertEqual(got["v2"]["subscription"], "google")
+        self.assertEqual(got["v2"]["cost_usd"], 0)
+        self.assertEqual(got["v3"]["subscription"], "deepseek")
+        self.assertIsNone(got["v3"]["cost_usd"])
+        status = self.mark("opencode-v2")
+        self.assertEqual(status["rejected"], 3)  # malformed json + unknown provider + negative tokens
+        stored = self.mark("opencode-v2", str(self.tmp / "v2.db"))
+        self.assertEqual(stored["pending_ids"], ["v6"])
+        self.assertNotIn(SECRET, json.dumps(status) + json.dumps(stored))
+        for f in glob.glob(str(self.db) + "*"):
+            self.assertNotIn(SECRET.encode(), Path(f).read_bytes())
+
+    def test_pending_finalized_beyond_overlap_and_missing_pending(self):
+        now = utcnow()
+        old = epoch_ms(now - timedelta(hours=8))
+        self.v2_db([self.v2_row("p1", "openai", old, completed=False),
+                    self.v2_row("f1", "openai", epoch_ms(now - timedelta(hours=1)))],
+                   sessions=[("ses-1", "/work/repo")])
+        self.sync("--opencode-db", self.tmp / "v2.db")
+        self.assertEqual([r["key"] for r in self.rows()], ["f1"])
+        self.assertEqual(self.mark("opencode-v2", str(self.tmp / "v2.db"))["pending_ids"], ["p1"])
+        c = sqlite3.connect(self.tmp / "v2.db")
+        data = json.loads(c.execute("select data from session_message where id='p1'").fetchone()[0])
+        data["time"] = {"completed": old}
+        c.execute("update session_message set data=? where id='p1'", (json.dumps(data),))
+        c.commit()
+        c.close()
+        out = self.table(self.sync("--opencode-db", self.tmp / "v2.db"))
+        self.assertEqual(out["opencode-v2"]["inserted"], "1")
+        got = {r["key"]: r for r in self.rows()}
+        self.assertEqual(set(got), {"f1", "p1"})
+        self.assertEqual(got["p1"]["project"], "/work/repo")
+        self.assertEqual(self.mark("opencode-v2", str(self.tmp / "v2.db"))["pending_ids"], [])
+
+    def test_missing_pending_is_unavailable_not_fabricated(self):
+        self.v2_db([self.v2_row("p1", "openai", epoch_ms(utcnow() - timedelta(minutes=5)), completed=False)])
+        self.sync("--opencode-db", self.tmp / "v2.db")
+        self.assertEqual(self.mark("opencode-v2", str(self.tmp / "v2.db"))["pending_ids"], ["p1"])
+        c = sqlite3.connect(self.tmp / "v2.db")
+        c.execute("delete from session_message where id='p1'")
+        c.commit()
+        c.close()
+        self.sync("--opencode-db", self.tmp / "v2.db")
+        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.mark("opencode-v2", str(self.tmp / "v2.db"))["pending_ids"], [])
+
+
+class Incremental(Case):
+    def test_double_sync_append_and_explicit_older_since(self):
+        t = utcnow() - timedelta(hours=1)
+        path = self.claude_file("a.jsonl", [self.claude_event("m1", iso(t))])
+        out = self.table(self.sync("--claude-root", self.tmp / "claude"))
+        self.assertEqual(out["claude"]["inserted"], "1")
+        first = self.rows()
+        out = self.table(self.sync("--claude-root", self.tmp / "claude"))
+        self.assertEqual(out["claude"]["inserted"], "0")
+        self.assertEqual(out["claude"]["updated"], "0")
+        self.assertEqual(self.rows(), first)
+        with path.open("a") as f:
+            f.write(json.dumps(self.claude_event("m2", iso(t + timedelta(seconds=1)))) + "\n")
+        out = self.table(self.sync("--claude-root", self.tmp / "claude"))
+        self.assertEqual(out["claude"]["inserted"], "1")
+        self.assertEqual(len(self.rows()), 2)
+
+    def test_explicit_older_since_imports_old_fixture(self):
+        old = utcnow() - timedelta(days=40)
+        self.claude_file("a.jsonl", [self.claude_event("m1", iso(old))])
+        out = self.table(self.sync("--claude-root", self.tmp / "claude"))
+        self.assertEqual(out["claude"]["inserted"], "0")
+        self.assertEqual(self.rows(), [])
+        out = self.table(self.sync("--claude-root", self.tmp / "claude", "--since", old.date().isoformat()))
+        self.assertEqual(out["claude"]["inserted"], "1")
+
+    def test_malformed_line_then_appended_final_is_visible(self):
+        path = self.tmp / "claude" / "p" / "a.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{"partial": ' + SECRET + "\n")
+        out = self.table(self.sync("--claude-root", self.tmp / "claude"))
+        self.assertEqual(out["claude"]["inserted"], "0")
+        self.assertGreaterEqual(self.mark("claude")["rejected"], 1)
+        t = utcnow() - timedelta(hours=1)
+        with path.open("a") as f:
+            f.write(json.dumps(self.claude_event("m1", iso(t))) + "\n")
+        out = self.table(self.sync("--claude-root", self.tmp / "claude"))
+        self.assertEqual(out["claude"]["inserted"], "1")
+
+
+class ClaudeSync(Case):
+    def test_streaming_partial_final_advisor_and_agent(self):
+        t = utcnow() - timedelta(hours=1)
+        usage = {"input_tokens": 4, "output_tokens": 496, "cache_read_input_tokens": 100,
+                 "cache_creation_input_tokens": 50,
+                 "iterations": [{"type": "message", "input_tokens": 2, "output_tokens": 84},
+                                {"type": "advisor_message", "model": "claude-opus-x", "input_tokens": 97494,
+                                 "output_tokens": 5327, "cache_read_input_tokens": 7,
+                                 "cache_creation_input_tokens": 3}]}
+        a = self.claude_event("m1", iso(t), usage={**usage, "output_tokens": 10, "iterations": []}, agent="build")
+        b = self.claude_event("m1", iso(t + timedelta(seconds=1)), usage=usage, agent="build")
+        self.claude_file("a.jsonl", [a, b])
+        self.sync("--claude-root", self.tmp / "claude")
+        rows = self.rows()
+        main = [r for r in rows if r["kind"] == "usage"]
+        adv = [r for r in rows if r["kind"] == "advisor"]
+        self.assertEqual((len(main), len(adv)), (1, 1))
+        self.assertEqual((main[0]["output"], main[0]["agent"]), (496, "build"))
+        self.assertEqual((adv[0]["key"], adv[0]["model"], adv[0]["input"]),
+                         ("m1:r1:adv1", "claude-opus-x", 97494))
+
+    def test_old_duplicate_in_later_file_never_replaces_final(self):
+        t = utcnow() - timedelta(hours=1)
+        self.claude_file("a-main.jsonl", [self.claude_event("m1", iso(t + timedelta(seconds=5)), input=100)])
+        dup = self.claude_file("z-sub.jsonl", [self.claude_event("m1", iso(t + timedelta(seconds=1)), input=1)])
+        self.sync("--claude-root", self.tmp / "claude")
+        (r,) = self.rows()
+        self.assertEqual(r["input"], 100)
+        st = dup.stat()
+        os.utime(dup, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+        out = self.table(self.sync("--claude-root", self.tmp / "claude"))
+        self.assertEqual((out["claude"]["inserted"], out["claude"]["updated"]), ("0", "0"))
+        (r,) = self.rows()
+        self.assertEqual(r["input"], 100)
+
+
+class Privacy(Case):
+    def test_secret_never_reaches_ledger_or_output(self):
+        t = utcnow() - timedelta(hours=1)
+        self.claude_file("a.jsonl", [self.claude_event("m1", iso(t))])
+        self.codex_file("a.jsonl", [
+            {"type": "session_meta", "payload": {"id": "c1", "cwd": "/work/codex"}},
+            {"type": "turn_context", "payload": {"model": "gpt-x"}},
+            {"type": "response_item", "payload": {"type": "message", "content": SECRET}},
+            {"type": "event_msg", "timestamp": iso(t), "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 1},
+                "last_token_usage": {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 1}}}},
+        ])
+        proxy = self.proxy_db([{"id": 1, "started_at": iso(t), "session_key": "s1", "agent": "planner",
+                                "logical_model": "kimi", "requested_model": None, "backend": "go",
+                                "fresh_in": 10, "cache_read": 20, "cache_write": 30, "output": 40,
+                                "cost_usd": 0.5}])
+        self.v2_db([self.v2_row("v1", "openai", epoch_ms(t))])
+        procs = [
+            self.run_proc("ingest-claude", "--root", self.tmp / "claude"),
+            self.run_proc("ingest-codex", "--root", self.tmp / "codex"),
+            self.run_proc("ingest-opencode", "--proxy", proxy, "--opencode-db", self.tmp / "missing.db"),
+            self.run_proc("sync", "--claude-root", self.tmp / "claude", "--codex-root", self.tmp / "codex",
+                          "--proxy", proxy, "--opencode-db", self.tmp / "v2.db",
+                          "--statusline-root", self.tmp / "statusline"),
+            self.run_proc("sync", "--claude-root", self.tmp / "claude", "--codex-root", self.tmp / "codex",
+                          "--proxy", proxy, "--opencode-db", self.tmp / "v2.db",
+                          "--statusline-root", self.tmp / "statusline", "--json"),
+            self.run_proc("report"),
+        ]
+        self.assertTrue(all(p.returncode == 0 for p in procs), [(p.returncode, p.stderr) for p in procs])
+        self.assertGreaterEqual(len(self.rows()), 4)
+        for p in procs:
+            self.assertNotIn(SECRET, p.stdout)
+            self.assertNotIn(SECRET, p.stderr)
+        for f in glob.glob(str(self.db) + "*"):
+            self.assertNotIn(SECRET.encode(), Path(f).read_bytes())
+
+    def test_malformed_secret_line_is_not_echoed(self):
+        path = self.tmp / "claude" / "p" / "a.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{not json " + SECRET + "\n")
+        p = self.run_proc("sync", "--claude-root", self.tmp / "claude", "--codex-root", self.tmp / "none-codex",
+                          "--proxy", self.tmp / "none-proxy.sqlite", "--opencode-db", self.tmp / "none-v2.db",
+                          "--statusline-root", self.tmp / "statusline")
+        self.assertEqual(p.returncode, 0)
+        self.assertNotIn(SECRET, p.stdout + p.stderr)
+
+
+class Immutability(Case):
+    def test_sql_sources_are_read_only(self):
+        t = utcnow() - timedelta(hours=1)
+        proxy = self.proxy_db([{"id": 1, "started_at": iso(t), "session_key": "s1", "agent": "planner",
+                                "logical_model": "kimi", "requested_model": None, "backend": "go",
+                                "fresh_in": 10, "cache_read": 20, "cache_write": 30, "output": 40,
+                                "cost_usd": 0.5}])
+        v2 = self.v2_db([self.v2_row("v1", "openai", epoch_ms(t))])
+        before = (proxy.read_bytes(), v2.read_bytes())
+        out = self.table(self.sync("--proxy", proxy, "--opencode-db", v2))
+        self.assertGreater(int(out["opencode"]["inserted"]) + int(out["opencode-v2"]["inserted"]), 0)
+        self.assertEqual((proxy.read_bytes(), v2.read_bytes()), before)
+
+
+class Sources(Case):
+    def test_proxy_without_cost_column_stores_null(self):
+        t = utcnow() - timedelta(hours=1)
+        proxy = self.proxy_db([{"id": 1, "started_at": iso(t), "session_key": "s1", "agent": "planner",
+                                "logical_model": "kimi", "requested_model": None, "backend": "go",
+                                "fresh_in": 10, "cache_read": 20, "cache_write": 30, "output": 40,
+                                "cost_usd": 0.5}], cost=False)
+        out = self.table(self.sync("--proxy", proxy))
+        self.assertEqual(out["opencode"]["inserted"], "1")
+        (r,) = self.rows()
+        self.assertIsNone(r["cost_usd"])  # unavailable, distinct from an observed numeric zero
+
+    def test_missing_is_visible_and_healthy_source_still_ingests(self):
+        t = utcnow() - timedelta(hours=1)
+        self.codex_file("a.jsonl", [
+            {"type": "session_meta", "payload": {"id": "c1", "cwd": "/work/codex"}},
+            {"type": "turn_context", "payload": {"model": "gpt-x"}},
+            {"type": "event_msg", "timestamp": iso(t), "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 1},
+                "last_token_usage": {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 1}}}},
+        ])
+        out = self.table(self.sync("--codex-root", self.tmp / "codex"))
+        self.assertEqual(out["claude"]["status"], "missing")
+        self.assertEqual(out["codex"]["status"], "ok")
+        self.assertEqual(out["codex"]["inserted"], "1")
+        self.assertEqual(out["opencode"]["status"], "missing")
+        self.assertEqual(out["opencode-v2"]["status"], "missing")
+
+    def test_incompatible_sources_exit3_redacted_and_others_attempted(self):
+        t = utcnow() - timedelta(hours=1)
+        self.claude_file("a.jsonl", [self.claude_event("m1", iso(t))])
+        bad = self.tmp / "bad.sqlite"
+        bad.write_text("not a database " + SECRET)
+        p = self.run_proc("sync", "--claude-root", self.tmp / "claude", "--codex-root", self.tmp / "none-codex",
+                          "--proxy", bad, "--opencode-db", bad, "--statusline-root", self.tmp / "statusline")
+        self.assertEqual(p.returncode, 3, p.stdout + p.stderr)
+        out = self.table(p.stdout)
+        self.assertEqual(out["opencode"]["status"], "error")
+        self.assertEqual(out["opencode-v2"]["status"], "error")
+        self.assertEqual(out["claude"]["inserted"], "1")
+        self.assertNotIn(str(bad), p.stdout + p.stderr)
+        self.assertNotIn(SECRET, p.stdout + p.stderr)
+
+
+class LegacyStageCompat(Case):
+    def test_proxy_stage_report_alias_after_migration(self):
+        c = sqlite3.connect(self.db)
+        c.execute(LEGACY_SCHEMA)
+        c.execute("insert into usage (source,key,ts,subscription,tier,kind,session,model,project,stage,calls,"
+                  "input,output,cache_read,cache_write) values ('opencode','1','2026-11-04T08:00:00.000Z',"
+                  "'opencode-go','5','usage','s1','kimi','/repo','planner',1,10,20,30,40)")
+        c.execute("insert into usage (source,key,ts,subscription,tier,kind,session,model,project,stage,calls,"
+                  "input,output,cache_read,cache_write) values ('manual','x','2026-11-04T09:00:00.000Z',"
+                  "'claude','2','usage',null,null,null,'build',1,5,0,0,0)")
+        c.execute("pragma user_version=1")
+        c.commit()
+        c.close()
+        migrated = self.run_cli("report", "--stage", "planner")
+        self.assertIn("2026-11-04\topencode-go\t5\t1\t10\t20\t30\t40", migrated)
+
+        other = self.tmp / "b.sqlite"
+        c = sqlite3.connect(other)
+        c.execute("create table usage (source text,key text,ts text,subscription text,tier text,kind text,"
+                  "session text,model text,project text,stage text,calls int,input int,output int,"
+                  "cache_read int,cache_write int,agent text,cost_usd real,primary key(source,key))")
+        c.execute("insert into usage values ('opencode','1','2026-11-04T08:00:00.000Z','opencode-go','5',"
+                  "'usage','s1','kimi','/repo',null,1,10,20,30,40,'planner',null)")
+        c.commit()
+        c.close()
+        direct = self.run_cli("report", "--stage", "planner", env={"USAGE_LEDGER_DB": str(other)})
+        self.assertEqual(migrated, direct)
+        self.assertIn("2026-11-04\tclaude\t2\t1\t5\t0\t0\t0", self.run_cli("report", "--stage", "build"))
+
+
+class U1Fixes(Case):
+    def test_saved_floors_survive_routine_sync(self):
+        old = utcnow() - timedelta(days=30)
+        day = (old - timedelta(days=1)).date().isoformat()
+        path = self.claude_file("a.jsonl", [self.claude_event("m1", iso(old))])
+        codex = self.codex_file("c.jsonl", [])
+        proxy = self.proxy_db([dict(id=1, started_at=iso(old), backend="go", fresh_in=1)])
+        v2 = self.v2_db([self.v2_row("v1", "openai", epoch_ms(old))])
+        args = ("--claude-root", self.tmp / "claude", "--codex-root", self.tmp / "codex",
+                "--proxy", proxy, "--opencode-db", v2)
+        self.sync(*args, "--since", day)
+        first = self.marks()
+        self.sync(*args)
+        self.assertEqual(self.mark("claude")["rows_seen"], 0)  # unchanged fingerprint still skips
+        self.assertEqual(self.mark("claude", str(path)), first[("claude", str(path))])
+        later = old + timedelta(minutes=1)
+        with path.open("a") as f:
+            f.write(json.dumps(self.claude_event("m2", iso(later))) + "\n")
+        self.write_jsonl(codex, [{"type": "event_msg", "timestamp": iso(later),
+            "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 5},
+                "last_token_usage": {"input_tokens": 5, "output_tokens": 1}}}}])
+        with sqlite3.connect(proxy) as c:
+            c.execute("insert into requests (id,started_at,backend,fresh_in) values (2,?,'go',2)", (iso(later),))
+        with sqlite3.connect(v2) as c:
+            c.execute("insert into session_message values (?,?,?,?,?,?,?)",
+                      self.v2_row("v2", "openai", epoch_ms(later)))
+        self.sync(*args)
+        rows = self.rows()
+        self.assertEqual({r["source"] for r in rows}, {"claude", "codex", "opencode", "opencode-v2"})
+        self.assertEqual(len(rows), 7)
+        for source, file in (("claude", path), ("codex", codex), ("opencode", proxy), ("opencode-v2", v2)):
+            self.assertEqual(self.mark(source, str(file))["since_floor"], day)
+
+    def test_pending_without_tokens_finalizes_and_unavailable_is_counted(self):
+        old = epoch_ms(utcnow() - timedelta(hours=9))
+        recent = epoch_ms(utcnow() - timedelta(minutes=1))
+        pending = []
+        for mid, tokens in (("absent", None), ("null", {"input": None, "output": None})):
+            row = list(self.v2_row(mid, "openai", old, completed=False))
+            data = json.loads(row[-1])
+            if tokens is None:
+                del data["tokens"]
+            else:
+                data["tokens"] = tokens
+            row[-1] = json.dumps(data)
+            pending.append(tuple(row))
+        db = self.v2_db(pending + [self.v2_row("good", "openai", recent)])
+        self.sync("--opencode-db", db)
+        self.assertEqual([r["key"] for r in self.rows()], ["good"])
+        self.assertEqual(self.mark("opencode-v2", str(db))["pending_ids"], ["absent", "null"])
+        with sqlite3.connect(db) as c:
+            for mid in ("absent", "null"):
+                c.execute("update session_message set data=? where id=?",
+                          (self.v2_row(mid, "openai", old)[-1], mid))
+        self.sync("--opencode-db", db)
+        self.assertEqual({r["key"] for r in self.rows()}, {"absent", "null", "good"})
+        self.assertEqual(self.mark("opencode-v2", str(db))["pending_ids"], [])
+        with sqlite3.connect(db) as c:
+            for mid in ("deleted", "invalid"):
+                c.execute("insert into session_message values (?,?,?,?,?,?,?)",
+                          self.v2_row(mid, "openai", recent, completed=False))
+        self.sync("--opencode-db", db)
+        self.assertEqual(self.mark("opencode-v2", str(db))["pending_ids"], ["deleted", "invalid"])
+        with sqlite3.connect(db) as c:
+            c.execute("delete from session_message where id='deleted'")
+            c.execute("update session_message set time_created=?,data=? where id='invalid'",
+                      (old, self.v2_row("invalid", "openai", old, inp=-1)[-1]))
+            c.execute("update session_message set time_created=? where id='good'", (recent + 1000,))
+        self.sync("--opencode-db", db)
+        self.assertEqual(self.mark("opencode-v2")["rejected"], 2)
+        self.assertEqual(self.mark("opencode-v2", str(db))["pending_ids"], [])
+        self.assertEqual({r["key"] for r in self.rows()}, {"absent", "null", "good"})
+
+    def test_bad_counts_and_timestamps_are_redacted_with_healthy_controls(self):
+        ts = iso(utcnow() - timedelta(minutes=1))
+        ms = epoch_ms(utcnow() - timedelta(minutes=1))
+        bad = [SECRET, True, float("inf"), float("nan"), -1, 10 ** 30]
+        claude = [self.claude_event("good", ts)]
+        claude += [self.claude_event("bad" + str(i), ts, input=v) for i, v in enumerate(bad)]
+        claude += [self.claude_event("iterations" + str(i), ts, usage={"iterations": v})
+                   for i, v in enumerate((1, SECRET, {"type": "advisor_message"}, [1]))]
+        claude += [self.claude_event("time", 1e308),
+                   self.claude_event("advisor", ts, usage={"iterations": [
+                       {"type": "advisor_message", "input_tokens": SECRET}]})]
+        path = self.claude_file("a.jsonl", claude)
+        codex = []
+        for i, v in enumerate([10] + bad):
+            codex.append({"type": "event_msg", "timestamp": ts, "payload": {"type": "token_count",
+                "info": {"total_token_usage": {"sequence": i},
+                         "last_token_usage": {"input_tokens": v, "output_tokens": 1}}}})
+        self.codex_file("c.jsonl", codex)
+        proxy = self.proxy_db([dict(id=1, started_at=ts, backend="go", fresh_in=10),
+                               dict(id=2, started_at=ts, backend="go", fresh_in=SECRET)])
+        v2 = self.v2_db([self.v2_row("good", "openai", ms)] +
+                        [self.v2_row("bad" + str(i), "openai", ms, inp=v) for i, v in enumerate(bad)] +
+                        [self.v2_row("time", "openai", 1e308)])
+        out = self.sync("--claude-root", self.tmp / "claude", "--codex-root", self.tmp / "codex",
+                        "--proxy", proxy, "--opencode-db", v2, "--json")
+        result = {r["source"]: r for r in json.loads(out)["sources"]}
+        self.assertEqual({s: r["rejected"] for s, r in result.items()},
+                         {"claude": 12, "codex": 6, "opencode": 1, "opencode-v2": 7})
+        rows = self.rows()
+        self.assertEqual(len(rows), 5)  # four healthy sources plus valid parent of bad advisor
+        self.assertEqual({r["source"] for r in rows}, set(result))
+        self.assertIn(SECRET, path.read_text())  # positive control for privacy scan
+        self.assertNotIn(SECRET, json.dumps(rows) + out)
+        self.assertNotIn(SECRET.encode(), self.db.read_bytes())
+
+    def test_rejected_json_and_freshness_survive_skip_missing_and_error(self):
+        ts = iso(utcnow() - timedelta(minutes=1))
+        path = self.claude_file("a.jsonl", [self.claude_event("good", ts)])
+        with path.open("a") as f:
+            f.write("not-json\n")
+        args = ("--claude-root", self.tmp / "claude", "--json")
+        first = json.loads(self.sync(*args))["sources"][0]
+        self.assertEqual((first["inserted"], first["rejected"], first["last_seen"]), (1, 1, ts))
+        skipped = json.loads(self.sync(*args))["sources"][0]
+        self.assertEqual((skipped["rejected"], skipped["last_seen"]), (0, ts))
+        self.write_jsonl(path, [self.claude_event("older", iso(utcnow() - timedelta(hours=2)))])
+        older = json.loads(self.sync(*args))["sources"][0]
+        self.assertEqual(older["last_seen"], ts)
+        self.assertEqual({r["key"] for r in self.rows()}, {"good:r1", "older:r1"})
+        missing = json.loads(self.sync("--json"))["sources"][0]
+        self.assertEqual((missing["status"], missing["last_seen"]), ("missing", ts))
+        self.assertEqual(self.mark("claude")["last_seen"], ts)
+        proxy = self.proxy_db([dict(id=1, started_at=ts, backend="go", fresh_in=1)])
+        self.sync("--proxy", proxy)
+        with sqlite3.connect(proxy) as c:
+            c.execute("drop table requests")
+        error = json.loads(self.sync("--proxy", proxy, "--json", expect=3))["sources"][2]
+        self.assertEqual((error["status"], error["last_seen"]), ("error", ts))
+        self.assertEqual(self.mark("opencode")["last_seen"], ts)
+
+    def test_report_help_and_host_evidence_are_current(self):
+        help_text = self.run_cli("report", "--help")
+        self.assertIn("--stage", help_text)
+        self.assertIn("proxy-only compatibility alias for agent", help_text)
+        log = (SCRIPT.parent.parent / "ROUTER-LOG.md").read_text()
+        row = next(line for line in log.splitlines() if "| Q120 U1:" in line)
+        self.assertIn("host done-means PASS", row)
+        self.assertIn("opencode-v2/openai 5576 rows", row)
+        self.assertNotIn("BLOCKED_FOR_HOST_EXECUTION", row)
+        self.assertIn("two syncs idempotent apart from live activity", row)
 
 
 if __name__ == "__main__":
