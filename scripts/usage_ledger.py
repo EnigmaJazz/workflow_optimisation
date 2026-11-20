@@ -4,7 +4,12 @@
 Stores usage counts only (never message content) in sqlite at $USAGE_LEDGER_DB
 (default ~/.local/state/usage-ledger/ledger.sqlite). Standard library only.
 
-Commands: sync, ingest-claude, ingest-codex, ingest-opencode, record, report, check.
+Commands: sync, ingest-claude, ingest-codex, ingest-opencode, record, report, check,
+rollup. `rollup` derives per-day and period usage, quota and coverage from inclusive
+Europe/London calendar days (`--from`/`--to`); it never writes the ledger. Limits are
+stated, never enforced: cost-only subscriptions have no known budget, Antigravity and
+Jev ceilings are unknown, and historical Claude five-hour windows are legacy report
+proxies, not quotas.
 `sync` is the v2 incremental path: the usage table is schema version 2 (nullable
 `agent`/`cost_usd`, no content columns) and a cursor table stores allow-listed JSON
 marks. JSONL files are skipped when (size, mtime_ns, since_floor) is unchanged; this
@@ -1026,6 +1031,234 @@ def check(db, a):
     return worst
 
 
+# --------------------------------------------------------------------------- rollup
+
+ROLLUP_GROUPS = ("claude", "openai", "opencode-go", "opencode-cc", "google-api",
+                 "deepseek", "antigravity", "typesafe")
+ROLLUP_WINDOWS = ("5h", "7d", "month")
+ROLLUP_TZ = "Europe/London"
+ROLLUP_SOURCES = ("claude", "codex", "opencode", "opencode-v2", "proxy-polls",
+                  "codex-limits", "claude-statusline")
+ROLLUP_COLS = ("row_type date subscription tier calls input output cache_read cache_write "
+               "cost_usd cost_observed_calls window sample_count max_used_pct "
+               "observed_increase_pct comparable_delta_count source status last_seen").split()
+
+
+def rollup_dates(frm, to):
+    """Parse required inclusive local-day bounds; invalid or reversed input exits 2 pre-DB."""
+    if any(not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value or "") for value in (frm, to)):
+        print("usage_ledger: rollup needs --from/--to as YYYY-MM-DD", file=sys.stderr)
+        sys.exit(2)
+    try:
+        first, last = (datetime.strptime(value, "%Y-%m-%d").date() for value in (frm, to))
+    except (TypeError, ValueError):
+        print("usage_ledger: rollup needs --from/--to as YYYY-MM-DD", file=sys.stderr)
+        sys.exit(2)
+    if first > last:
+        print("usage_ledger: rollup --from must not be after --to", file=sys.stderr)
+        sys.exit(2)
+    return first, last
+
+
+def rollup_bounds(day):
+    """Local-midnight bounds; constructing each midnight keeps 23h/25h DST days exact."""
+    tz = _tz()
+    return (datetime.combine(day, datetime.min.time(), tzinfo=tz),
+            datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=tz))
+
+
+def rollup_group(row):
+    """Derived subscription group; stored history is never rewritten."""
+    sub, source = row["subscription"], row["source"]
+    if source == "opencode-v2" and sub == "google":
+        return "google-api"
+    if source == "manual" and sub == "google":
+        return "antigravity" if row["kind"] == "antigravity" else "manual-google"
+    return sub
+
+
+def rollup_tier(row, cfg):
+    if row["tier"]:
+        return row["tier"]
+    for mapping in cfg.get("tier_map", []):
+        if all((row[key] or "").startswith(value) if key == "project" else row[key] == value
+               for key, value in mapping.items() if key != "tier"):
+            return mapping["tier"]
+    return "unattributed"
+
+
+def rollup_totals(rows):
+    observed = [r for r in rows if r["cost_usd"] is not None]
+    return {"calls": sum(r["calls"] for r in rows),
+            "input": sum(r["input"] for r in rows),
+            "output": sum(r["output"] for r in rows),
+            "cache_read": sum(r["cache_read"] for r in rows),
+            "cache_write": sum(r["cache_write"] for r in rows),
+            "cost_usd": sum(r["cost_usd"] for r in observed) if observed else None,
+            "cost_observed_calls": sum(r["calls"] for r in observed)}
+
+
+def rollup_usage(rows, labels, cfg):
+    buckets = {label: [] for label in labels}
+    for row in rows:
+        buckets.setdefault(rollup_group(row), []).append(row)
+    out = {}
+    for label in sorted(buckets):
+        group = buckets[label]
+        if not group:
+            out[label] = {"status": "no_rows", "calls": None, "input": None, "output": None,
+                          "cache_read": None, "cache_write": None, "cost_usd": None,
+                          "cost_observed_calls": 0, "tiers": []}
+            continue
+        tiers = {}
+        for row in group:
+            tiers.setdefault(rollup_tier(row, cfg), []).append(row)
+        out[label] = {"status": "ok", **rollup_totals(group), "tiers": [
+            {"tier": tier, **rollup_totals(tiers[tier])} for tier in sorted(tiers)]}
+    return out
+
+
+def rollup_quota_entry(samples, start, end, window):
+    """Sampled lower bound: deltas only within one exact non-NULL reset, anchor included."""
+    inside = [s for s in samples if start <= parse_ts(s["ts"]) < end]
+    by_reset = {}
+    for sample in samples:
+        if sample["resets_at"] is not None:
+            by_reset.setdefault(sample["resets_at"], []).append(sample)
+    increase, comparable = 0.0, 0
+    for reset in sorted(by_reset):
+        ordered = sorted(by_reset[reset], key=lambda s: (parse_ts(s["ts"]), s["source"]))
+        before = [s for s in ordered if parse_ts(s["ts"]) < start]
+        previous = before[-1] if before else None  # nearest pre-interval anchor
+        for sample in (s for s in ordered if start <= parse_ts(s["ts"]) < end):
+            if previous is not None:
+                increase += max(0.0, sample["used_pct"] - previous["used_pct"])
+                comparable += 1
+            previous = sample
+    peaks = []
+    if window == "7d":
+        observed = {}
+        for sample in inside:
+            if sample["resets_at"] is not None:
+                observed[sample["resets_at"]] = max(observed.get(sample["resets_at"], -1.0),
+                                                    sample["used_pct"])
+        peaks = [{"resets_at": reset, "max_used_pct": observed[reset]}
+                 for reset in sorted(observed)]
+    return {"sample_count": len(inside),
+            "max_used_pct": max((s["used_pct"] for s in inside), default=None),
+            "observed_increase_pct": increase if comparable else None,
+            "comparable_delta_count": comparable,
+            "reset_peaks": peaks}
+
+
+def rollup_quota(quota_rows, labels, start, end):
+    out = {}
+    for label in sorted(labels):
+        own = [s for s in quota_rows if s["subscription"] == label]
+        out[label] = {window: rollup_quota_entry(
+            [s for s in own if s["window"] == window], start, end, window)
+            for window in ROLLUP_WINDOWS}
+    return out
+
+
+def rollup_labels(rows, quota_rows):
+    labels = set(ROLLUP_GROUPS)
+    labels.update(rollup_group(row) for row in rows)
+    labels.update(row["subscription"] for row in quota_rows)
+    return sorted(labels)
+
+
+def rollup_coverage(db):
+    out = []
+    for source in ROLLUP_SOURCES:
+        mark = cursor_mark(db, source, "") or {}
+        out.append({"source": source, "status": mark.get("status") or "missing",
+                    "last_attempt": mark.get("last_attempt"),
+                    "last_seen": mark.get("last_seen"),
+                    "rejected": mark.get("rejected")})
+    return out
+
+
+def rollup_document(db, first, last, cfg):
+    rows = [dict(zip(COLS, r)) for r in db.execute(f"SELECT {','.join(COLS)} FROM usage")]
+    quota_rows = [dict(zip(QUOTA_COLS, r))
+                  for r in db.execute(f"SELECT {','.join(QUOTA_COLS)} FROM quota")]
+    labels = rollup_labels(rows, quota_rows)
+    start, end = rollup_bounds(first)[0], rollup_bounds(last)[1]
+    days = []
+    for offset in range((last - first).days + 1):
+        day = first + timedelta(days=offset)
+        day_start, day_end = rollup_bounds(day)
+        days.append({"date": day.isoformat(),
+                     "usage": rollup_usage(
+                         [r for r in rows if day_start <= parse_ts(r["ts"]) < day_end],
+                         labels, cfg),
+                     "quota": rollup_quota(quota_rows, labels, day_start, day_end)})
+    period = {"from": first.isoformat(), "to": last.isoformat(),
+              "label": "baseline week" if len(days) == 7 else None,
+              "usage": rollup_usage(
+                  [r for r in rows if start <= parse_ts(r["ts"]) < end], labels, cfg),
+              "quota": rollup_quota(quota_rows, labels, start, end)}
+    return {"schema_version": SCHEMA_VERSION, "timezone": ROLLUP_TZ,
+            "from": first.isoformat(), "to": last.isoformat(),
+            "days": days, "period": period, "coverage": rollup_coverage(db)}
+
+
+def rollup_cell(value):
+    if value is None:
+        return "unknown"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def rollup_row(row_type, date, subscription, tier, usage=None, window=None, quota=None,
+               source=None, status=None, last_seen=None):
+    u = usage or {}
+    q = quota or {}
+    return [row_type, date, subscription, tier, u.get("calls"), u.get("input"), u.get("output"),
+            u.get("cache_read"), u.get("cache_write"), u.get("cost_usd"),
+            u.get("cost_observed_calls"), window, q.get("sample_count"), q.get("max_used_pct"),
+            q.get("observed_increase_pct"), q.get("comparable_delta_count"), source, status,
+            last_seen]
+
+
+def rollup_section_rows(date, usage, quota):
+    rows = []
+    for label in sorted(usage):
+        entry = usage[label]
+        rows.append(rollup_row("usage", date, label, "", entry, status=entry["status"]))
+        rows.extend(rollup_row("usage", date, label, tier["tier"], tier, status="ok")
+                    for tier in entry["tiers"])
+        for window in ROLLUP_WINDOWS:
+            sample = quota[label][window]
+            rows.append(rollup_row("quota", date, label, None, window=window, quota=sample,
+                                   status="ok" if sample["sample_count"] else "no_rows"))
+    return rows
+
+
+def rollup_tsv(doc):
+    print("\t".join(ROLLUP_COLS))
+    for day in doc["days"]:
+        for row in rollup_section_rows(day["date"], day["usage"], day["quota"]):
+            print("\t".join(rollup_cell(value) for value in row))
+    for row in rollup_section_rows("period", doc["period"]["usage"], doc["period"]["quota"]):
+        print("\t".join(rollup_cell(value) for value in row))
+    for coverage in doc["coverage"]:
+        print("\t".join(rollup_cell(value) for value in rollup_row(
+            "coverage", None, None, None, source=coverage["source"],
+            status=coverage["status"], last_seen=coverage["last_seen"])))
+
+
+def rollup(db, a):
+    doc = rollup_document(db, a.date_from, a.date_to, load_config(a.config))
+    if a.json_out:
+        print(json.dumps(doc))
+    else:
+        rollup_tsv(doc)
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -1063,7 +1296,21 @@ def main(argv=None):
                    help="filter stage; proxy-only compatibility alias for agent")
     r.add_argument("--window-hours", type=float, default=5)
     cmd("check", check, now=None).add_argument("--config", required=True)
+    s = sub.add_parser("rollup", help="derive usage, quota and coverage for inclusive local days")
+    s.set_defaults(fn=rollup)
+    s.add_argument("--from", dest="date_from", required=True, help="first local day YYYY-MM-DD")
+    s.add_argument("--to", dest="date_to", required=True, help="last local day YYYY-MM-DD")
+    s.add_argument("--config", default=None, help="tier_map config; thresholds are not evaluated")
+    s.add_argument("--json", action="store_true", dest="json_out")
     a = p.parse_args(argv)
+    if a.cmd == "rollup":
+        a.date_from, a.date_to = rollup_dates(a.date_from, a.date_to)  # exit 2 before connect()
+        try:  # date.max/DST midnights can overflow datetime: fail before any DB work
+            rollup_bounds(a.date_from)
+            rollup_bounds(a.date_to)
+        except (OverflowError, ValueError):
+            print("usage_ledger: rollup dates are outside the supported range", file=sys.stderr)
+            sys.exit(2)
     try:
         db = connect()
     except LedgerError:

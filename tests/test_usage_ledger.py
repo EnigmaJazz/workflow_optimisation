@@ -1285,5 +1285,265 @@ class Templates(Case):
             self.check_timer(text.replace("Unit=usage-ledger-sync.service", "Unit=other.service"))
 
 
+ROLLUP_HEADER = ["row_type", "date", "subscription", "tier", "calls", "input", "output",
+                 "cache_read", "cache_write", "cost_usd", "cost_observed_calls", "window",
+                 "sample_count", "max_used_pct", "observed_increase_pct",
+                 "comparable_delta_count", "source", "status", "last_seen"]
+ROLLUP_GROUPS = ["antigravity", "claude", "deepseek", "google-api", "openai",
+                 "opencode-cc", "opencode-go", "typesafe"]
+
+
+class Rollup(Case):
+    def seed(self, usage=(), quota=()):
+        self.run_cli("report")  # create and migrate the v2 ledger
+        c = sqlite3.connect(self.db)
+        for i, r in enumerate(usage):
+            row = {"source": "manual", "key": f"k{i}", "ts": "2026-11-04T10:00:00.000Z",
+                   "subscription": "claude", "tier": None, "kind": "usage", "session": None,
+                   "model": None, "project": None, "stage": None, "calls": 1, "input": 0,
+                   "output": 0, "cache_read": 0, "cache_write": 0, "agent": None,
+                   "cost_usd": None, **r}
+            c.execute("insert into usage (source,key,ts,subscription,tier,kind,session,model,project,"
+                      "stage,calls,input,output,cache_read,cache_write,agent,cost_usd) values "
+                      "(:source,:key,:ts,:subscription,:tier,:kind,:session,:model,:project,"
+                      ":stage,:calls,:input,:output,:cache_read,:cache_write,:agent,:cost_usd)", row)
+        for r in quota:
+            row = {"source": "proxy-polls", "subscription": "opencode-go", "window": "7d",
+                   "ts": "2026-11-04T10:00:00.000Z", "used_pct": 0.0, "resets_at": None,
+                   "cap_usd": None, **r}
+            c.execute("insert into quota values (:source,:subscription,:window,:ts,:used_pct,"
+                      ":resets_at,:cap_usd)", row)
+        c.commit()
+        c.close()
+
+    def rollup(self, frm="2026-11-04", to="2026-11-05", *extra, expect=0):
+        return self.run_cli("rollup", "--from", frm, "--to", to, *extra, expect=expect)
+
+    def test_dates_validate_before_any_database_is_touched(self):
+        self.run_cli("report")
+        before = self.db.read_bytes()
+        for frm, to in (("2026-11-05", "2026-11-04"), ("not-a-date", "2026-11-05"),
+                        ("2026-11-04", "2026-13-01")):
+            self.run_cli("rollup", "--from", frm, "--to", to, expect=2)
+            self.assertEqual(self.db.read_bytes(), before)
+        self.run_cli("rollup", "--from", "2026-11-04", expect=2)  # --to is required
+        self.db.unlink()
+        self.run_cli("rollup", "--from", "2026-11-05", "--to", "2026-11-04", expect=2)
+        self.run_cli("rollup", "--from", "2026-11-04", "--to", "2026-11-05", "--md", expect=2)
+        self.assertFalse(self.db.exists())  # neither invalid run created the database
+        self.rollup()  # positive control: a valid range still works
+
+    def test_non_padded_dates_are_rejected_before_any_database_is_touched(self):
+        for frm, to in (("2026-1-4", "2026-11-05"), ("2026-11-04", "2026-1-5")):
+            p = self.run_proc("rollup", "--from", frm, "--to", to)
+            self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+            self.assertIn("usage_ledger: rollup", p.stderr)
+        self.assertFalse(self.db.exists())  # shape is checked before connect()/migrate
+        self.rollup("2026-01-04", "2026-01-05")  # positive control: zero-padded shape works
+
+    def test_upper_bound_overflow_is_rejected_before_connect(self):
+        p = self.run_proc("rollup", "--from", "2026-11-04", "--to", "9999-12-31")
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn("usage_ledger: rollup", p.stderr)
+        self.assertFalse(self.db.exists())  # never created or migrated
+        self.run_cli("report")
+        before = self.db.read_bytes()
+        self.run_cli("rollup", "--from", "2026-11-04", "--to", "9999-12-31", expect=2)
+        self.assertEqual(self.db.read_bytes(), before)  # existing ledger unmodified
+        self.rollup()  # positive control
+
+    def test_usage_totals_tiers_cost_coverage_and_manual_attribution(self):
+        self.seed([
+            dict(subscription="opencode-go", tier="5", ts="2026-11-04T10:00:00.000Z",
+                 input=10, output=4, cache_read=3, cache_write=2),
+            dict(subscription="opencode-go", tier="5", ts="2026-11-04T11:00:00.000Z",
+                 input=5, output=6, cache_read=1),
+            dict(source="opencode-v2", subscription="google", ts="2026-11-04T10:00:00.000Z",
+                 input=1, cost_usd=0.25),
+            dict(source="opencode-v2", subscription="google", ts="2026-11-04T10:01:00.000Z",
+                 input=2, cost_usd=0.0),
+            dict(source="opencode-v2", subscription="google", ts="2026-11-04T10:02:00.000Z",
+                 input=3),
+            dict(subscription="google", kind="antigravity", calls=3, ts="2026-11-04T12:00:00.000Z"),
+            dict(subscription="google", kind="usage", ts="2026-11-04T12:01:00.000Z"),
+        ])
+        doc = json.loads(self.rollup("2026-11-04", "2026-11-04", "--json"))
+        day, period = doc["days"][0], doc["period"]
+        self.assertEqual(day["date"], "2026-11-04")
+        go = day["usage"]["opencode-go"]
+        self.assertEqual((go["calls"], go["input"], go["output"], go["cache_read"],
+                          go["cache_write"]), (2, 15, 10, 4, 2))
+        self.assertIsNone(go["cost_usd"])
+        self.assertEqual(go["cost_observed_calls"], 0)
+        self.assertEqual(go["tiers"], [{"tier": "5", "calls": 2, "input": 15, "output": 10,
+                                        "cache_read": 4, "cache_write": 2, "cost_usd": None,
+                                        "cost_observed_calls": 0}])
+        api = day["usage"]["google-api"]
+        self.assertEqual((api["calls"], api["cost_usd"], api["cost_observed_calls"]),
+                         (3, 0.25, 2))  # observed zero counted: 2 of 3 rows carry cost
+        self.assertEqual(day["usage"]["antigravity"]["calls"], 3)
+        self.assertEqual(day["usage"]["manual-google"]["calls"], 1)
+        absent = day["usage"]["openai"]  # positive control for known-absent groups
+        self.assertEqual((absent["status"], absent["calls"], absent["cost_usd"], absent["tiers"]),
+                         ("no_rows", None, None, []))
+        self.assertEqual(period["usage"]["opencode-go"], go)
+        self.assertEqual(period["label"], None)
+
+    def test_quota_anchor_deltas_peaks_and_day_max(self):
+        reset = "2026-11-08T00:00:00.000Z"
+        self.seed(quota=[
+            dict(ts="2026-11-03T10:00:00.000Z", used_pct=10.0, resets_at=reset),
+            dict(ts="2026-11-04T10:00:00.000Z", used_pct=20.0, resets_at=reset),
+            dict(ts="2026-11-04T11:00:00.000Z", used_pct=18.0, resets_at=reset),
+            dict(ts="2026-11-04T12:00:00.000Z", used_pct=25.0, resets_at=reset),
+        ])
+        q = json.loads(self.rollup("2026-11-04", "2026-11-04", "--json"))["days"][0]["quota"]["opencode-go"]["7d"]
+        self.assertEqual((q["sample_count"], q["max_used_pct"], q["observed_increase_pct"],
+                          q["comparable_delta_count"]), (3, 25.0, 17.0, 3))
+        self.assertEqual(q["reset_peaks"], [{"resets_at": reset, "max_used_pct": 25.0}])
+
+    def test_first_sample_is_unknown_and_resets_never_bridge(self):
+        r2, r1 = "2026-11-09T00:00:00.000Z", "2026-11-16T00:00:00.000Z"
+        self.seed(quota=[dict(ts="2026-11-05T09:00:00.000Z", used_pct=25.0, resets_at=r1),
+                         dict(ts="2026-11-05T10:00:00.000Z", used_pct=3.0, resets_at=r2)])
+        q = json.loads(self.rollup("2026-11-05", "2026-11-05", "--json"))["days"][0]["quota"]["opencode-go"]["7d"]
+        self.assertEqual((q["observed_increase_pct"], q["comparable_delta_count"]), (None, 0))
+        with sqlite3.connect(self.db) as c:
+            c.execute("insert into quota values ('proxy-polls','opencode-go','7d',?,8.0,?,null)",
+                      ("2026-11-05T11:00:00.000Z", r2))
+        q = json.loads(self.rollup("2026-11-05", "2026-11-05", "--json"))["days"][0]["quota"]["opencode-go"]["7d"]
+        self.assertEqual((q["observed_increase_pct"], q["comparable_delta_count"]), (5.0, 1))
+        self.assertEqual(q["reset_peaks"], [{"resets_at": r2, "max_used_pct": 8.0},
+                                            {"resets_at": r1, "max_used_pct": 25.0}])
+
+    def test_zero_sample_and_unknown_reset_are_not_missing(self):
+        self.seed(quota=[
+            dict(ts="2026-11-04T09:00:00.000Z", used_pct=0.0,
+                 resets_at="2026-11-08T00:00:00.000Z"),
+            dict(source="claude-statusline", subscription="claude", window="5h",
+                 ts="2026-11-04T09:00:00.000Z", used_pct=40.0),
+            dict(source="claude-statusline", subscription="claude", window="5h",
+                 ts="2026-11-04T10:00:00.000Z", used_pct=45.0)])
+        quota = json.loads(self.rollup("2026-11-04", "2026-11-04", "--json"))["days"][0]["quota"]
+        zero = quota["opencode-go"]["7d"]
+        self.assertEqual((zero["sample_count"], zero["max_used_pct"],
+                          zero["observed_increase_pct"], zero["comparable_delta_count"]),
+                         (1, 0.0, None, 0))  # zero is observed, not consumed-zero
+        missing = quota["opencode-go"]["5h"]
+        self.assertEqual((missing["sample_count"], missing["max_used_pct"]), (0, None))
+        claude = quota["claude"]["5h"]  # unknown reset: max measured, never an increase
+        self.assertEqual((claude["sample_count"], claude["max_used_pct"],
+                          claude["observed_increase_pct"], claude["comparable_delta_count"],
+                          claude["reset_peaks"]), (2, 45.0, None, 0, []))
+
+    def test_json_shape_is_sorted_and_baseline_label_needs_seven_local_days(self):
+        self.seed([dict(ts="2026-11-04T10:00:00.000Z", subscription="claude", input=1)])
+        doc = json.loads(self.rollup("2026-11-04", "2026-11-10", "--json"))
+        self.assertEqual((doc["schema_version"], doc["timezone"], doc["from"], doc["to"]),
+                         (2, "Europe/London", "2026-11-04", "2026-11-10"))
+        self.assertEqual([d["date"] for d in doc["days"]],
+                         ["2026-11-04", "2026-11-05", "2026-11-06", "2026-11-07",
+                          "2026-11-08", "2026-11-09", "2026-11-10"])
+        self.assertEqual(doc["period"]["label"], "baseline week")
+        self.assertEqual((doc["period"]["from"], doc["period"]["to"]),
+                         ("2026-11-04", "2026-11-10"))
+        self.assertEqual(list(doc["days"][0]["usage"]), ROLLUP_GROUPS)  # sorted group labels
+        self.assertEqual(list(doc["days"][0]["usage"]["claude"]),
+                         ["status", "calls", "input", "output", "cache_read", "cache_write",
+                          "cost_usd", "cost_observed_calls", "tiers"])
+        self.assertEqual(list(doc["days"][0]["quota"]["claude"]), ["5h", "7d", "month"])
+        self.assertEqual(list(doc["days"][0]["quota"]["claude"]["7d"]),
+                         ["sample_count", "max_used_pct", "observed_increase_pct",
+                          "comparable_delta_count", "reset_peaks"])
+        self.assertIsNone(json.loads(self.rollup("2026-11-04", "2026-11-05", "--json"))["period"]["label"])
+
+    def test_coverage_lists_every_source_with_utc_freshness(self):
+        t = utcnow().replace(microsecond=0) - timedelta(minutes=1)
+        self.claude_file("a.jsonl", [self.claude_event("m1", iso(t))])
+        self.sync("--claude-root", self.tmp / "claude")
+        doc = json.loads(self.rollup("2026-11-01", "2026-11-01", "--json"))
+        cov = doc["coverage"]
+        self.assertEqual([c["source"] for c in cov],
+                         ["claude", "codex", "opencode", "opencode-v2", "proxy-polls",
+                          "codex-limits", "claude-statusline"])
+        self.assertEqual(list(cov[0]), ["source", "status", "last_attempt", "last_seen", "rejected"])
+        self.assertEqual((cov[0]["status"], cov[0]["last_seen"]), ("ok", iso(t)))
+        self.assertEqual({c["status"] for c in cov[1:]}, {"missing"})  # absent capabilities visible
+        self.assertTrue(all(c["last_attempt"].endswith("Z") for c in cov if c["last_attempt"]))
+        self.assertNotIn(str(self.tmp), json.dumps(doc))
+
+    def test_london_dst_days_and_utc_midnight_neighbours(self):
+        self.seed([dict(ts=ts, subscription="claude", input=i + 1) for i, ts in enumerate([
+            "2026-03-28T23:30:00.000Z",  # 23:30 GMT Mar 28, before the 23h day
+            "2026-03-29T00:00:00.000Z",  # local midnight Mar 29
+            "2026-03-29T22:59:00.000Z",  # 23:59 BST Mar 29
+            "2026-03-29T23:30:00.000Z"])])  # 00:30 BST Mar 30
+        doc = json.loads(self.rollup("2026-03-29", "2026-03-30", "--json"))
+        self.assertEqual([d["usage"]["claude"]["input"] for d in doc["days"]], [5, 4])
+        self.assertEqual(doc["period"]["usage"]["claude"]["input"], 9)
+        self.db.unlink()  # positive control for the 25h autumn day
+        self.seed([dict(ts=ts, subscription="claude") for ts in [
+            "2026-10-24T22:30:00.000Z",  # 23:30 BST Oct 24
+            "2026-10-24T23:30:00.000Z",  # 00:30 BST Oct 25
+            "2026-10-25T23:30:00.000Z",  # 23:30 GMT Oct 25
+            "2026-10-26T00:30:00.000Z"]])  # 00:30 GMT Oct 26
+        day = json.loads(self.rollup("2026-10-25", "2026-10-25", "--json"))["days"][0]
+        self.assertEqual(day["usage"]["claude"]["calls"], 2)
+
+    def test_outputs_are_redacted_and_rollup_is_read_only(self):
+        path, session = "/home/private-project/repo", "session-SECRET-1"
+        self.seed([dict(ts="2026-11-04T10:00:00.000Z", subscription="claude", input=7,
+                        project=path, session=session, model=SECRET, agent=SECRET)])
+        before = self.db.read_bytes()
+        tsv = self.rollup("2026-11-04", "2026-11-04")
+        doc = self.rollup("2026-11-04", "2026-11-04", "--json")
+        self.assertEqual(json.loads(doc)["days"][0]["usage"]["claude"]["input"], 7)  # numeric control
+        for text in (tsv, doc):
+            self.assertNotIn(path, text)
+            self.assertNotIn(session, text)
+            self.assertNotIn(SECRET, text)
+        self.assertIn(SECRET.encode(), before)  # positive control: the fixture really was stored
+        state = (self.rows(), self.quota(), self.marks())
+        self.rollup("2026-11-04", "2026-11-04")
+        self.assertEqual((self.rows(), self.quota(), self.marks()), state)  # no derived writes
+
+    def test_tsv_union_header_and_null_versus_zero(self):
+        self.seed([dict(ts="2026-11-04T10:00:00.000Z", subscription="claude", input=2)])
+        lines = self.rollup("2026-11-04", "2026-11-04").splitlines()
+        self.assertEqual(lines[0].split("\t"), ROLLUP_HEADER)
+        rows = [dict(zip(ROLLUP_HEADER, line.split("\t"))) for line in lines[1:]]
+        total = next(r for r in rows if r["row_type"] == "usage"
+                     and r["subscription"] == "claude" and r["tier"] == "")
+        self.assertEqual((total["calls"], total["input"], total["cost_usd"],
+                          total["cost_observed_calls"]), ("1", "2", "unknown", "0"))
+        tier = next(r for r in rows if r["row_type"] == "usage"
+                    and r["subscription"] == "claude" and r["tier"] == "unattributed")
+        self.assertEqual(tier["input"], "2")
+        empty = next(r for r in rows if r["row_type"] == "quota"
+                     and r["subscription"] == "claude" and r["window"] == "5h")
+        self.assertEqual((empty["sample_count"], empty["max_used_pct"]), ("0", "unknown"))
+        coverage = next(r for r in rows if r["row_type"] == "coverage")
+        self.assertEqual((coverage["source"], coverage["status"]), ("claude", "missing"))
+        self.assertTrue(any(r["date"] == "period" for r in rows))
+
+    def test_help_and_report_check_surfaces_are_unchanged(self):
+        help_text = self.run_cli("rollup", "--help")
+        for flag in ("--from", "--to", "--config", "--json"):
+            self.assertIn(flag, help_text)
+        for forbidden in ("--md", "--seat", "--weekly", "--threshold"):
+            self.assertNotIn(forbidden, help_text)
+        self.assertIn("rollup", SCRIPT.read_text().split('"""')[1])
+        report_help = self.run_cli("report", "--help")
+        self.assertIn("--stage", report_help)
+        self.assertNotIn("rollup", report_help)
+        self.seed([dict(ts="2026-11-04T10:00:00.000Z", subscription="claude", tier="2", input=10)])
+        self.assertEqual(self.run_cli("report").splitlines()[0],
+                         "2026-11-04\tclaude\t2\t1\t10\t0\t0\t0")
+        cfg = self.config(thresholds={"claude": {"unit": "tokens", "window_hours": 5, "limit": 100,
+                                                 "downgrade_at": 0.7, "skip_tier3_at": 0.9}})
+        self.assertEqual(self.run_cli("check", "--config", cfg, "--now", "2026-11-04T12:00:00Z"),
+                         "claude\tok\t10/100 tokens in 5h\n")
+
+
 if __name__ == "__main__":
     unittest.main()
