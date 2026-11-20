@@ -1885,8 +1885,10 @@ function advisorModelPolicyFailures(agents, fallbackConfig=advisorFallbackConfig
     for (const [pattern,value] of Object.entries(rules)) if (wildcardMatch(target,pattern)) action=value
     return action
   }
+  // Owner override (2026-11-20): only the R1 risk-lens seats may use a Google model.
+  const googlePermittedSeats=new Set(["review-risk","asi-review-risk"])
   for (const [name,agent] of entries) {
-    if (typeof agent?.model==="string" && agent.model.startsWith("google/")) {
+    if (!googlePermittedSeats.has(name) && typeof agent?.model==="string" && agent.model.startsWith("google/")) {
       failures.push(`GOOGLE_AGENT_MODEL_FORBIDDEN: ${name}=${JSON.stringify(agent.model)}`)
     }
     if (!name.startsWith("advisor-")) continue
@@ -2094,8 +2096,9 @@ function plannerHandoffFailures(agents,gp) {
   else {
     if (planner.mode!=="subagent") failures.push(`PLANNER_MODE_MISMATCH: ${show(planner.mode)}`)
     if (planner.hidden!==false) failures.push("PLANNER_NOT_VISIBLE")
-    if (planner.model!=="opencode-go/glm-5.3-flash") failures.push(`PLANNER_MODEL_MISMATCH: ${show(planner.model)}`)
-    if (planner.variant!==undefined && planner.variant!=="default") failures.push(`PLANNER_VARIANT_MISMATCH: ${show(planner.variant)}`)
+    // Owner seat (2026-11-20): opencode/hy4-flash-free at variant high.
+    if (planner.model!=="opencode/hy4-flash-free") failures.push(`PLANNER_MODEL_MISMATCH: ${show(planner.model)}`)
+    if (planner.variant!=="high") failures.push(`PLANNER_VARIANT_MISMATCH: ${show(planner.variant)}`)
     readSurface("planner",planner)
     if (cfgTool(planner,"task")!==true) failures.push("PLANNER_TASK_TOOL_NOT_ENABLED")
     const task=planner?.permission?.task

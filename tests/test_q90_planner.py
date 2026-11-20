@@ -89,7 +89,7 @@ class RealConfig(unittest.TestCase):
         self.assertEqual(run_block(self.agents, self.gp), [])
         self.assertEqual((self.agents[PLANNER]["model"], self.agents[PLANNER].get("variant"),
                           self.agents[PLANNER]["mode"], self.agents[PLANNER]["hidden"]),
-                         ("opencode-go/glm-5.3-flash", None, "subagent", False))
+                         ("opencode/hy4-flash-free", "high", "subagent", False))
         self.assertEqual((self.agents[EVIDENCE]["model"], self.agents[EVIDENCE]["variant"],
                           self.agents[EVIDENCE]["mode"], self.agents[EVIDENCE]["hidden"]),
                          ("openai/gpt-6-luna", "high", "subagent", False))
@@ -193,6 +193,8 @@ class NegativeControls(unittest.TestCase):
              'PLANNER_MODEL_MISMATCH: "openai/gpt-6-luna"'),
             (lambda a: a[PLANNER].__setitem__("variant", "medium"),
              'PLANNER_VARIANT_MISMATCH: "medium"'),
+            (lambda a: a[PLANNER].pop("variant"),
+             "PLANNER_VARIANT_MISMATCH: undefined"),
             (lambda a: a[PLANNER]["tools"].__setitem__("task", False),
              "PLANNER_TASK_TOOL_NOT_ENABLED"),
             (lambda a: a[PLANNER]["permission"]["task"].__setitem__("*", "allow"),

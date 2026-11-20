@@ -68,6 +68,17 @@ class AdvisorCheckerPolicy(unittest.TestCase):
     def test_checked_in_config_has_no_policy_failures(self):
         self.assertEqual(self.policy_failures(self.agents), [])
 
+    def test_google_model_is_permitted_only_on_the_risk_lens_seats(self):
+        self.assertTrue(self.agents["review-risk"]["model"].startswith("google/"))
+        agents = copy.deepcopy(self.agents)
+        agents["advisor-design-pre"]["model"] = "google/gemini-4-neon"
+        agents["review-resilience"]["model"] = "google/gemini-4-neon"
+        failures = self.policy_failures(agents)
+        self.assertIn('GOOGLE_AGENT_MODEL_FORBIDDEN: advisor-design-pre="google/gemini-4-neon"', failures)
+        self.assertIn('GOOGLE_AGENT_MODEL_FORBIDDEN: review-resilience="google/gemini-4-neon"', failures)
+        self.assertFalse([f for f in failures if f.startswith("GOOGLE_AGENT_MODEL_FORBIDDEN: review-risk=")
+                          or f.startswith("GOOGLE_AGENT_MODEL_FORBIDDEN: asi-review-risk=")])
+
     def test_explicit_memory_tool_enablement_is_rejected(self):
         agents = copy.deepcopy(self.agents)
         agents["advisor-design-pre"]["tools"]["ctx_memory"] = True

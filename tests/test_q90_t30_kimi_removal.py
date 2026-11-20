@@ -29,10 +29,11 @@ KIMI = "kimi-k2.7-code"
 LEGACY_M3 = "opencode-go/minimax-m3"
 WRITER = "opencode-go/deepseek-v4.1-flash"
 SEATS = {
-    "review-reliability": ("opencode-go/claude-haiku-5-5", "high"),
-    "asi-review-reliability": ("opencode-go/claude-haiku-5-5", "high"),
-    "review-validator": ("openai/gpt-6.1-sol", "high"),
-    "asi-review-validator": ("openai/gpt-6.1-sol", "high"),
+    # Owner seats (2026-11-20): reliability on Qwen, validator on HY4.
+    "review-reliability": ("opencode-go/qwen3.7-plus", "high"),
+    "asi-review-reliability": ("opencode-go/qwen3.7-plus", "high"),
+    "review-validator": ("opencode-go/hy4", None),
+    "asi-review-validator": ("opencode-go/hy4", None),
     "advisor-integration-pre": ("opencode-go/longcat-2.0", None),
     "advisor-integration-post": ("opencode-go/glm-5.3-flash", "high"),
     "advisor-maintainability-pre": ("opencode-go/glm-5.3-flash", "high"),
@@ -324,12 +325,13 @@ class LiveSources(unittest.TestCase):
                          sorted(REVIEW_SEATS + ADVISOR_SEATS))
         self.assertEqual(seat_independence_failures(self.agents, WRITER), [])
 
-    def test_four_lens_spread_and_validator_overlap(self):
+    def test_four_lens_spread_and_validator_and_reliability_families(self):
         families = {model_family(self.agents[name]["model"]) for name in REVIEW_SEATS[:4]}
         self.assertGreaterEqual(len(families), 3, families)
         for name in ("review-validator", "asi-review-validator"):
-            self.assertEqual(model_family(self.agents[name]["model"]), "gpt")
-        self.assertEqual(model_family(self.agents["review-reliability"]["model"]), "claude")
+            self.assertEqual(model_family(self.agents[name]["model"]), "hy4")
+        for name in ("review-reliability", "asi-review-reliability"):
+            self.assertEqual(model_family(self.agents[name]["model"]), "qwen")
 
     def test_no_legacy_minimax_m3_on_review_or_advisor_seats(self):
         self.assertEqual(legacy_m3_seats(self.agents), [])

@@ -94,8 +94,8 @@ class RetireMimoTests(unittest.TestCase):
         self.assertEqual(reviewer["model"], "opencode-go/muse-spark-1.3-contributor")
 
         planner = agents["planner"]
-        self.assertEqual(planner["model"], "opencode-go/glm-5.3-flash")
-        self.assertNotIn("variant", planner)
+        self.assertEqual(planner["model"], "opencode/hy4-flash-free")
+        self.assertEqual(planner.get("variant"), "high")
 
 
 if __name__ == "__main__":
