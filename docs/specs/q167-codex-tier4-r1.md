@@ -1,0 +1,5 @@
+# Q167 Codex Tier 4 r1
+
+Dispatch ctx_17c976597760, message msg_e299817aa8ca (seq 763).
+
+APPROVE — reviewed the four-file uncommitted diff against HEAD 096549b3 and the D1/Tier 2 addendum; findings: none, so no fixes requested. Successful pinned START is checked before ownership and consent completion (broker/src/sdd-runtime.ts:917-923,1055-1093; broker/src/sdd-service.ts:825-880), git uses argv-only canonical-root spawning, service tests exercise the real executor with real distinct/same-tree commits (broker/tests/review-consent.test.ts:2470,2571-2698), failed START is preserved (broker/tests/sdd-runtime.test.ts:2069), and the manifest matches the mitigation (docs/config-manifest-host-tools.md:325-340); no tests/builds were run, with Tier 2 reporting 2519 tests, 0 failures, 9 skips, build exit 0 and clean diff check. SECURITY: no new security findings within the accepted option 1 threat model; A→B→A and provider-side artifacts surviving broker refusal remain known residuals pending a provider commit-binding contract, and S17/manual approval remains the owner’s responsibility.
