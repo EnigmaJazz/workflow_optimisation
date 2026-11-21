@@ -35,8 +35,10 @@ PLANNER_CLAUSE = (
     "messages; the Planner selects the pre-code advisors the task class and impact "
     "require (none for docs/metadata/tiny; one surface advisor for medium; at most "
     "three for high/normative/config/security), reads their RAW outputs, issues "
-    "Gate 1, and issues Gate 2 pre-commit; Gate 2 re-runs after any revision and a "
-    "second REFINE/ESCALATE returns the unit to the human."
+    "Gate 1, and issues Gate 2 pre-commit; Gate 2 runs once on the cumulative "
+    "candidate after the final fix cycle, before the work-unit commit, and re-runs "
+    "after any post-Gate-2 revision; a second REFINE/ESCALATE returns the unit to "
+    "the human."
 )
 PLANNER_UNINSTALLED_MARKER = "PLANNED, NOT INSTALLED OR LIVE"
 TINY_FIX_PREFIX_TOKENS = (

@@ -1,0 +1,11 @@
+# 10-minute usage-ledger sync cadence (user timer template; install by hand).
+[Unit]
+Description=Usage ledger periodic sync
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+Unit=usage-ledger-sync.service
+
+[Install]
+WantedBy=timers.target

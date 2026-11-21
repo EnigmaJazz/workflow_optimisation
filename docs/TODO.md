@@ -2884,6 +2884,7 @@ Tier 4 F1 (MEDIUM) on the t3 merge `44825b1` (sandbox repo): `broker/src/sdd-ser
 - **Description:** point the unit at a dedicated checkout that only ever tracks `main` (a read-only worktree or clone, fast-forwarded
   by the deploy step), update the template and the installed unit, and make the preflight report which checkout and commit the
   timer would run. The owner installs the unit; no repo script does.
+- **Delivery:** the unit uses `~/ai-workspace/workflow_optimisation-main`, enforces `--require-branch main`, and preflight reports its checkout, branch and commit.
 
 ### Q118. Orchestrators cannot create or move to a worktree
 - **MERGED (2026-11-10):** owner fast-forwarded sandbox `master` to `2f96020` (Q118 gitWorktree route plus profile 0.1.3) and pushed. TOCTOU advisory (`service.ts:4472-4486`) stays open.

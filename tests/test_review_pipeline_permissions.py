@@ -31,6 +31,55 @@ PIPELINE_RUN = "host_review_pipeline_run"
 PERSIST = "host_review_persist"
 ASSESS = "host_review_assess"
 DIFF_READ = "host_review_diff_read"
+# Q156: the five native-review correction capture keys. They move from `ask` to
+# `allow` for the three coordinators and leave the verifier's gated-mutation
+# array for an explicit allowed list; the top-level default stays `deny`.
+REVIEW_CAPTURE_KEYS = (
+    "host_review_capture_result",
+    "host_review_capture_unachievable",
+    "host_review_capture_correction_plan",
+    "host_review_capture_refuter",
+    "host_review_capture_validation",
+)
+REVIEW_CAPTURE_ALLOWED_AGENTS = ("gentle-orchestrator", "pm-odd", "pm-systematic")
+# Q156 binding non-goals: these keys sit in the same permission blocks and must
+# keep their observed pre-edit values for the three agents. Pinned from reads of
+# global-config/opencode.json before any edit, never derived from the edited file.
+REVIEW_CAPTURE_NON_GOALS = {
+    "gentle-orchestrator": {
+        "host_git_commit": "ask",
+        "host_git_push": "ask",
+        "host_sandbox_result_install": "ask",
+        "host_review_start": "allow",
+        "host_review_materialize": "allow",
+        "host_review_persist": "ask",
+        "host_review_validate": "ask",
+        "host_review_recover": "ask",
+        "host_review_acknowledge_approved": "allow",
+    },
+    "pm-odd": {
+        "host_git_commit": "ask",
+        "host_git_push": "ask",
+        "host_sandbox_result_install": "ask",
+        "host_review_start": "ask",
+        "host_review_materialize": "allow",
+        "host_review_persist": "ask",
+        "host_review_validate": "ask",
+        "host_review_recover": "ask",
+        "host_review_acknowledge_approved": "allow",
+    },
+    "pm-systematic": {
+        "host_git_commit": "ask",
+        "host_git_push": "ask",
+        "host_sandbox_result_install": "ask",
+        "host_review_start": "ask",
+        "host_review_materialize": "allow",
+        "host_review_persist": "ask",
+        "host_review_validate": "ask",
+        "host_review_recover": "ask",
+        "host_review_acknowledge_approved": "allow",
+    },
+}
 PM_REQUIRED_DISPATCH = {
     "pm-odd": [
         "odd-apply",
@@ -88,6 +137,37 @@ def hardcoded_coordinator_triple_lines(text):
         for number, line in enumerate(text.splitlines(), 1)
         if '["gentle-orchestrator","pm-odd","pm-systematic"]' in line
     ]
+
+
+def extract_capture_allowlist(text):
+    """Return ``(name, values)`` for the verifier's explicit capture allowed list.
+
+    Q156: the five capture keys leave ``gatedHostMutations`` for a parallel
+    ``const <name>=[...]`` declaration (mirroring the ``const
+    gatedHostMutations=[`` split the parser tests already use). Exactly one
+    declaration whose members are exactly ``REVIEW_CAPTURE_KEYS`` must exist.
+    """
+    declarations = []
+    for match in re.finditer(r"const\s+([A-Za-z_$][\w$]*)=\[([^\[\]]*)\]", text):
+        values = re.findall(r'"([^"]+)"', match.group(2))
+        if set(values) == set(REVIEW_CAPTURE_KEYS):
+            declarations.append((match.group(1), values))
+    if not declarations:
+        raise AssertionError(
+            "missing explicit capture allowed-list declaration containing: "
+            + ", ".join(REVIEW_CAPTURE_KEYS)
+        )
+    if len(declarations) > 1:
+        raise AssertionError(
+            "capture allowed list must be declared exactly once: "
+            + ", ".join(name for name, _ in declarations)
+        )
+    name, values = declarations[0]
+    if len(values) != len(REVIEW_CAPTURE_KEYS) or len(set(values)) != len(values):
+        raise AssertionError(
+            f"capture allowed list {name} must carry each key exactly once: {values}"
+        )
+    return name, values
 
 
 def extract_declaration(text, name):
@@ -729,6 +809,17 @@ class ReviewPipelinePermissionTests(unittest.TestCase):
             self.assertNotIn(placeholder, coverage_controls)
         gated_source = self.verifier.split("const gatedHostMutations=[", 1)[1].split("]", 1)[0]
         gated = re.findall(r'"([^"]+)"', gated_source)
+        # Q156: the five capture keys leave the gated array for the explicit
+        # allowed list; assert the absence and extract the parallel declaration.
+        capture_allowed_name, capture_allowed = extract_capture_allowlist(self.verifier)
+        self.assertEqual(set(capture_allowed), set(REVIEW_CAPTURE_KEYS))
+        self.assertTrue(capture_allowed_name, "capture allowed list declaration must be named")
+        for key in REVIEW_CAPTURE_KEYS:
+            self.assertNotIn(
+                key,
+                gated,
+                f"{key} must leave gatedHostMutations for the explicit allowed list",
+            )
         script = "\n".join(extracted) + "\n" + declarations + "\n" + f"""
 const agents={json.dumps(self.agents)};
 const cloneAgents=()=>JSON.parse(JSON.stringify(agents));
@@ -1239,6 +1330,238 @@ assert(failures.length===1&&failures[0]==='REVIEW_TASK_GRANTED_OUTSIDE_ORCHESTRA
         )
         self.assertNotEqual(result.returncode, 0, "always-pass predicate satisfied the negative control")
         self.assertIn("always-pass predicate was not rejected", result.stderr + result.stdout)
+
+
+class ReviewCaptureAllowPermissionTests(unittest.TestCase):
+    """Q156 RED: the five ``host_review_capture_*`` grants for three agents.
+
+    Contract demanded of the T4 verifier edit (named so the RED assertions can
+    execute the real production predicates):
+
+    - one explicit ``const <name>=[...]`` declaration carrying exactly
+      ``REVIEW_CAPTURE_KEYS``, outside ``gatedHostMutations``;
+    - ``hostReviewCaptureGlobalDefaultFailures(name, value)`` returns ``[]`` only
+      for ``"deny"`` (a deleted/``undefined`` key fails closed);
+    - ``hostReviewCaptureGrantFailures(name, agent)`` returns ``[]`` only when all
+      five are ``"allow"``;
+    - ``hostReviewNewGrantSweepFailures`` includes the five capture keys;
+    - the relay and lens exposure loops join the allowed-list declaration.
+    """
+
+    REQUIRED_FUNCTIONS = (
+        "hostReviewCaptureGlobalDefaultFailures",
+        "hostReviewCaptureGrantFailures",
+        "hostReviewNewGrantSweepFailures",
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        cls.agents = cls.config["agent"]
+        cls.global_permission = cls.config["permission"]
+        cls.verifier = verifier_text()
+
+    def resolved_permission(self, name, tool):
+        permission = self.agents[name].get("permission", {})
+        if tool in permission:
+            return permission[tool]
+        return self.global_permission.get(tool)
+
+    def production_function(self, name):
+        try:
+            return extract_braced_block(self.verifier, f"function {name}(")
+        except ValueError as error:
+            raise AssertionError(f"missing production verifier function: {name}") from error
+
+    def exposure_line(self, marker):
+        lines = [line for line in self.verifier.splitlines() if marker in line]
+        self.assertEqual(len(lines), 1, f"expected exactly one {marker} sweep line")
+        return lines[0]
+
+    def run_controls(self, body):
+        bun = shutil.which("bun")
+        if bun is None:
+            self.skipTest("Bun runtime not found on PATH; extracted verifier harness requires Bun")
+        functions = "\n".join(
+            self.production_function(name) for name in self.REQUIRED_FUNCTIONS
+        )
+        try:
+            declarations = "\n".join(
+                extract_declaration(self.verifier, name)
+                for name in ("pmAgents", "coordinatorAgents")
+            )
+        except ValueError as error:
+            raise AssertionError(f"missing shared verifier declaration: {error}") from error
+        script = (
+            "const show=(value)=>JSON.stringify(value);\n"
+            "const cfgPerm=(agent,tool)=>agent?.permission?.[tool];\n"
+            "const assert=(condition,message)=>{if(!condition)throw new Error(message)};\n"
+            + functions
+            + "\n"
+            + declarations
+            + "\nconst agents=" + json.dumps(self.agents) + ";\n"
+            + "const gp=" + json.dumps(self.global_permission) + ";\n"
+            + body.replace("__CAPTURE_KEYS__", json.dumps(list(REVIEW_CAPTURE_KEYS)))
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script_path = Path(tmp) / "capture-controls.ts"
+            script_path.write_text(script, encoding="utf-8")
+            try:
+                result = subprocess.run(
+                    [bun, str(script_path)],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+            except PermissionError:
+                self.skipTest("sandbox policy denies child Bun processes")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def test_five_capture_keys_allow_for_three_agents(self):
+        for name in REVIEW_CAPTURE_ALLOWED_AGENTS:
+            permission = self.agents[name].get("permission", {})
+            for key in REVIEW_CAPTURE_KEYS:
+                with self.subTest(agent=name, tool=key):
+                    self.assertIn(key, permission, f"{name} must set an explicit value for {key}")
+                    self.assertEqual(permission[key], "allow")
+
+    def test_capture_global_default_strict_deny_with_key_deletion_control(self):
+        for key in REVIEW_CAPTURE_KEYS:
+            with self.subTest(tool=key):
+                self.assertIn(key, self.global_permission)
+                self.assertEqual(self.global_permission[key], "deny")
+        result = self.run_controls(
+            r'''
+for (const key of __CAPTURE_KEYS__) {
+  assert(hostReviewCaptureGlobalDefaultFailures(key,"deny").length===0,`strict deny rejected: ${key}`);
+  for (const value of ["allow","ask"]) {
+    const failures=hostReviewCaptureGlobalDefaultFailures(key,value);
+    assert(failures.length===1&&failures[0].startsWith(`HOST_REVIEW_CAPTURE_GLOBAL_DEFAULT_NOT_DENY: ${key}=`),`${key}=${value} not detected => ${JSON.stringify(failures)}`);
+  }
+  const deleted=hostReviewCaptureGlobalDefaultFailures(key,undefined);
+  assert(deleted.length===1,`deleted capture key must fail closed: ${key} => ${JSON.stringify(deleted)}`);
+}
+console.log("capture global-default strict-deny and key-deletion controls passed");
+'''
+        )
+        self.assertIn("capture global-default strict-deny and key-deletion controls passed", result.stdout)
+        capture_allowed_name, _ = extract_capture_allowlist(self.verifier)
+        strict_lines = [
+            line for line in self.verifier.splitlines() if 'gp[name]!=="deny"' in line
+        ]
+        self.assertTrue(
+            any(capture_allowed_name in line for line in strict_lines),
+            "the capture allowed list must be asserted with the strict gp[name]!==\"deny\" form",
+        )
+
+    def test_no_other_agent_holds_capture_grant_with_synthetic_control(self):
+        allowed = set(REVIEW_CAPTURE_ALLOWED_AGENTS)
+        for name, agent in self.agents.items():
+            if name in allowed:
+                continue
+            for key in REVIEW_CAPTURE_KEYS:
+                with self.subTest(agent=name, tool=key):
+                    self.assertEqual(self.global_permission.get(key), "deny")
+                    self.assertEqual(self.resolved_permission(name, key), "deny")
+        result = self.run_controls(
+            r'''
+const keys=__CAPTURE_KEYS__;
+assert(hostReviewNewGrantSweepFailures(agents).length===0,`real config rejected: ${JSON.stringify(hostReviewNewGrantSweepFailures(agents))}`);
+for (const key of keys) {
+  for (const value of ["ask","allow"]) {
+    const synthetic=`synthetic-${value}-capture-agent`;
+    const failures=hostReviewNewGrantSweepFailures({[synthetic]:{permission:{[key]:value}}});
+    const expected=`HOST_REVIEW_NEW_GRANT_OUTSIDE_ALLOWLIST: ${synthetic}.${key}`;
+    assert(failures.length===1&&failures[0]===expected,`sweep control not isolated: ${key}=${value} => ${JSON.stringify(failures)}`);
+  }
+}
+console.log("capture non-coordinator grant sweep controls passed");
+'''
+        )
+        self.assertIn("capture non-coordinator grant sweep controls passed", result.stdout)
+
+    def test_relay_and_lens_expose_none_of_capture_keys(self):
+        capture_allowed_name, _ = extract_capture_allowlist(self.verifier)
+        for name in RELAY_REVIEW_AGENTS + PLAIN_PROVIDER_REVIEW_AGENTS:
+            permission = self.agents[name].get("permission", {})
+            for key in REVIEW_CAPTURE_KEYS:
+                with self.subTest(agent=name, tool=key):
+                    self.assertNotIn(key, permission)
+                    self.assertEqual(self.resolved_permission(name, key), "deny")
+        relay_line = self.exposure_line("RELAY_TOOL_EXPOSED")
+        lens_line = self.exposure_line("GENTLE_AI_V3_4_PROVIDER_TASK_TOOL_EXPOSED")
+        self.assertIn(capture_allowed_name, relay_line, "relay sweep must join the capture allowed list")
+        self.assertIn(capture_allowed_name, lens_line, "lens sweep must join the capture allowed list")
+
+    def test_host_git_commit_stays_ask_positive_control(self):
+        for name in REVIEW_CAPTURE_ALLOWED_AGENTS:
+            with self.subTest(agent=name):
+                permission = self.agents[name]["permission"]
+                self.assertEqual(permission.get("host_git_commit"), "ask")
+
+    def test_verifier_rejects_capture_reverted_to_ask_and_to_deny(self):
+        result = self.run_controls(
+            r'''
+const keys=__CAPTURE_KEYS__;
+for (const name of ["gentle-orchestrator","pm-odd","pm-systematic"]) {
+  assert(hostReviewCaptureGrantFailures(name,agents[name]).length===0,`real capture grant rejected: ${name} => ${JSON.stringify(hostReviewCaptureGrantFailures(name,agents[name]))}`);
+  for (const key of keys) {
+    for (const value of ["ask","deny"]) {
+      const mutated=JSON.parse(JSON.stringify(agents));
+      mutated[name].permission[key]=value;
+      const failures=hostReviewCaptureGrantFailures(name,mutated[name]);
+      const expected=`HOST_REVIEW_CAPTURE_NOT_ALLOW: ${name}.${key}`;
+      assert(failures.length===1&&failures[0]===expected,`${name}.${key}=${value} not isolated => ${JSON.stringify(failures)}`);
+    }
+    const omitted=JSON.parse(JSON.stringify(agents));
+    delete omitted[name].permission[key];
+    const failures=hostReviewCaptureGrantFailures(name,omitted[name]);
+    const expected=`HOST_REVIEW_CAPTURE_NOT_ALLOW: ${name}.${key}`;
+    assert(failures.length===1&&failures[0]===expected,`${name}.${key} deletion not isolated => ${JSON.stringify(failures)}`);
+  }
+}
+console.log("capture revert-to-ask and revert-to-deny controls passed");
+'''
+        )
+        self.assertIn("capture revert-to-ask and revert-to-deny controls passed", result.stdout)
+        wiring = [
+            line
+            for line in self.verifier.splitlines()
+            if "hostReviewCaptureGrantFailures(" in line and "fail(" in line
+        ]
+        self.assertTrue(
+            wiring,
+            "the production verifier must fail on the capture grant predicate output",
+        )
+
+    def test_capture_allowlist_declaration_and_gated_mutation_absence(self):
+        capture_allowed_name, capture_allowed = extract_capture_allowlist(self.verifier)
+        self.assertEqual(set(capture_allowed), set(REVIEW_CAPTURE_KEYS))
+        self.assertEqual(len(capture_allowed), len(REVIEW_CAPTURE_KEYS))
+        gated = self.verifier.split("const gatedHostMutations=[", 1)[1].split("]", 1)[0]
+        for key in REVIEW_CAPTURE_KEYS:
+            with self.subTest(tool=key):
+                self.assertNotIn(key, gated)
+        for kept in (
+            "host_review_pipeline_run",
+            "host_review_persist",
+            "host_review_validate",
+            "host_review_recover",
+            "host_review_acknowledge_approved",
+            "host_git_commit",
+        ):
+            with self.subTest(kept=kept):
+                self.assertIn(f'"{kept}"', gated)
+
+    def test_non_goal_neighbors_keep_pre_edit_values(self):
+        for name, expected in REVIEW_CAPTURE_NON_GOALS.items():
+            permission = self.agents[name]["permission"]
+            for tool, value in expected.items():
+                with self.subTest(agent=name, tool=tool):
+                    self.assertIn(tool, permission)
+                    self.assertEqual(permission[tool], value)
 
 
 if __name__ == "__main__":

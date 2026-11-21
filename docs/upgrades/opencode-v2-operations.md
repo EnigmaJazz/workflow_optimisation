@@ -95,7 +95,7 @@ Pick the row, run the sequence, restart only when the row says so.
 | Verifier modules or `verify-workflow.sh` | `verify/`, `verify-workflow.sh` | [`verifier_manifest.py update`](#digest-pin-after-verifier-edits) → review → commit → `derive --apply` | yes | `verifier_manifest.py check`; preflight |
 | systemd unit or GitHub drop-in | `changesets/opencode-v2-units/` | `changeset.py apply` → `systemctl --user daemon-reload` | yes, if the unit changed | preflight "unit files" is PASS |
 | AFT backport | installed plugin cache (outside git) | [`patch-aft-v2-schema.py`](#the-aft-constraint) | yes | `--check`; preflight "tool registration" |
-| Guarded plugin auto-update timer | `docs/systemd/v2-plugin-autoupdate.{service,timer}.template` | owner installs and enables; no repo script installs it | timer owns its restarts | `systemctl --user list-timers`; the JSONL log |
+| Guarded plugin auto-update timer | `docs/systemd/v2-plugin-autoupdate.{service,timer}.template` | owner installs and enables; no repo script installs it | timer owns its restarts | preflight checkout/branch/commit report; `systemctl --user list-timers`; the JSONL log |
 | Sandbox-repo S17 paths (`nono/profile/**`, `scripts/**`, `opencode/plugins/**` in `~/agent-sandbox-integration`) | that repository | owner only; proposals go in `docs/proposals-*.patch` | owner's call | owner |
 
 Two rows are cross-repo and easy to get wrong:
@@ -203,7 +203,7 @@ previous exact version with a timestamped config backup, restarts, and gates aga
 4 rolled back, 3 rollback failed the gate, 5 another run is active, 2 refused. Every step appends to
 `<state-dir>/autoupdate.jsonl`.
 
-The timer template runs daily at 04:30 with `Persistent=true` (`docs/systemd/v2-plugin-autoupdate.timer.template`);
+The timer template runs daily at 04:30 with `Persistent=true` (`docs/systemd/v2-plugin-autoupdate.timer.template`). It runs from the dedicated `~/ai-workspace/workflow_optimisation-main` checkout, which tracks `main` only and is fast-forwarded by the deploy step. The job passes `--require-branch main` and exits 2 if the checkout is on another branch. `python3 scripts/opencode-v2-preflight.py` reports the checkout, branch and commit the timer would run;
 the service template passes `--config ~/.local/share/opencode-v2/config/opencode/opencode.json`,
 `--server http://127.0.0.1:4097`, `--state-dir ~/.local/state/opencode-v2-autoupdate`,
 `--password-file ~/.local/share/opencode-v2/server-password` and
@@ -251,7 +251,7 @@ AFT is the one plugin with a V2-only version, set in `V2_PLUGIN_VERSIONS` (`scri
 
 - The shared source (`global-config/opencode.json`, `global-config/tui.json`) pins
   `@cortexkit/aft-opencode@0.62.0` exactly, because V1 (the rollback) was proven with it.
-- `V2_PLUGIN_VERSIONS` maps AFT to **0.63.5**, so the derived V2 config carries `@cortexkit/aft-opencode@~0.63.5`
+- `V2_PLUGIN_VERSIONS` maps AFT to **0.66.0**, so the derived V2 config carries `@cortexkit/aft-opencode@~0.66.0`
   and `derive` prints a note saying V2 runs it. Being a `~x.y.z` range, it takes patch updates through
   `v2-plugin-autoupdate.py` like the other plugins; a minor or major move is a deliberate edit of that map.
 - OpenCode 2.2.1+ rejected every 0.62.0 tool (cortexkit/aft#1141). 0.63.x carries the fix, so
@@ -262,6 +262,7 @@ AFT is the one plugin with a V2-only version, set in `V2_PLUGIN_VERSIONS` (`scri
   the 0.63.5 binary starts under `opencode-v2-secure.json`; the same probe on 0.63.4 fails with
   "cannot acquire storage lease". This was a binary-start probe only: confirm after the restart with the
   preflight "tool registration" check and one real AFT call.
+- Checked 2026-11-18: 0.66.0 loads and runs AFT tools under the V2 profile (isolated test), with a one-time index and call-graph rebuild on first start.
 
 ## Who runs what
 
@@ -282,7 +283,7 @@ proxy key or a token; when a probe needs it, read it from the systemd manager as
 | A `derive --apply` made things worse | Each replaced file has a `.bak-<timestamp>` beside it in the derived root (`scripts/derive-v2-config.py:417-421`). Copy them back, then restart. Nothing was deleted. |
 | A unit file was applied by a set | `python3 scripts/changeset.py revert --journal <journal-root>/opencode-v2-units/<run>/journal.jsonl --journal-root backups/changesets --allow-root ~/.config/systemd/user`, newest journal first, then `systemctl --user daemon-reload`. A hand-edited unit is reported as `drift` and left alone. |
 | A plugin update broke the server | `v2-plugin-autoupdate.py` rolls itself back (exit 4) and pins the previous exact version. For a manual pin, `git revert` the pin commit (or approve a different version with `plugin_pins.py`), then `derive --apply` and restart. |
-| AFT 0.63.5 misbehaves on V2 | Set `V2_PLUGIN_VERSIONS` back to `{}`, `derive --apply`, run `patch-aft-v2-schema.py <plugin-dir> --apply` on the 0.62.0 cache copy, restart. |
+| AFT 0.66.0 misbehaves on V2 | Set `V2_PLUGIN_VERSIONS` back to `{"@cortexkit/aft-opencode": "0.63.5"}`, `derive --apply`, restart. Per the AFT 0.64 release notes (not tested here), 0.64+ builds a new index store and leaves the pre-0.64 index folders in place, which 0.63.5 reuses, so do not run `aft cache prune-legacy` while 0.63.5 is the rollback. If 0.63.5 still refuses or fails on its index after rollback, remove its index folders so it rebuilds them. The 0.62.0 schema patch route applies only to a rollback to 0.62.0. |
 | The whole stack | Stop V2 (`systemctl --user stop secure-opencode-v2.service opencode-perm-v2.service`), start V1 (`systemctl --user start secure-opencode.service opencode-perm.service`), then `bash verify-workflow.sh < /dev/null`. V1's files were never changed by any V2 operation. |
 | Data | V1's `opencode.db` was only read by the swap and stayed the archive; after the cutover V2 writes its own copy under `~/.local/share/opencode-v2/data/opencode/`, so V1 does not see V2-era sessions. The database-level recovery commands belong to [`opencode-v2-cutover.md`](opencode-v2-cutover.md) ("Recovery"). |
 

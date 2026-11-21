@@ -8,6 +8,7 @@ V2 fragment would weaken that), but the V2 rule "a tool with no rule is silently
 """
 import importlib.util
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -26,6 +27,24 @@ def load():
     sys.modules["derive_v2"] = mod
     spec.loader.exec_module(mod)
     return mod
+
+
+# Q116: derive deliberately copies the gentle-ai-owned skills the repo does not carry.
+# These two skill-copy notes are the only lines allowed to mention the live V1 root
+# (docs/TODO.md:2576 DEPLOYED, :2584); any prompt or {file:...} copy is still a regression.
+Q116_COPIED_SKILLS = ("work-unit-commits", "chained-pr")
+COPIED_FROM_LIVE_ROOT = "copied from the live V1 root"
+Q116_COPIED_NOTE_RE = re.compile(
+    r"note: skill (?:%s): %s" % ("|".join(Q116_COPIED_SKILLS), COPIED_FROM_LIVE_ROOT)
+)
+
+
+def copied_note_offences(stdout):
+    """Every stdout line that copies from the live V1 root without being a Q116 skill-copy note."""
+    return [
+        line for line in stdout.splitlines()
+        if COPIED_FROM_LIVE_ROOT in line and not Q116_COPIED_NOTE_RE.search(line)
+    ]
 
 
 FORK_FILE = "file:///home/james/.config/opencode/plugins/opencode-rate-limit-fallback-mapped/index.ts"
@@ -166,7 +185,8 @@ class RealConfig(unittest.TestCase):
         self.assertTrue(all(agent.get("variant") != "" for agent in got["agent"].values()))
         aliases = [n for n in got["agent"] if n.endswith("-astra")]
         self.assertGreaterEqual(len(aliases), 2)  # planner and frontend-dev-premium; the verifier and spec advisors left Sol (2026-11-01)
-        self.assertEqual(len(got["agent"]), 48 + len(mirrored) + len(aliases))
+        # The literal 48 double-counted the Astra aliases; the source agent count is the baseline.
+        self.assertEqual(len(got["agent"]), len(self.src["agent"]) + len(mirrored) + len(aliases))
         # Secret files are unreadable for every agent, asserted on the derived file: no agent-level read rule may allow them.
         denies = {p for p, e in self.src["permission"]["read"].items() if e == "deny"}
         for name, agent in got["agent"].items():
@@ -214,7 +234,10 @@ class RealConfig(unittest.TestCase):
         self.assertIn("auto-update", self.run1.stdout)
 
     def test_no_prompt_is_taken_from_the_live_root_any_more(self):
-        self.assertNotIn("copied from the live V1 root", self.run1.stdout)
+        # Q116 allows exactly the two gentle-ai skill-copy notes (docs/TODO.md:2576 DEPLOYED,
+        # :2584); everything else that copies from the live V1 root - any prompt or
+        # {file:...} reference in particular - is still a regression.
+        self.assertEqual(copied_note_offences(self.run1.stdout), [])
 
     def test_the_vision_bridge_runs_from_the_v2_root_with_its_own_credential_and_log_paths(self):
         bridge = json.loads((self.out / "opencode.json").read_text())["mcp"]["vision-bridge"]
@@ -228,6 +251,29 @@ class RealConfig(unittest.TestCase):
         self.assertNotIn("under /home/james/.config/opencode", self.run1.stdout)
         # the V1 credential store is not referenced anywhere in the derived config
         self.assertNotIn(".local/share/opencode/auth.json", json.dumps(bridge))
+
+
+class CopiedNoteAllowlist(unittest.TestCase):
+    """Q116: the copied-note allowlist is proven non-vacuous by planted rejections."""
+
+    def test_the_two_gentle_ai_skill_notes_are_allowed(self):
+        for name in Q116_COPIED_SKILLS:
+            line = ("[derive-v2] note: skill %s: copied from the live V1 root (/v1); "
+                    "gentle-ai owns it and the repo does not carry it") % name
+            self.assertEqual(copied_note_offences(line), [], name)
+
+    def test_a_third_skill_note_is_rejected(self):
+        line = ("[derive-v2] note: skill third-skill: copied from the live V1 root (/v1); "
+                "gentle-ai owns it")
+        self.assertEqual(copied_note_offences(line), [line])
+
+    def test_a_copied_file_reference_is_rejected(self):
+        line = ("{file:./prompts/gentle-orchestrator/base.md} is not in global-config/; "
+                "copied from the live V1 root (add it to global-config/ to keep it in the repo)")
+        self.assertEqual(copied_note_offences(line), [line])
+
+    def test_output_without_a_copied_note_is_ignored(self):
+        self.assertEqual(copied_note_offences("[derive-v2] note: usage-total dropped"), [])
 
 
 class McpPaths(unittest.TestCase):
@@ -423,12 +469,12 @@ class V2PluginVersions(unittest.TestCase):
     def setUp(self):
         self.m = load()
 
-    def test_v2_runs_aft_0635_while_v1_keeps_the_shared_pin(self):
-        # 0.63.4 exited in the V2 nono profile (storage lease opened "/"); 0.63.5 starts there (cortexkit/aft#1245).
-        self.assertEqual(self.m.V2_PLUGIN_VERSIONS, {"@cortexkit/aft-opencode": "0.63.5"})
+    def test_v2_runs_aft_0660_while_v1_keeps_the_shared_pin(self):
+        # 0.66.0 checked 2026-11-18 under nono with the V2 profile (isolated test); 0.63.5 remains the rollback.
+        self.assertEqual(self.m.V2_PLUGIN_VERSIONS, {"@cortexkit/aft-opencode": "0.66.0"})
         out, notes = self.m.derive_plugins(["@cortexkit/aft-opencode@0.62.0", "@fro.bot/systematic@3.27.2"])
-        self.assertEqual(out, ["@cortexkit/aft-opencode@~0.63.5", "@fro.bot/systematic@~3.27.2"])
-        self.assertTrue(any("aft-opencode: V2 runs 0.63.5" in n and "0.62.0 for V1" in n for n in notes))
+        self.assertEqual(out, ["@cortexkit/aft-opencode@~0.66.0", "@fro.bot/systematic@~3.27.2"])
+        self.assertTrue(any("aft-opencode: V2 runs 0.66.0" in n and "0.62.0 for V1" in n for n in notes))
 
     def test_an_override_still_moves_v2_ahead_of_the_shared_pin_on_v2_only(self):
         self.m.V2_PLUGIN_VERSIONS = {"@cortexkit/aft-opencode": "0.63.4"}

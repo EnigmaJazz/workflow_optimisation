@@ -1,4 +1,8 @@
-"""Advisor model policy: no Google agents and independent pre/post seats."""
+"""Advisor model policy: no Google agents outside the risk-lens seats, and independent pre/post seats.
+
+Owner override (2026-11-20): the R1 risk-lens seats (`review-risk`, `asi-review-risk`) may use a
+Google model. Every other agent, every advisor included, stays off Google.
+"""
 import json
 import re
 import unittest
@@ -6,13 +10,16 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 CONFIG_PATH = REPO / "global-config" / "opencode.json"
+GOOGLE_PERMITTED_SEATS = frozenset({"review-risk", "asi-review-risk"})
 
 
 def advisor_model_violations(agents: dict) -> list[str]:
-    """Return Google-model assignments and advisor pairs sharing a model."""
+    """Return forbidden Google-model assignments and advisor pairs sharing a model."""
     violations = []
     for name, agent in agents.items():
         model = agent.get("model") if isinstance(agent, dict) else None
+        if name in GOOGLE_PERMITTED_SEATS:
+            continue
         if isinstance(model, str) and model.startswith("google/"):
             violations.append(f"{name} uses Google model {model}")
     pairs = {}
@@ -139,6 +146,26 @@ class AdvisorModelPolicy(unittest.TestCase):
             ["example-agent uses Google model google/gemini-4-argon"],
         )
 
+    def test_google_model_is_permitted_only_on_the_risk_lens_seats(self):
+        self.assertEqual(self.agents["review-risk"]["model"].split("/")[0], "google")
+        self.assertEqual(self.agents["asi-review-risk"]["model"].split("/")[0], "google")
+        self.assertEqual(
+            advisor_model_violations({
+                "review-risk": {"model": "google/gemini-4-neon"},
+                "asi-review-risk": {"model": "google/gemini-4-neon"},
+            }),
+            [],
+        )
+        self.assertEqual(
+            advisor_model_violations({
+                "review-risk": {"model": "google/gemini-4-neon"},
+                "advisor-design-pre": {"model": "google/gemini-4-neon"},
+                "review-resilience": {"model": "google/gemini-4-neon"},
+            }),
+            ["advisor-design-pre uses Google model google/gemini-4-neon",
+             "review-resilience uses Google model google/gemini-4-neon"],
+        )
+
     def test_duplicate_pair_positive_control_names_pair(self):
         agents = {
             "advisor-x-pre": {"model": "opencode-go/model-a"},
@@ -168,7 +195,7 @@ class AdvisorModelPolicy(unittest.TestCase):
                 self.assertNotIn("advisor-gemini-", (REPO / relative).read_text(encoding="utf-8"))
 
     def test_evidence_agent_is_renamed_and_not_granted_under_old_name(self):
-        self.assertEqual(self.agents["advisor-evidence"]["model"], "opencode-go/qwen3.8-flash")
+        self.assertEqual(self.agents["advisor-evidence"]["model"], "opencode-go/muse-spark-1.3-contributor")
         for name, agent in self.agents.items():
             task = agent.get("permission", {}).get("task", {})
             if isinstance(task, dict):

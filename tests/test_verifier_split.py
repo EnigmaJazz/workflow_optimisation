@@ -33,11 +33,27 @@ def loader_text(entry_text):
     return re.search(r"(# BEGIN VERIFY_LOADER\n.*?# END VERIFY_LOADER)", entry_text, re.S).group(1)
 
 
+def loader_visible(root):
+    """The files the loader's own glob enumerates: top-level *.sh plus checkers/* children.
+
+    verify-workflow.sh's VERIFY_LOADER block walks exactly those two non-recursive globs,
+    skips leading-dot names and non-files, and then compares every hit against the manifest,
+    so the on-disk set is compared on the loader's terms rather than against every stray
+    artifact (caches, bytecode) that may appear under verify/.
+    """
+    found = list(root.glob("*.sh")) + list(root.glob("checkers/*"))
+    return sorted(
+        str(p.relative_to(root))
+        for p in found
+        if p.is_file() and not p.name.startswith(".")
+    )
+
+
 class Manifest(unittest.TestCase):
     def test_manifest_matches_the_module_files_in_order(self):
         listed = manifest(ENTRY.read_text())
         self.assertGreater(len(listed), 10)
-        on_disk = sorted(str(p.relative_to(MODULES)) for p in MODULES.rglob("*") if p.is_file())
+        on_disk = loader_visible(MODULES)
         self.assertEqual([n for n, _ in listed], on_disk)
         for name, digest in listed:
             self.assertEqual(sha(MODULES / name), digest, name)
@@ -89,6 +105,49 @@ class Manifest(unittest.TestCase):
         text = ENTRY.read_text()
         self.assertNotIn("check_plugin_loads", text)
         self.assertLess(len(text.splitlines()), 200)
+
+
+class LoaderVisible(unittest.TestCase):
+    """Positive controls: the manifest enumeration must mirror the loader's glob, not rglob("*")."""
+
+    def scratch(self, files):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        for name, body in files.items():
+            p = d / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(body)
+        return d
+
+    def test_it_ignores_nested_caches_bytecode_and_leading_dot_files(self):
+        d = self.scratch({
+            "10-a.sh": "A=1\n",
+            ".hidden.sh": "A=hidden\n",
+            "top.pyc": "# bytecode\n",
+            "checkers/x.cjs": "// x\n",
+            "checkers/.hidden.cjs": "// hidden\n",
+            "checkers/__pycache__/x.pyc": "# bytecode\n",
+        })
+        self.assertEqual(loader_visible(d), ["10-a.sh", "checkers/x.cjs"])
+
+    def test_enumeration_is_sorted_not_directory_order(self):
+        d = self.scratch({"b.sh": "B=1\n", "a.sh": "A=1\n"})
+        self.assertEqual(loader_visible(d), ["a.sh", "b.sh"])
+
+    def test_a_listed_module_missing_from_disk_is_a_difference(self):
+        d = self.scratch({"10-a.sh": "A=1\n"})
+        listed = [("10-a.sh", sha(d / "10-a.sh")), ("20-gone.sh", "1" * 64)]
+        self.assertNotEqual([n for n, _ in listed], loader_visible(d))
+
+    def test_an_unlisted_shell_file_or_checker_is_a_difference(self):
+        d = self.scratch({"10-a.sh": "A=1\n", "checkers/x.cjs": "// x\n"})
+        listed = ["10-a.sh", "checkers/x.cjs"]
+        self.assertEqual(loader_visible(d), listed)
+        (d / "99-unlisted.sh").write_text("A=evil\n")
+        self.assertNotEqual(listed, loader_visible(d))
+        (d / "99-unlisted.sh").unlink()
+        (d / "checkers/unlisted.cjs").write_text("// unlisted\n")
+        self.assertNotEqual(listed, loader_visible(d))
 
 
 class Loader(unittest.TestCase):

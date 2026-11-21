@@ -19,7 +19,7 @@ testing and maintainability pre/post seats retain the sandbox advisor surface.
 | `advisor-design-pre` | `opencode-go/glm-5.3-flash` |
 | `advisor-security-pre` | `opencode-go/glm-5.3-flash` |
 | `advisor-spec-pre` | `opencode-go/qwen3.7-plus` |
-| `advisor-integration-pre` | `opencode-go/mimo-v2.6-flash` |
+| `advisor-integration-pre` | `opencode-go/longcat-2.5-free` |
 | `advisor-testing-pre` | `opencode-go/glm-5.3-flash` (`high`) |
 | `advisor-maintainability-pre` | `opencode-go/glm-5.3-flash` (`high`) |
 
@@ -32,7 +32,7 @@ testing and maintainability pre/post seats retain the sandbox advisor surface.
 | `advisor-testing-post` | `opencode-go/qwen3.8-flash` |
 | `advisor-security-post` | `opencode-go/qwen3.7-plus` |
 | `advisor-maintainability-post` | `opencode-go/ling-3.1-flash` |
-| `advisor-spec-post` | `opencode-go/glm-5.3-flash` |
+| `advisor-spec-post` | `opencode-go/longcat-2.0` |
 
 ## Current permissions
 
@@ -42,7 +42,7 @@ testing and maintainability pre/post seats retain the sandbox advisor surface.
 
 **Four tool-less seats:** `advisor-design-pre`, `advisor-security-pre`, `advisor-spec-pre` and `advisor-spec-post` deny `read`, `grep`, `bash` and every sandbox route. Their only enabled task route is `advisor-evidence` (`permission.task` denies `*` and allows only that target). `ctx_memory` is denied.
 
-All twelve split advisors are dispatched through the orchestrator's task permissions; their own task permissions are limited to the explicit routes described above.
+All twelve split advisors are dispatched through the Planner's task permissions; their own task permissions are limited to the explicit routes described above.
 
 ## Available testing tools today
 
