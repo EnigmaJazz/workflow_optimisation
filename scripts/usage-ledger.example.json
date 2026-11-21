@@ -1,5 +1,5 @@
 {
-  "_note": "Placeholder numbers only. Replace limits from the measured one-day baseline (criterion S9) before relying on check.",
+  "_note": "Placeholder numbers only. Replace limits from the measured one-week baseline (criterion S9) before relying on check.",
   "tier_map": [
     {"project": "/path/to/a/tier-2-checkout", "tier": "2"},
     {"subscription": "openai", "model": "gpt-example", "tier": "4"}

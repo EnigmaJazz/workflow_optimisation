@@ -10,9 +10,9 @@ A local usage ledger is not a provider quota meter. Feasibility is therefore a m
 
 | Measurement gap | Why it matters | Feasibility consequence |
 |---|---|---|
-| Provider quota state and reset windows are not locally readable: Claude plan 5-hour/weekly windows, ChatGPT/Codex plan, and Antigravity. | Local token/call totals do not reveal remaining shared allowance or exact reset time. | No exact remaining-quota estimate; use documented ceiling only where one exists, otherwise report unknown ceiling and approved provisional cap. |
-| Claude's script-defined 5-hour window is derived from request timestamps per session. | It is not the provider's rolling window shared across sessions, nor evidence of the actual plan boundary. | Treat reported windows as a session-level proxy, not account quota state. Weekly allowance is not measured. |
-| OpenAI Sol/Luna seats served through ChatGPT OAuth inside OpenCode do not pass through the Go proxy. | `ingest-opencode` only sees proxy `requests`; these OAuth calls do not appear there. | Their usage is absent unless another supported source is chosen; do not report zero. |
+| Exact provider quota state and reset boundaries are not locally readable: Claude 5-hour/weekly windows, ChatGPT/Codex plan, and Antigravity. | Quota percentages are sampled only where the provider exposes them: Claude statusline, Codex `rate_limits`, and proxy `usage_polls`; the reset boundary is not exposed. | No exact remaining-quota estimate; use a documented ceiling only where one exists, otherwise report unknown ceiling and approved provisional cap. |
+| Claude's 5-hour and 7-day percentages are point samples from the statusline; a monthly window may not be exposed. | Resets are unknown, so a later lower reading does not prove how much was consumed, and percentages cannot be summed across sessions or seats. | Treat sampled percentage increases as lower bounds on use; report observed maxima and sample counts, never a synthesized reset or exact consumption. |
+| ChatGPT-plan Sol/Luna calls served through OAuth inside OpenCode are only partly observable. | V2 `opencode.db` scalar projection now ingests OAuth-served calls, but the Go proxy stays authoritative and these seats remain a residual blind spot; Sol is moving out. | Report the residual blind spot; do not report zero, and do not subtract proxy rows from OAuth rows. |
 | Antigravity has no local meter and is count-only by design. | Owner-reported calls have no token estimate. | Track calls, not token feasibility; mark confidence low and ceiling unknown unless an owner-approved cap exists. |
 | Jev/TypeSafe usage is not in any local log. | No automatic ingestion path is observed. | Record each call manually or accept an explicit gap; S8 needs a ledger entry. |
 | Enforcement is after the fact: spend is recorded when the call completes. | A long or runaway call may cross a limit before the ledger sees its completed usage. | `check` is a warning/routing aid, not a preventive quota control or hard stop. |
@@ -23,108 +23,95 @@ Observed source formats below come from the existing `scripts/usage_ledger.py`; 
 
 | Subscription / seats | Source | Measured fields | Not measurable from this source | Confidence |
 |---|---|---|---|---|
-| Claude Code: Tiers 1, 2, 2s | `~/.claude/projects/**/*.jsonl`; assistant `message.usage` | Input, output, cache-read, cache-creation tokens; session, model, cwd/project, timestamp. `usage.iterations[]` entries of type `advisor_message` add advisor tokens. | Shared plan quota, actual rolling 5-hour/weekly reset state. | Medium for logged calls; low for plan feasibility. |
-| OpenAI Codex/ChatGPT: Tier 4 and Planner/Luna seats | Codex `~/.codex/sessions` JSONL: `session_meta`, `turn_context`, `token_count` with `total_token_usage` and `last_token_usage`. | Codex last-turn input/output/cache-write; cached input is subtracted from input and recorded as cache-read; session, cwd, model. Tier attribution can be configured. | ChatGPT/Codex plan quota/reset; Sol/Luna OAuth calls not sent through the Go proxy. | Medium for Codex logs; low/incomplete for OAuth seats and plan feasibility. |
+| Claude Code: Tiers 1, 2, 2s | `~/.claude/projects/**/*.jsonl` (`message.usage`) plus statusline 5-hour/weekly percentage stamps | Input, output, cache-read, cache-creation tokens; session, model, cwd/project, timestamp; `usage.iterations[]` advisor tokens; sampled percentages. | Exact plan reset boundaries; percentages are point samples, not account state. | Medium for logged calls; low for plan feasibility. |
+| OpenAI Codex/ChatGPT: Tier 4 and Planner/Luna seats | Codex `~/.codex/sessions` JSONL (`session_meta`, `turn_context`, `token_count`) plus `rate_limits`; V2 `opencode.db` scalar projection for OAuth-served calls | Codex last-turn input/output/cache-write with cached input as cache-read; session, cwd, model; sampled 5-hour/7-day percentages; V2 token and cost fields excluding `providerID=opencode-go`. | ChatGPT-plan reset boundaries; the OAuth seats remain a residual blind spot and Sol is moving out. | Medium for Codex logs; low/incomplete for OAuth seats and plan feasibility. |
 | Google Antigravity: Tier 3 | Manual `record` entry per owner-reported use. | Calls; optional tier and metadata. | Tokens and provider quota/reset. | Low; count-only. |
-| OpenCode Go pool + proxy: Tier 5 | Proxy SQLite `requests`; `opencode.db` session → directory lookup. | Calls; `fresh_in`, `cache_read`, `cache_write`, output; backend, model, agent, session, project. | Provider-side quota not otherwise represented in proxy rows; OAuth sessions outside proxy. | High for proxy-observed traffic; not a full OpenCode/plan meter. |
+| OpenCode Go pool + proxy: Tier 5 | Proxy SQLite `requests` and `usage_polls`; `opencode.db` session → directory lookup. | Calls; `fresh_in`, `cache_read`, `cache_write`, output, `cost_usd`; backend, model, agent, session, project; 5h/7d/month percentages and caps. | Provider-side quota outside the sampled windows; OAuth sessions outside the proxy. | High for proxy-observed traffic; not a full OpenCode/plan meter. |
 | TypeSafe Jev | Manual `record`; no local Jev log observed. | Calls and any manually supplied token fields. | Automatic call discovery and provider quota. | Low until ingestion evidence exists. |
 | Advisor calls | Claude assistant usage `iterations[]` with `type: advisor_message`; TypeSafe advisor calls require manual record if applicable. | Claude advisor input/output/cache fields, stored as `kind=advisor`; manual records can include calls/tokens. | Provider allowance and any advisor route absent from these sources. | Medium for Claude logged advisor usage; low for manual entries. |
 
 ## 3. Ledger format as built
 
-Observed implementation: SQLite at `$USAGE_LEDGER_DB`, default `~/.local/state/usage-ledger/ledger.sqlite`. One `usage` table uses primary key `(source, key)` and columns `source`, `key`, `ts`, `subscription`, `tier`, `kind` (default `usage`), `session`, `model`, `project`, `stage`, `calls`, `input`, `output`, `cache_read`, and `cache_write`.
+Observed implementation: SQLite at `$USAGE_LEDGER_DB`, default `~/.local/state/usage-ledger/ledger.sqlite`, at `PRAGMA user_version=2` after an atomic, idempotent migration. The `usage` table keeps primary key `(source, key)` and its earlier columns `source`, `key`, `ts`, `subscription`, `tier`, `kind` (default `usage`), `session`, `model`, `project`, `stage`, `calls`, `input`, `output`, `cache_read`, and `cache_write`, with nullable additions `agent` and `cost_usd` (`NULL` means unavailable; numeric `0` is an observed zero). A `quota` table stores `(source, subscription, window, ts)` with `window` in (`5h`, `7d`, `month`), `used_pct`, optional `resets_at` and `cap_usd`. A `cursor` table stores `(source, path, mark)` with allow-listed JSON marks for incremental sync, and a per-source status row carries `ok`, `empty`, `missing` or `error`.
 
-`INSERT OR REPLACE` makes re-ingestion idempotent and lets a later streaming partial replace the earlier row with the same key. The ledger stores counts, not message content. `tests/test_usage_ledger.py` uses a secret fixture and asserts it never appears in CLI output; the implementation only maps usage metadata into rows.
+`INSERT OR REPLACE` makes re-ingestion idempotent and lets a later streaming partial replace the earlier row with the same key. The ledger stores counts, not message content. `tests/test_usage_ledger.py` uses a secret fixture and asserts it never appears in CLI output; the implementation only maps usage metadata into rows. Cursor and status rows can contain private source paths locally and are never exported.
 
-**Definition gap:** `ingest-opencode` writes the proxy `agent` column into ledger `stage`. Thus `stage` currently means the OpenCode agent for those rows, not a workflow/staging stage. Do not interpret it as a true stage until that mapping is changed or documented differently.
+Source names are `claude`, `codex`, `opencode` (proxy rows), `opencode-v2` (V2 `opencode.db` rows), and the quota-only `proxy-polls`, `codex-limits` and `claude-statusline`. Proxy ingestion writes the proxy `agent` value into `agent` and leaves `stage` NULL; a one-time migration moved existing proxy `stage` values into `agent` without touching manual rows or other sources. V2 rows map `providerID` exactly to `openai`, `google` or `deepseek`; `providerID=opencode-go` contributes no V2 usage row because the proxy is authoritative for both Go and Claude Code backends.
 
 ## 4. Repository ownership, attribution, and configuration (D25, OPEN-14, S1)
 
-Observed repository artifacts: implementation `scripts/usage_ledger.py`, placeholder `scripts/usage-ledger.example.json`, tests `tests/test_usage_ledger.py`. The task tracker records T1 built at commit `4f1b338`, with S1-S8 implemented; S9 needs a measured day and thresholds remain placeholders.
+Observed repository artifacts: implementation `scripts/usage_ledger.py`, placeholder `scripts/usage-ledger.example.json`, tests `tests/test_usage_ledger.py`. The task tracker records T1 built at commit `4f1b338`, with S1-S8 implemented; S9 needs a measured week (seven consecutive local dates) and thresholds remain placeholders.
 
-Interpret D25 as the code, schema, config, and derived baseline artifacts living in `workflow_optimisation`; the mutable runtime SQLite database does not. Keep the live DB in host state: it is a mutable binary, may grow, and can contain private usage metadata. Proposed committed outputs under `docs/usage/`: a concise Markdown summary and a TSV produced from `report`, never the SQLite DB.
+Interpret D25 as the code, schema, config, and derived baseline artifacts living in `workflow_optimisation`; the mutable runtime SQLite database does not. Keep the live DB in host state: it is a mutable binary, may grow, and can contain private usage metadata. Committed outputs under `docs/usage/` are the `rollup` JSON and a hand-written Markdown summary, never the SQLite DB, cursor state or a raw TSV with identifiers.
 
-Attribution behavior observed: an explicit `--tier` on ingestion/record wins. Otherwise `tier_map` uses the first matching entry by project prefix, subscription, and/or model; unmatched rows become `unattributed`. The example config has ordered `tier_map` entries and `thresholds` per subscription. Each threshold defines `unit` (`tokens` or `calls`), `window_hours`, positive `limit`, `downgrade_at`, and `skip_tier3_at`; validation requires `0 < downgrade_at <= skip_tier3_at <= 1`.
+Attribution behavior observed: an explicit `--tier` on ingestion/record wins. Otherwise `tier_map` uses the first matching entry by project prefix, subscription, model, and/or agent; unmatched rows become `unattributed`. The example config has ordered `tier_map` entries and `thresholds` per subscription. Each threshold defines `unit` (`tokens` or `calls`), `window_hours`, positive `limit`, `downgrade_at`, and `skip_tier3_at`; validation requires `0 < downgrade_at <= skip_tier3_at <= 1`.
 
-## 5. One-day baseline procedure (one day per subscription)
+## 5. One-week baseline procedure (seven consecutive local dates)
 
-Use a separate DB for the baseline run, preserving the live DB. The example uses 2026-11-09; replace the date only when selecting the actual measurement day. These commands use the CLI's implemented flags and Fish syntax.
+The owner decided on 2026-11-08 that a baseline runs one week, not one day, because usage differs by weekday. FROM and TO are dates in Europe/London, and TO is inclusive. A baseline covers exactly seven consecutive local dates; Monday-Sunday is recommended because it includes weekday and weekend use, but it is never enforced and no dates are hard-coded. The selected live week is Monday 2026-11-23 to Sunday 2026-11-29, an owner choice rather than a product constraint.
 
-1. Select the baseline DB and retain the exact date and timezone in the artifact:
+Preconditions before sampling starts:
 
-   ```fish
-   set -x USAGE_LEDGER_DB ~/.local/state/usage-ledger/baseline-2026-11-09.sqlite
-   ```
+- U1 and U2 are merged; U3 may land during sampling without invalidating the week.
+- The owner has activated the sync timer on a stable checkout, and the activation time and revision are recorded (owner activation 2026-11-20 19:48 GMT, ten-minute cadence).
+- The owner has selected a representative week and recorded why it is representative.
+- Use the live `~/.local/state/usage-ledger/ledger.sqlite` that the timer maintains. Never commit that DB, its cursor state or a raw TSV with identifiers.
 
-2. Ingest available local sources for the chosen day. Ingestors may read historical files, so filter the output by the exact day when reporting; use tier maps or source-specific roots to avoid assigning a mixed root one tier.
-
-   ```fish
-   python3 scripts/usage_ledger.py ingest-claude --root ~/.claude/projects
-   python3 scripts/usage_ledger.py ingest-codex --root ~/.codex/sessions
-   python3 scripts/usage_ledger.py ingest-opencode --proxy ~/.local/state/opencode-go-proxy/proxy.sqlite --opencode-db ~/.local/share/opencode/opencode.db
-   ```
-
-3. Record every Antigravity use and every manual/TypeSafe call. Example syntax (replace values with observed metadata):
+1. Confirm the timer and capture source freshness before the week starts. `sync` is idempotent and safe to run manually.
 
    ```fish
-   python3 scripts/usage_ledger.py record --subscription google --tier 3 --kind usage --calls 1 --project workflow_optimisation --stage owner-reported
-   python3 scripts/usage_ledger.py record --subscription typesafe --tier 2 --kind jev --calls 1 --input 1200 --output 80 --project workflow_optimisation
+   systemctl --user list-timers usage-ledger-sync.timer
+   systemctl --user show usage-ledger-sync.timer -p ActiveEnterTimestamp -p FragmentPath
+   python3 scripts/usage_ledger.py sync --since 2026-11-23 --json
    ```
 
-   The implemented record flags are `--subscription` (required), and optional `--tier`, `--ts`, `--kind`, `--session`, `--model`, `--project`, `--stage`, `--calls`, `--input`, and `--output`. If `--ts` is omitted, the current UTC time is used; specify timestamps that fall within the baseline day.
-
-4. Produce day totals and the Claude session-window view. Capture report output as a TSV artifact; the command itself writes tab-separated rows to stdout.
+2. Record every Antigravity use and every manual/TypeSafe call with an explicit timestamp inside the week. Example syntax (replace values with observed metadata):
 
    ```fish
-   python3 scripts/usage_ledger.py report --config scripts/usage-ledger.example.json --day 2026-11-09
-   python3 scripts/usage_ledger.py report --config scripts/usage-ledger.example.json --day 2026-11-09 --window-hours 5
+   python3 scripts/usage_ledger.py record --subscription google --tier 3 --kind usage --calls 1 --project workflow_optimisation --stage owner-reported --ts 2026-11-23T09:00:00+00:00
+   python3 scripts/usage_ledger.py record --subscription typesafe --tier 2 --kind jev --calls 1 --input 1200 --output 80 --project workflow_optimisation --ts 2026-11-23T09:30:00+00:00
    ```
 
-   `report` accepts `--config`, `--day`, `--project`, `--stage`, and `--window-hours`. It groups daily output by day/subscription/tier and prints Claude windows separately. Record the observed totals per subscription and tier, including counts, input/output and cache fields; note that the output does not itself label `kind`.
+   The implemented record flags are `--subscription` (required), and optional `--tier`, `--ts`, `--kind`, `--session`, `--model`, `--project`, `--stage`, `--calls`, `--input`, and `--output`. If `--ts` is omitted the current UTC time is used, so specify timestamps that fall inside the week.
 
-5. For each subscription, calculate used / known documented limit only where the limit and matching window are documented. Otherwise write **unknown ceiling**, confidence, and any owner-approved conservative cap; do not present the cap as a provider limit. Include the gaps from §1 that affected this day, including missing OAuth seats, absent TypeSafe/Antigravity tokens, and the per-session Claude-window caveat.
+3. Produce the rollup JSON for the whole week. Both dates are required and inclusive; the document is schema v2 with every requested day, period totals, quota samples and coverage.
 
-6. Run `check` only against an owner-reviewed config; example values are placeholders. Record the exit code and output. `check --config <path>` returns 0 for ok, 1 for downgrade-model, 2 for skip-tier3, and 3 for bad config. For `unit: tokens`, it sums input + output only; cache-read/write are excluded. For `unit: calls`, it sums calls.
+   ```fish
+   python3 scripts/usage_ledger.py rollup --from 2026-11-23 --to 2026-11-29 --json > docs/usage/baseline-2026-11-23.json
+   ```
 
-7. Write the derived Markdown summary and TSV under `docs/usage/`, with date, scope, source coverage, calculations, confidence, gaps, and config revision. Commit only those derived artifacts; keep the DB in host state.
+4. Do not render the Markdown summary from a script: `rollup` has no `--md` mode, and no renderer is planned. Write `docs/usage/baseline-2026-11-23.md` by hand from the JSON and the coverage rows, and state the exact FROM/TO dates, timezone and selected week.
 
-**Minimum Markdown artifact fields:**
+5. Capture freshness, gaps and manual records. For each source record its status, `last_seen` age, rejected counts and any missing interval; every manual row must carry its explicit timestamp. A blank subscription or tier is no observed row, not zero provider usage, and a stale source is not continuous coverage.
+
+**Minimum hand-written summary fields:**
 
 | Field | What to record |
 |---|---|
-| Measurement window | Local timezone, UTC offset, start/end, and selected day. |
-| Coverage | Each source ingested, root/database path class, and missing source. Never publish credentials or private paths unnecessarily. |
-| Attribution | Tier rule used for each row group; list unmatched `unattributed` totals separately. |
-| Totals | Subscription, tier, calls, input, output, cache-read, cache-write; retain the raw TSV alongside. |
-| Feasibility | Used amount, ceiling and window if documented, ratio, confidence, or `unknown ceiling`. |
-| Decisions | Approved provisional caps, approver, threshold config revision, and unresolved gaps. |
-| Privacy | Confirm output contains only derived counts and metadata, not prompts, responses, or secrets. |
+| Weekday totals | Per local date (Monday-Sunday), subscription and tier: calls, input, output, cache-read, cache-write and measured API spend. |
+| Attribution | Tier rule used for each row group; list unmatched `unattributed` rows separately. |
+| Quota windows | Per subscription and window: sample count, observed maximum, comparable sampled increase (a lower bound) and reset-window maxima. |
+| Coverage | Source status, `last_seen` age, rejected counts and missing intervals; never zero-fill. |
+| Feasibility | Used amount, documented ceiling and window, ratio and confidence, or `unknown ceiling` with confidence. |
+| API spend | Measured `cost_usd` with `cost_observed_calls`; no pricing estimate for unmeasured calls. |
+| Owner review | Evidence review status, approved provisional caps, config revision and unresolved gaps. |
+| Privacy | Confirm counts and sanitized metadata only, with no identifiers or raw text. |
 
-Before interpreting totals, check that the selected day is represented in each source's timestamps and that every manually recorded call has an explicit timestamp. A blank subscription/tier total means no rows were observed, not zero provider usage. Keep distinct source coverage and actual zero-use findings distinct.
+Lower-bound caveat: a sampled percentage increase is a lower bound on use, never actual daily consumption, and a reset is unknown unless the provider reports one. Report unknown ceilings as unknown rather than inventing a cap.
 
-The ledger does not provide a day argument to ingestion; day filtering happens in `report`. The report groups by subscription/tier but not by `kind`, so include the advisor/JeV classifications as contextual notes or inspect them through an approved derived reporting method without committing the raw DB.
+6. Privacy rules: publish counts and sanitized metadata only. Omit full paths, session and account identifiers, and raw source text; use repository basenames only when attribution genuinely needs them. Never commit the ledger or cursor DB, and never commit a raw TSV that contains identifiers.
 
-Implemented CLI forms: `ingest-claude [--root]`, `ingest-codex [--root]`, `ingest-opencode [--proxy --opencode-db]`, `record --subscription ... [--tier --ts --kind --session --model --project --stage --calls --input --output]`, `report [--config --day --project --stage --window-hours]`, and `check --config`.
+7. Threshold authority: the owner reviews the evidence and approves any limit, downgrade fraction or skip fraction in the daily review. This procedure calibrates nothing and changes no threshold.
 
-**Baseline coverage map:**
+**Retrospective rehearsal (pipeline validation only):** a retrospective run over 2026-11-13..2026-11-19 validates that sync and rollup return exactly seven days, weekday coverage and honest coverage rows. It is labelled retrospective and is NOT the live baseline, which remains 2026-11-23..2026-11-29; it was not run by the implementer of this procedure and produces no committed artifact.
 
-| Subscription slice | Collection action | Attribution / caveat |
-|---|---|---|
-| Claude Tiers 1, 2, 2s | Ingest Claude JSONL once for the selected source root. | Use source-specific roots or first-match project-prefix mappings; do not stamp a mixed tree with one tier. |
-| Claude advisors | Same Claude ingest. | `advisor_message` is a separate `kind=advisor` row under Claude; report totals aggregate kinds. |
-| Codex Tier 4 | Ingest Codex session JSONL. | Use explicit `--tier` only if the root contains one tier; otherwise map project/model. |
-| OpenAI Planner/Luna | No proxy ingestion for ChatGPT OAuth sessions. | Report the blind spot; do not fabricate a manual token estimate. |
-| Antigravity Tier 3 | Manual `record` for every owner-reported use. | `calls` only unless an observed token measurement exists. |
-| OpenCode Go/proxy Tier 5 | Ingest proxy rows and session-directory mapping. | Backend determines the subscription value; `stage` contains agent name. |
-| Jev / TypeSafe | Manual `record` for each call. | Include measured fields only; no automatic source currently exists. |
-
-A baseline is complete only when every subscription row has either measured totals or a specific “not measurable” entry, plus a confidence statement. An empty row is not evidence that a subscription was unused.
+Implemented CLI forms: `sync [--since --claude-root --codex-root --proxy --opencode-db --statusline-root --json]`, `rollup --from --to [--config --json]`, `record --subscription ... [--tier --ts --kind --session --model --project --stage --calls --input --output]`, the legacy `ingest-*` and `report` commands, and `check --config`.
 
 ## 6. Threshold calibration (S10-S11)
 
-The example config's numeric limits and fractions are placeholders, not measured values. Calibrate `limit` from a provider-documented ceiling when one exists and its window matches the ledger. Otherwise the measured day is a lower bound on observed use, not a ceiling; label any provisional limit as an owner-approved conservative cap with low confidence.
+The example config's numeric limits and fractions are placeholders, not measured values. Calibrate `limit` from a provider-documented ceiling when one exists and its window matches the ledger. Otherwise the measured week is a lower bound on observed use, not a ceiling; label any provisional limit as an owner-approved conservative cap with low confidence.
 
-Choose `downgrade_at` and `skip_tier3_at` so a normal day remains below both and a runaway day crosses the intended threshold. Test both threshold transitions before relying on them. Prefer several representative days, including peak usage, before fixing numbers. One day is the S9 minimum and a useful baseline, not the ideal calibration set. `check` observes completed usage and cannot prevent an in-flight call from exceeding a limit.
+Choose `downgrade_at` and `skip_tier3_at` so a normal weekday remains below both and a runaway day crosses the intended threshold. Test both threshold transitions before relying on them. One week (seven consecutive local dates) is the S9 baseline; several representative weeks, or at least several days including peak usage, are preferred for calibration before fixing numbers. `check` observes completed usage and cannot prevent an in-flight call from exceeding a limit.
 
 | Calibration case | Expected result |
 |---|---|
@@ -151,11 +138,11 @@ Do not use an `ok` result as proof that quota remains. It means only that record
 
 | Decision | Required owner choice |
 |---|---|
-| OAuth-served OpenCode models | Add an ingestion path from `opencode.db`, or accept and disclose the Sol/Luna blind spot. `opencode.db` message/token fields are not currently consumed by the ledger. |
-| Claude windows | Keep the current per-session five-hour model, or design a provider-wide/account-level approximation; provider quota state remains unreadable either way. |
+| OAuth-served OpenCode models | Resolved by U1: V2 `opencode.db` scalar projection ingests OAuth-served calls, with `providerID=opencode-go` excluded because the proxy is authoritative. A residual ChatGPT-plan blind spot remains and Sol is moving out. |
+| Claude windows | Resolved for observation by U2: the statusline is sampled for 5-hour and 7-day percentages. Resets are unknown and percentages are lower bounds; provider quota state remains unreadable. |
 | TypeSafe/Jev | Define a supported ingestion path or retain manual `record` entries and accept omission risk. |
 | Antigravity | Accept count-only feasibility or select an owner-approved proxy/cap; the ledger has no local token meter. |
 | Live DB policy | Confirm that the runtime DB is never committed (recommended: no, keep only derived artifacts). |
-| Baseline duration | One day minimum or three/multiple representative days before threshold approval. |
-| `stage` semantics | Rename or derive a workflow stage, or document that OpenCode ingestion currently stores agent name there. |
+| Baseline duration | Owner decision (2026-11-08): one week (seven consecutive local dates), Monday-Sunday recommended but never enforced; several weeks preferred for calibration. |
+| `stage` semantics | Resolved by U1: proxy ingestion writes the proxy agent into `agent` and leaves `stage` NULL; a one-time migration moved existing proxy `stage` values into `agent`. |
 | Threshold authority | Name who approves limits, downgrade/skip fractions, and any conservative cap. |
