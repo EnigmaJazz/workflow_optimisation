@@ -59,3 +59,16 @@ A tree hash cannot prove commit provenance. Historical raw authority is diagnost
 
 ## SECURITY
 HIGH provenance gap remains; no implementation was performed and no manual gate was certified. Commit A is recorded today, but the frozen tree alone cannot attest A's history. Do not weaken owner-proof checks, single-shot burns, Q168, Q172 or staged-chain isolation; do not log credentials or alter live host configuration. No files, tests, builds, commits or external reports were produced.
+
+## Tier 2 addendum (2026-11-21): owner decision — option 1, mitigation now, full fix parked
+
+Owner, verbatim: "I agree with 1 unless gentle ai 4.6.0 has resolved this". Checked the v4.6.0 release notes: no commit binding, target-evidence or provenance change (only "the review provider contract advances to 1.6.0 … revised orchestration and routing guidance"). So option 1 applies.
+
+**Scope of this unit (the accepted weaker threat model):**
+- After the provider START returns on the advance-granted pinned path (`bindPinnedReviewStart` / `reviewStart`), re-resolve `HEAD^{commit}` at the canonical root with the existing git seam. If it differs from the pinned commit A, throw `SddRuntimeError` (code "internal") with the fixed message "frozen review commit does not match the consented commit". If the read fails, throw "cannot establish frozen review commit identity". Both happen BEFORE the service records lineage ownership, marks external lenses or appends CONSUMED; the existing catch ordering (`sdd-service.ts:825-880`) must then give exactly one CONSUME_FAILED, no refund, no ownership.
+- Tests (RED first): spec Test 1 (distinct commits, identical trees: persistent A→B move at freeze; assert A!=B and tree(A)==tree(B)); Test 2 (same-commit control); Test 4 limited to a failing HEAD read; Test 5 preservation (Q168, Q172, content-change refusal, unpinned argv, no-match interactive path, chain path; NO HEAD check added to capture/acknowledge); Test 6 (refused lineage stays refused by the ownership gates).
+- Spec Test 3 (A→B→A) is NOT required: it is the documented residual. Add one test that pins the residual explicitly (A→B→A is accepted by this mitigation) with a comment naming Q167's parked provider prerequisite, so a future provider fix flips it deliberately.
+- Docs: `docs/config-manifest-host-tools.md` states the post-START commit check, its refusal, and the residual.
+- No plugin, consent-store schema, staging-chain, scripts or config change. Provider-side authority left behind by a refused START is not cleaned up (no invented cleanup).
+
+**Parked (residual):** a full fix needs a gentle-ai contract that freezes or reports the commit object. Raise upstream only with owner authorization.
