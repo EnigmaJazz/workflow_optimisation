@@ -1765,7 +1765,7 @@
       }
     },
     "advisor-design-pre": {
-      "description": "Read-only first-pass advisor on OpenCode Go GLM 5.3 Flash — design scope",
+      "description": "Read-only first-pass advisor — design scope",
       "hidden": false,
       "mode": "subagent",
       "model": "opencode-go/qwen3.8-flash",
@@ -1807,7 +1807,7 @@
       }
     },
     "advisor-security-pre": {
-      "description": "Read-only first-pass advisor on OpenCode Go GLM 5.3 Flash — security scope",
+      "description": "Read-only first-pass advisor — security scope",
       "hidden": false,
       "mode": "subagent",
       "model": "opencode-go/ling-3.1-flash",
