@@ -2370,14 +2370,10 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   advisors, the verifier, the Tier 4 Codex review (twice) and, in the daily review, native review with the owner's
   per-candidate consent. Protected-path commits are the owner's.
 
-### Q108. Native review moves to the daily review of staged changes (D37)
-- **Status:** PLANNED. **Prerequisites:** Q107 (relay accepts the stage root), staging chain at D24 scope.
-- **Source:** owner, 2026-11-07. Consent is per candidate and owner-only, so review cannot run inside an
-  autonomous Tier 5 phase (PM-only review blocked for hours on consent, allowlist and a frozen lineage).
-- **Description:** Tier 5 stops after `assess` and reports `review_due`; Tier 1/2 starts the review in the
-  daily session on the staged candidate and relays consent live. Wire it into the staging chain
-  (READY/CHECKING before APPROVED), the Tier 1 daily-review summary and `roles/tier-1.md`/`tier-2.md`;
-  drop the consent/fix steps from the deployed Tier 5 and PM prompts (with Q104).
+### Q108. Daily pre-approved review flow for staged work (D37 as amended 2026-11-21)
+- **Status:** READY, needs a plan (2026-11-21). Rewritten by owner direction: the 2026-11-07 version (review only with the owner present, consent relayed live) is superseded by P1e advance consent (sandbox `8cdd939b`, `df49ad68`) and Q162 day-scoped consent. **Prerequisites:** Q107 DONE, staging chain at D24 scope DONE, P1e DONE, Q162 DONE. Q173 (enforcement) runs in parallel in the sandbox.
+- **Source:** owner, 2026-11-07; rewritten 2026-11-21 (owner: consent "pre-approved at the start of the day", reviews "continue throughout the day on staged work", final commit and apply "with user input").
+- **Description:** put the amended D37 flow into practice: the start-of-day consent step in the Tier 1 daily routine and `roles/tier-1.md`/`tier-2.md`; Tier 5 masters and PMs run native review on a staged candidate only under a matching pre-approval and otherwise stop and report, never grant; the end-of-day sign-off, apply and commit stay with the owner; drop the live-consent and owner-present wording from the deployed prompts (with Q104). Then the end-to-end trial on one real staged change.
 
 - **Advisor triggers in every runtime (owner, 2026-11-07).** The Claude rule is
   `changesets/claude-advisor-triggers/`. Put the same triggers (fix did not clear the failure, cause or menu
