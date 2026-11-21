@@ -31,6 +31,21 @@ before delegation (D18).
 - In the daily review: one key learning point about the owner's own work for each repository active
   that day, and one general coding learning point drawn from the day's work (D40).
 
+## Start-of-day review consent (D37, amended 2026-11-21)
+
+Before work starts, the owner pre-approves the day's staged reviews. With the owner, choose the
+repositories and the scheduled change labels, then present one command per repository for the owner
+to run:
+
+    sandboxctl consent-record <projectDir> <label,label,...> "<note>" --max-reviews <N>
+
+State the explicit N per label; every listed label receives its own N slots, never a shared pool. A
+failed start and every re-review each spend one unit, so size N for plausible retries. Consent
+expires at the end of the broker local day and unused capacity does not carry forward. A mid-day
+top-up is a revoke followed by a fresh record with the full new N, never an increment. Only the
+owner runs, signs or records that statement; agents never execute, sign or record it.
+Presenting the day plan is not consent.
+
 ## Minimality
 
 Pending owner review. Plan the smallest set of stages and work units that meets the requirement; no

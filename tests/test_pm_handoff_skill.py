@@ -28,6 +28,25 @@ class PMHandoffSkillTests(unittest.TestCase):
         self.assertEqual(body, spec_text.removeprefix("# Project-manager unit handoff contract"))
         self.assertEqual(skill_text, frontmatter + spec_text)
 
+    def test_mirror_carries_the_two_cycle_correction_cap(self):
+        for path in (SPEC, SKILL):
+            with self.subTest(path=str(path)):
+                text = path.read_text(encoding="utf-8")
+                self.assertIn("`FIX_CYCLE_CAP = 2`", text)
+                self.assertIn("one initial writer plus up to TWO fresh correction writers, one per fix cycle", text)
+                self.assertIn("`correction_rounds_used` is `0|1|2`", text)
+                self.assertNotIn("ONE fresh correction", text)
+                for needle in (
+                    "Mechanical escalation check after each fix-cycle writer",
+                    "TINY_FIX_DENYLIST_PATH_PATTERNS",
+                    "hasExecutableFileTripwire",
+                    "Fix-cycle ledger",
+                    "Exhaustion applies only after cycle 2",
+                    "counted per unit and never per finding",
+                    "`fix_cycles`",
+                ):
+                    self.assertIn(needle, text)
+
     def test_changed_mirror_character_is_detected(self):
         spec_text = SPEC.read_text(encoding="utf-8")
         skill_text = SKILL.read_text(encoding="utf-8")

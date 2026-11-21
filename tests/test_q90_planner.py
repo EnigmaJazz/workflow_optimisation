@@ -28,6 +28,21 @@ READ_TOOLS = ("read", "codegraph_codegraph_explore", "ast_grep_search", "aft_out
 MUTATION_TOOLS = ("bash", "edit", "write", "sandbox_bash", "sandbox_edit", "sandbox_write",
                   "sandbox_apply_patch", "sandbox_apply", "sandbox_copy_in", "sandbox_copy_out",
                   "sandbox_discard", "sandbox_finish", "aft_import", "aft_safety", "ast_grep_replace")
+Q157_PLANNER_PROMPT_NEEDLES = (
+    "ONE owning Planner session",
+    "unclear where the facts are or when the relevant sources are many",
+    "even if each source is known individually",
+    "the change's FIRST planning unit hosts the mandatory pre-code advice",
+    "the FINAL implementation unit hosts the mandatory post-code check on the cumulative candidate",
+    "hosts both phases in sequence",
+    "implements no code and no normative contract",
+    "supply the occurrence inventory",
+)
+
+
+def planner_prompt_gaps(prompt):
+    """Return the Q157 Planner-prompt needles missing from PROMPT."""
+    return [needle for needle in Q157_PLANNER_PROMPT_NEEDLES if needle not in prompt]
 
 
 def load_config():
@@ -72,12 +87,12 @@ class RealConfig(unittest.TestCase):
         cls.agents, cls.gp = cls.config["agent"], cls.config["permission"]
     def test_predicate_models_and_read_only_surface(self):
         self.assertEqual(run_block(self.agents, self.gp), [])
-        self.assertEqual((self.agents[PLANNER]["model"], self.agents[PLANNER]["variant"],
+        self.assertEqual((self.agents[PLANNER]["model"], self.agents[PLANNER].get("variant"),
                           self.agents[PLANNER]["mode"], self.agents[PLANNER]["hidden"]),
-                         ("openai/gpt-6.1-sol", "high", "subagent", True))
+                         ("opencode/hy4-flash-free", "high", "subagent", False))
         self.assertEqual((self.agents[EVIDENCE]["model"], self.agents[EVIDENCE]["variant"],
                           self.agents[EVIDENCE]["mode"], self.agents[EVIDENCE]["hidden"]),
-                         ("openai/gpt-6-luna", "high", "subagent", True))
+                         ("openai/gpt-6-luna", "high", "subagent", False))
         for name in (PLANNER, EVIDENCE):
             for tool_id in READ_TOOLS:
                 self.assertIs(self.agents[name]["tools"].get(tool_id), True, (name, tool_id))
@@ -113,7 +128,9 @@ class RealConfig(unittest.TestCase):
         for host in ("host_plan_write", "host_gate_verdict", "host_task_mark"):
             self.assertEqual(evidence["permission"].get(host), "deny", host)
         for needle in ("Gate 1", "Gate 2", "BEFORE the PM completes or ticks the unit",
-                       "BEFORE the work-unit commit", "Run Gate 2 again after any revision",
+                       "BEFORE the work-unit commit",
+                       "Gate 2 runs once on the cumulative candidate after the final fix cycle",
+                       "`FIX_CYCLE_CAP = 2`", "up to TWO fresh correction writers",
                        "not Gate 2 input",
                        "TECHNICAL verdict only", "never approves delivery",
                        "Never dispatch a writer or a review lens", "host_plan_write",
@@ -122,12 +139,13 @@ class RealConfig(unittest.TestCase):
         for needle in ("facts only", "path:line", "no task dispatch", "EXTERNAL_CONTEXT_REQUIRED",
                        "Native built-in `grep` is unavailable"):
             self.assertIn(needle, evidence["prompt"], needle)
+        self.assertEqual(planner_prompt_gaps(self.agents[PLANNER]["prompt"]), [])
     def test_wiring_and_narrow_sweeps(self):
         verifier = verifier_text()
         for needle in (
             "for (const failure of plannerHandoffFailures(deployedAgents,gp)) fail(failure)",
             'const planWriterAgents=[...coordinatorAgents,"planner"]',
-            'const advisorDispatchAgents=[...coordinatorAgents,"planner"]',
+            'const advisorDispatchAgents=["planner"]',
             'const coordinatorAgents=["gentle-orchestrator",...pmAgents]',
             "hostPlanWriteGrantSweepFailures(deployedAgents,planWriterAgents)",
             "advisorModelPolicyFailures(deployedAgents)",
@@ -175,6 +193,8 @@ class NegativeControls(unittest.TestCase):
              'PLANNER_MODEL_MISMATCH: "openai/gpt-6-luna"'),
             (lambda a: a[PLANNER].__setitem__("variant", "medium"),
              'PLANNER_VARIANT_MISMATCH: "medium"'),
+            (lambda a: a[PLANNER].pop("variant"),
+             "PLANNER_VARIANT_MISMATCH: undefined"),
             (lambda a: a[PLANNER]["tools"].__setitem__("task", False),
              "PLANNER_TASK_TOOL_NOT_ENABLED"),
             (lambda a: a[PLANNER]["permission"]["task"].__setitem__("*", "allow"),
@@ -219,3 +239,13 @@ class NegativeControls(unittest.TestCase):
                         agents, gp = self.mutated()
                         agents[name][key][tool_id] = True if key == "tools" else "allow"
                         self.assert_detected(agents, gp, f"{tag}: {tool_id}")
+
+    def test_planner_prompt_mutation_control_is_direct(self):
+        # Q157: mutate the prompt string itself; the prompt check must reject each removal.
+        prompt = self.config["agent"][PLANNER]["prompt"]
+        self.assertEqual(planner_prompt_gaps(prompt), [])
+        for needle in Q157_PLANNER_PROMPT_NEEDLES:
+            with self.subTest(needle=needle):
+                self.assertEqual(prompt.count(needle), 1)
+                mutated = prompt.replace(needle, "removed clause", 1)
+                self.assertIn(needle, planner_prompt_gaps(mutated))

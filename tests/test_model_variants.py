@@ -52,11 +52,13 @@ TARGETS = {
     "opencode-go/qwen3.8-flash": (),
     "opencode-go/qwen3.8-max": (),
     "opencode-go/kimi-k2.7-code": (),
-    "opencode-go/mimo-v2.6-flash": (),
+    "opencode-go/longcat-2.5-free": (),
+    "opencode-go/hy4": (),
     "google/gemini-flash-latest": (),
 }
 ABSENT_ONLY = ("opencode-go/qwen3.8-flash", "opencode-go/qwen3.8-max",
-               "opencode-go/kimi-k2.7-code", "opencode-go/mimo-v2.6-flash")
+               "opencode-go/kimi-k2.7-code", "opencode-go/longcat-2.5-free",
+               "opencode-go/hy4")
 ALL_NAMED = ("none", "low", "medium", "high", "xhigh", "max", "default")
 
 
@@ -132,7 +134,7 @@ class StagedValidator(unittest.TestCase):
             self.assertIn(model, result)
             self.assertIn(name, result)
 
-    def test_qwen_kimi_and_mimo_refuse_every_named_variant(self):
+    def test_qwen_kimi_longcat_and_hy4_refuse_every_named_variant(self):
         entries = [{"model": m, "variant": n} for m in ABSENT_ONLY for n in ALL_NAMED]
         results = run_validator(entries)
         self.assertEqual(len(results), len(entries))

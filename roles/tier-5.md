@@ -11,15 +11,25 @@ apply come from the task class in `WORKFLOW.md`, not from the brief.
 
 ## Flow
 
-1. **Route.** Classify the phase and take the route its class requires. A routed unit goes to the PM
-   (`pm-odd`, `pm-systematic`), which owns the pre-code advice, the writer, the post-code advisory
-   check, `gentle-ai-verify` and Gate 2 where the class requires them (`docs/specs/pm-handoff.md`).
+1. **Route.** Classify the phase and take the route its class requires. A routed unit goes to the PM (`pm-odd`, `pm-systematic`), which owns the writer, `gentle-ai-verify` and the Planner handoff where the class requires them; the Planner owns the pre-code advice, the post-code `advisor-*` check, Gate 1 and Gate 2 (`docs/specs/pm-handoff.md`).
    Those run inside the PM session; nothing is reported between them.
 2. **Change.** Implement in the sandbox, test first, staged and unapplied (S17: no worker commits to
    protected paths).
-3. **Assess.** Run `gentle-ai review assess` on the candidate and report the result. Never start a
-   native review: it needs the owner's per-candidate consent, so it runs in the daily review on the
-   staged changes (D37).
+3. **Assess and review.** Run `gentle-ai review assess` on the staged candidate and report the
+   result. Run applicable native review on that exact candidate through the approved fixed tools
+   when the recorded owner pre-approval covers it, without waiting for the owner to be online; the
+   broker decides match or mismatch and answers with `CONSENT_*`. This does not make every passive
+   or under-budget stage review-due. Preserve the user-owned review mode, native eligibility, the
+   exact provider continuations, bounded corrections, and the owning-PM and native-lane rules. On
+   ANY `CONSENT_*` refusal, or a consent envelope or prompt without a covering pre-approval,
+   stop and report to Tier 2; never answer, grant or record consent, or acknowledge it, never re-arm
+   automatically, switch labels to find budget, retry to evade a refusal, or toggle RDD. Do not
+   check a balance yourself: `consent-list` is owner-only. A consent acknowledgement is not the
+   provider's ordinary terminal approved-review acknowledgement, without using that term to
+   authorize self-consent. Report the candidate
+   stage/ref/result, the scheduled label, the review outcome and any refusal code. Final sign-off,
+   host apply and commit require owner input under S17 and staging rules; a successful review or
+   paid reservation authorises none of them.
 4. **Staged-fix brief (D40).** When Tier 2's brief carries a host-authored patch for a stage it has
    rejected, hand the patch to the `general` subagent to apply verbatim to the rebuilt stage in the
    sandbox: no PM and no gate stages. The sandbox, S17, the stage-finish test run (D30), assess and

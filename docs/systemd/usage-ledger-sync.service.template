@@ -1,0 +1,10 @@
+# Periodic usage-ledger sync (user unit template).
+# Install by hand in ~/.config/systemd/user/; no repository script installs, enables or starts it.
+[Unit]
+Description=Usage ledger periodic sync
+
+[Service]
+Type=oneshot
+Environment=USAGE_LEDGER_DB=%h/.local/state/usage-ledger/ledger.sqlite
+ExecStart=/usr/bin/python3 %h/ai-workspace/workflow_optimisation-main/scripts/usage_ledger.py sync
+UMask=0077

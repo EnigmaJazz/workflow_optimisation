@@ -54,7 +54,8 @@ class DeriveError(Exception):
 # 2.2.1+ (0.62.0 registers no tools there: 'a.ref', cortexkit/aft#1141; fixed upstream, so scripts/patch-aft-v2-schema.py is not needed).
 # 0.63.4 could not start inside the V2 nono profile (its storage lease opened "/", docs/upstream/aft-storage-lease-root-open.md);
 # 0.63.5 fixes that (cortexkit/aft#1245) and starts under the profile (checked 2026-11-01; 0.63.4 fails the same probe).
-V2_PLUGIN_VERSIONS = {"@cortexkit/aft-opencode": "0.63.5"}
+# 0.66.0 checked 2026-11-18 under nono with a copy of the V2 profile (aft_outline, aft_inspect outside the project); 0.64 rebuilds the index store and 0.66 the call graph once; per the release notes (untested) the pre-0.64 index folders stay until `aft cache prune-legacy`, so a rollback to 0.63.5 reuses them (docs/upgrades/opencode-v2-operations.md rollback row).
+V2_PLUGIN_VERSIONS = {"@cortexkit/aft-opencode": "0.66.0"}
 
 
 def derive_plugins(plugins, fork_dir=None, fork_ref=None):

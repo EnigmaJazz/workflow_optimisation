@@ -117,7 +117,8 @@ function modelFamily(value) {
   if (model.includes("glm-")) return "glm"
   if (model.includes("qwen")) return "qwen"
   if (model.includes("kimi")) return "kimi"
-  if (model.includes("mimo")) return "mimo"
+  if (model.includes("hy4")) return "hy4"
+  if (model.includes("longcat")) return "longcat"
   if (model.includes("muse")) return "muse"
   if (model.includes("minimax")) return "minimax"
   if (model.includes("grok")) return "grok"
@@ -147,7 +148,9 @@ const SUPPORTED_VARIANT_TARGETS = Object.freeze({
   "opencode-go/qwen3.8-flash": Object.freeze([]),
   "opencode-go/qwen3.8-max": Object.freeze([]),
   "opencode-go/kimi-k2.7-code": Object.freeze([]),
-  "opencode-go/mimo-v2.6-flash": Object.freeze([]),
+  "opencode-go/longcat-2.5-free": Object.freeze([]),
+  "opencode-go/longcat-2.0": Object.freeze([]),
+  "opencode-go/hy4": Object.freeze([]),
   "google/gemini-flash-latest": Object.freeze([]),
 })
 function variantValueType(value) {
@@ -599,6 +602,39 @@ if (genericRuntimeReady && ggaRuntimeReady && !distinct) {
   fail("GGA_REVIEW_NO_DISTINCT_MODEL_CONTROL: review primaries do not provide a control distinct from general/orchestrator")
 }
 
+// planner-advisor-visibility:begin
+function plannerAdvisorVisibilityFailures(agents) {
+  const REQUIRED_VISIBLE = ["planner", "planner-evidence", "advisor-spec-pre", "advisor-spec-post", "advisor-design-pre", "advisor-security-pre", "advisor-integration-pre", "advisor-testing-pre", "advisor-maintainability-pre", "advisor-design-post", "advisor-integration-post", "advisor-testing-post", "advisor-security-post", "advisor-maintainability-post", "advisor-evidence"]
+  const failures=[]
+  const planner=agents?.planner
+  const task=planner?.permission?.task
+  const prompt=typeof planner?.prompt==="string" ? planner.prompt : ""
+  for (const name of REQUIRED_VISIBLE) {
+    const agent=agents?.[name]
+    if (!agent || typeof agent!=="object") {
+      failures.push(`PLANNER_ADVISOR_MISSING: ${name}`)
+      continue
+    }
+    if (agent.hidden===true) failures.push(`PLANNER_ADVISOR_HIDDEN: ${name}`)
+  }
+  if (!task || typeof task!=="object") {
+    failures.push("PLANNER_ADVISOR_TASK_PERMISSION_MISSING")
+    return failures
+  }
+  for (const name of Object.keys(task)) {
+    if (name==="*" || name==="explore") continue
+    const agent=agents?.[name]
+    if (!agent || typeof agent!=="object") {
+      failures.push(`PLANNER_ADVISOR_MISSING: ${name}`)
+      continue
+    }
+    const namedInPrompt=prompt.includes(`\`${name}\``)
+    if (agent.hidden!==true || namedInPrompt) continue
+    failures.push(`PLANNER_ADVISOR_UNREACHABLE: ${name}`)
+  }
+  return failures
+}
+// planner-advisor-visibility:end
 // pm-seat-policy:begin
 // Owner direction 2026-10-28: both PM seats are the same exact Muse Spark Contributor seat
 // with no variant (the model defines none); this supersedes the 2026-10-24 GLM high seat.
@@ -622,6 +658,21 @@ function pmSeatFailures(agents) {
   return failures
 }
 // pm-seat-policy:end
+grokSeatFailures(deployedAgents).forEach(fail)
+let grokFallbackPolicy
+try {
+  grokFallbackPolicy=parseJsonc(fallbackPolicySourcePath)
+} catch (error) {
+  fail(`GROK_FALLBACK_CONFIG_UNAVAILABLE: ${error.message}`)
+}
+if (systematic && grokFallbackPolicy) {
+  const grokSourceModels={}
+  for (const [name,agent] of Object.entries(deployedAgents)) if (agent?.model) grokSourceModels[name]=normalizeModel(agent.model)
+  grokReachableSeatFailures(systematic,inventory,grokFallbackPolicy,grokSourceModels).forEach(fail)
+} else {
+  fail(`GROK_SYSTEMATIC_CONFIG_UNAVAILABLE: ${systematic?"fallback policy unavailable":"systematic configuration unavailable"}`)
+}
+plannerAdvisorVisibilityFailures(deployedAgents).forEach(fail)
 for (const failure of pmSeatFailures(deployedAgents)) fail(failure)
 
 // Compare underlying families, not provider prefixes or exact model IDs.
@@ -1003,25 +1054,8 @@ for (const [name,agent] of Object.entries(deployedAgents)) {
 }
 for (const t of ["sandbox_apply","sandbox_apply_patch","sandbox_copy_in","sandbox_copy_out","sandbox_discard","sandbox_edit","sandbox_finish","sandbox_write"]) if (gp[t]!=="deny") fail(`SANDBOX_MUTATION_DEFAULT_NOT_DENY: ${t}=${show(gp[t])}`)
 
-
-const registeredHostReads=["host_review_mode_status","host_review_status","host_review_lens_context","host_sandbox_result"]
-const gatedHostMutations=["host_review_diff_read","host_git_commit","host_git_push","host_gh_issue_create","host_plan_append","host_register_project","host_review_start","host_review_materialize","host_review_pipeline_run","host_review_persist","host_review_capture_result","host_review_capture_unachievable","host_review_acknowledge_approved","host_review_capture_correction_plan","host_review_capture_refuter","host_review_capture_validation","host_review_validate","host_review_recover","host_sandbox_result_install","host_git_clear_commit_intent"]
-const retiredHostOperations=["host_sdd_verify_validate","host_sdd_attempt_status","host_sdd_attempt_acquire","host_sdd_attempt_begin","host_sdd_attempt_rescope","host_sdd_attempt_finish","host_sdd_attempt_reset","host_sdd_attempt_settle","host_sdd_attempt_grant","host_sdd_archive_compose","host_sdd_status","host_sdd_continue","host_sdd_task_result"]
-for (const name of registeredHostReads) if (gp[name]!=="allow") fail(`HOST_READ_PERMISSION_MISMATCH: ${name}`)
-for (const name of [...gatedHostMutations,...retiredHostOperations]) if (gp[name]!=="deny") fail(`HOST_MUTATION_OR_RETIRED_DEFAULT_NOT_DENY: ${name}`)
-function hostReviewAcknowledgeAllowFailures(agent) {
-  const permission=agent?.permission
-  if (!permission || typeof permission!=="object" || Array.isArray(permission) || !Object.prototype.hasOwnProperty.call(permission,"host_review_acknowledge_approved") || permission.host_review_acknowledge_approved!=="allow") return [`HOST_REVIEW_ACKNOWLEDGE_APPROVED_NOT_ALLOW: ${show(permission?.host_review_acknowledge_approved)}`]
-  return []
-}
-const acknowledgeAskProbe=hostReviewAcknowledgeAllowFailures({permission:{host_review_acknowledge_approved:"ask"}})
-if (!acknowledgeAskProbe.some(failure=>failure.includes("HOST_REVIEW_ACKNOWLEDGE_APPROVED_NOT_ALLOW"))) fail("HOST_REVIEW_ACKNOWLEDGE_APPROVED_ASK_POSITIVE_CONTROL_FAILED")
-for (const name of ["host_system","host_service_status","host_service_logs","host_tailscale_status","host_memory","host_disk_usage","host_network_listeners","host_process_list","host_docker_list","host_docker_logs"]) if (gp[name]==="allow") fail(`UNREGISTERED_HOST_INSPECTION_ADVERTISED: ${name}`)
-
-function cfgTool(agent,t) { return agent?.tools && typeof agent.tools==="object" ? agent.tools[t] : undefined }
-function cfgPerm(agent,t) { return agent?.permission && typeof agent.permission==="object" ? agent.permission[t] : undefined }
-// Q106 fix: resolve a permission through ordered wildcard keys (last matching
-// key wins), then sweep every non-coordinator for an acknowledge allow.
+// acknowledge-grant-policy:begin
+function acknowledgeGrantShow(value) { return value===undefined ? "<inherit/none>" : JSON.stringify(value) }
 function globPatternMatches(pattern, name) {
   if (pattern === name) return true
   if (typeof pattern !== "string" || (!pattern.includes("*") && !pattern.includes("?"))) return false
@@ -1044,17 +1078,42 @@ function resolvedPermissionValue(agent, tool) {
   }
   return resolved
 }
-function acknowledgeAllowSweepFailures(agents, allowedAgents) {
+function hostReviewAcknowledgeAllowFailures(agent) {
+  const permission=agent?.permission
+  if (!permission || typeof permission!=="object" || Array.isArray(permission) || !Object.prototype.hasOwnProperty.call(permission,"host_review_acknowledge_approved") || permission.host_review_acknowledge_approved!=="allow") return [`HOST_REVIEW_ACKNOWLEDGE_APPROVED_NOT_ALLOW: ${acknowledgeGrantShow(permission?.host_review_acknowledge_approved)}`]
+  return []
+}
+function acknowledgeGrantOutsideFailures(agents, allowedAgents) {
   const failures = []
   const allowed = new Set(allowedAgents ?? [])
   for (const [name, agent] of Object.entries(agents ?? {})) {
     if (allowed.has(name)) continue
-    if (resolvedPermissionValue(agent, "host_review_acknowledge_approved") === "allow") {
-      failures.push(`HOST_REVIEW_ACKNOWLEDGE_ALLOW_OUTSIDE_COORDINATORS: ${name}`)
+    const resolved = resolvedPermissionValue(agent, "host_review_acknowledge_approved")
+    if (resolved !== undefined && resolved !== "deny") {
+      failures.push(`HOST_REVIEW_ACKNOWLEDGE_NON_DENY_OUTSIDE_COORDINATORS: ${name}=${acknowledgeGrantShow(resolved)}`)
     }
   }
   return failures
 }
+// acknowledge-grant-policy:end
+const acknowledgeAskProbe=hostReviewAcknowledgeAllowFailures({permission:{host_review_acknowledge_approved:"ask"}})
+if (!acknowledgeAskProbe.some(failure=>failure.includes("HOST_REVIEW_ACKNOWLEDGE_APPROVED_NOT_ALLOW"))) fail("HOST_REVIEW_ACKNOWLEDGE_APPROVED_ASK_POSITIVE_CONTROL_FAILED")
+
+const registeredHostReads=["host_review_mode_status","host_review_status","host_review_lens_context","host_sandbox_result"]
+const gatedHostMutations=["host_review_diff_read","host_git_commit","host_git_push","host_gh_issue_create","host_plan_append","host_register_project","host_review_start","host_review_materialize","host_review_pipeline_run","host_review_persist","host_review_acknowledge_approved","host_review_validate","host_review_recover","host_sandbox_result_install","host_git_clear_commit_intent"]
+// Q156: the five native-review correction capture grants left gatedHostMutations
+// for this explicit allowed list, so the coordinators can record review
+// corrections without a per-call prompt. The top-level default stays `deny`, so a
+// deleted or renamed key still fails closed, and no relay or lens agent holds any.
+const hostReviewCaptureMutations=["host_review_capture_result","host_review_capture_unachievable","host_review_capture_correction_plan","host_review_capture_refuter","host_review_capture_validation"]
+const retiredHostOperations=["host_sdd_verify_validate","host_sdd_attempt_status","host_sdd_attempt_acquire","host_sdd_attempt_begin","host_sdd_attempt_rescope","host_sdd_attempt_finish","host_sdd_attempt_reset","host_sdd_attempt_settle","host_sdd_attempt_grant","host_sdd_archive_compose","host_sdd_status","host_sdd_continue","host_sdd_task_result"]
+for (const name of registeredHostReads) if (gp[name]!=="allow") fail(`HOST_READ_PERMISSION_MISMATCH: ${name}`)
+for (const name of [...gatedHostMutations,...hostReviewCaptureMutations,...retiredHostOperations]) if (gp[name]!=="deny") fail(`HOST_MUTATION_OR_RETIRED_DEFAULT_NOT_DENY: ${name}`)
+for (const name of ["host_system","host_service_status","host_service_logs","host_tailscale_status","host_memory","host_disk_usage","host_network_listeners","host_process_list","host_docker_list","host_docker_logs"]) if (gp[name]==="allow") fail(`UNREGISTERED_HOST_INSPECTION_ADVERTISED: ${name}`)
+
+function cfgTool(agent,t) { return agent?.tools && typeof agent.tools==="object" ? agent.tools[t] : undefined }
+function cfgPerm(agent,t) { return agent?.permission && typeof agent.permission==="object" ? agent.permission[t] : undefined }
+
 function orchestratorGrepFailures(agent) {
   const failures=[]
   if (cfgPerm(agent,"grep")!=="allow") failures.push(`ORCHESTRATOR_GREP_NOT_ALLOW: ${show(cfgPerm(agent,"grep"))}`)
@@ -1143,15 +1202,19 @@ const acknowledgeMissingProbe=hostReviewAcknowledgeAllowFailures({permission:{}}
 if (!acknowledgeMissingProbe.length) fail("COORDINATOR_ACKNOWLEDGE_OMITTED_POSITIVE_CONTROL_FAILED")
 const acknowledgeWrongProbe=hostReviewAcknowledgeAllowFailures({permission:{host_review_acknowledge_approved:"ask"}})
 if (!acknowledgeWrongProbe.length) fail("COORDINATOR_ACKNOWLEDGE_MISMATCH_POSITIVE_CONTROL_FAILED")
-for (const failure of acknowledgeAllowSweepFailures(deployedAgents, coordinatorAgents)) fail(failure)
-const acknowledgeExactAllowProbe = acknowledgeAllowSweepFailures({"synthetic-exact-allow":{permission:{host_review_acknowledge_approved:"allow"}}}, coordinatorAgents)
-if (!acknowledgeExactAllowProbe.includes("HOST_REVIEW_ACKNOWLEDGE_ALLOW_OUTSIDE_COORDINATORS: synthetic-exact-allow")) fail("HOST_REVIEW_ACKNOWLEDGE_ALLOW_SWEEP_EXACT_POSITIVE_CONTROL_FAILED")
-const acknowledgeGlobAllowProbe = acknowledgeAllowSweepFailures({"synthetic-glob-allow":{permission:{"host_review_*":"allow"}}}, coordinatorAgents)
-if (!acknowledgeGlobAllowProbe.includes("HOST_REVIEW_ACKNOWLEDGE_ALLOW_OUTSIDE_COORDINATORS: synthetic-glob-allow")) fail("HOST_REVIEW_ACKNOWLEDGE_ALLOW_SWEEP_GLOB_POSITIVE_CONTROL_FAILED")
-const acknowledgeGlobThenDenyProbe = acknowledgeAllowSweepFailures({"synthetic-ordered-deny":{permission:{"host_review_*":"allow",host_review_acknowledge_approved:"deny"}}}, coordinatorAgents)
+for (const failure of acknowledgeGrantOutsideFailures(deployedAgents, coordinatorAgents)) fail(failure)
+const acknowledgeExactAllowProbe = acknowledgeGrantOutsideFailures({"synthetic-exact-allow":{permission:{host_review_acknowledge_approved:"allow"}}}, coordinatorAgents)
+if (!acknowledgeExactAllowProbe.includes('HOST_REVIEW_ACKNOWLEDGE_NON_DENY_OUTSIDE_COORDINATORS: synthetic-exact-allow="allow"')) fail("HOST_REVIEW_ACKNOWLEDGE_ALLOW_SWEEP_EXACT_POSITIVE_CONTROL_FAILED")
+const acknowledgeGlobAllowProbe = acknowledgeGrantOutsideFailures({"synthetic-glob-allow":{permission:{"host_review_*":"allow"}}}, coordinatorAgents)
+if (!acknowledgeGlobAllowProbe.includes('HOST_REVIEW_ACKNOWLEDGE_NON_DENY_OUTSIDE_COORDINATORS: synthetic-glob-allow="allow"')) fail("HOST_REVIEW_ACKNOWLEDGE_ALLOW_SWEEP_GLOB_POSITIVE_CONTROL_FAILED")
+const acknowledgeAskSweepProbe = acknowledgeGrantOutsideFailures({"synthetic-ask":{permission:{host_review_acknowledge_approved:"ask"}}}, coordinatorAgents)
+if (!acknowledgeAskSweepProbe.some(failure=>failure.startsWith("HOST_REVIEW_ACKNOWLEDGE_NON_DENY_OUTSIDE_COORDINATORS: synthetic-ask="))) fail("HOST_REVIEW_ACKNOWLEDGE_NON_DENY_OUTSIDE_COORDINATORS_POSITIVE_CONTROL_FAILED")
+const acknowledgeGlobThenDenyProbe = acknowledgeGrantOutsideFailures({"synthetic-ordered-deny":{permission:{"host_review_*":"allow",host_review_acknowledge_approved:"deny"}}}, coordinatorAgents)
 if (acknowledgeGlobThenDenyProbe.length !== 0) fail("HOST_REVIEW_ACKNOWLEDGE_ALLOW_SWEEP_ORDER_NEGATIVE_CONTROL_FAILED")
-const acknowledgeDenyProbe = acknowledgeAllowSweepFailures({"synthetic-deny":{permission:{host_review_acknowledge_approved:"deny"}}}, coordinatorAgents)
+const acknowledgeDenyProbe = acknowledgeGrantOutsideFailures({"synthetic-deny":{permission:{host_review_acknowledge_approved:"deny"}}}, coordinatorAgents)
 if (acknowledgeDenyProbe.length !== 0) fail("HOST_REVIEW_ACKNOWLEDGE_ALLOW_SWEEP_DENY_NEGATIVE_CONTROL_FAILED")
+const acknowledgeOmittedProbe = acknowledgeGrantOutsideFailures({"synthetic-omitted":{permission:{}}}, coordinatorAgents)
+if (acknowledgeOmittedProbe.length !== 0) fail("HOST_REVIEW_ACKNOWLEDGE_ALLOW_SWEEP_OMITTED_NEGATIVE_CONTROL_FAILED")
 function pmGitAccessFailures(name,agent) {
   const failures=[]
   for (const [tool,permission] of [["host_git_branch","ask"],["host_git_head","allow"]]) {
@@ -1188,7 +1251,7 @@ if (!pmGitAccessOutsideAllowlistFailures(pmGitSweepProbe).some((failure)=>failur
 // Keeping it out of coordinatorAgents avoids requiring the PM/review host grants and
 // avoids treating its narrow task map as coordinator deep-dispatch authority.
 const planWriterAgents=[...coordinatorAgents,"planner"]
-const advisorDispatchAgents=[...coordinatorAgents,"planner"]
+const advisorDispatchAgents=["planner"]
 for (const failure of hostPlanWriteGrantSweepFailures(deployedAgents,planWriterAgents)) fail(failure)
 for (const value of ["ask","allow"]) {
   const synthetic=`synthetic-${value}-plan-writer`
@@ -1337,7 +1400,7 @@ function hostReviewNewGrantSweepFailures(agents) {
   const failures=[]
   for (const [name,agent] of Object.entries(agents??{})) {
     if (allowed.has(name)) continue
-    for (const tool of ["host_review_assess","host_review_diff_read","host_review_pipeline_run","host_review_persist"]) {
+    for (const tool of ["host_review_assess","host_review_diff_read","host_review_pipeline_run","host_review_persist","host_review_capture_result","host_review_capture_unachievable","host_review_capture_correction_plan","host_review_capture_refuter","host_review_capture_validation"]) {
       if (agent?.permission && typeof agent.permission==="object" && Object.prototype.hasOwnProperty.call(agent.permission,tool)) failures.push(`HOST_REVIEW_NEW_GRANT_OUTSIDE_ALLOWLIST: ${name}.${tool}`)
     }
   }
@@ -1348,10 +1411,39 @@ for (const tool of ["host_review_pipeline_run","host_review_persist"]) {
   const probe=hostReviewNewGrantSweepFailures({"synthetic-fourth-agent":{permission:{[tool]:tool==="host_review_pipeline_run"?"allow":"ask"}}})
   if (!probe.includes(`HOST_REVIEW_NEW_GRANT_OUTSIDE_ALLOWLIST: synthetic-fourth-agent.${tool}`)) fail(`HOST_REVIEW_NEW_GRANT_SWEEP_POSITIVE_CONTROL_FAILED: ${tool}`)
 }
+// Q156: the five capture grants are allowed only for the coordinator set. These
+// predicates keep literal inventories because the extracted verifier-harness
+// tests load them without the top-level declarations; the drift controls below
+// keep those literals tied to the explicit hostReviewCaptureMutations list.
+function hostReviewCaptureGlobalDefaultFailures(name,value) {
+  return value==="deny" ? [] : [`HOST_REVIEW_CAPTURE_GLOBAL_DEFAULT_NOT_DENY: ${name}=${show(value)}`]
+}
+function hostReviewCaptureGrantFailures(name,agent) {
+  const failures=[]
+  const permission=agent?.permission
+  const granted=permission && typeof permission==="object" && !Array.isArray(permission) ? permission : {}
+  for (const tool of ["host_review_capture_result","host_review_capture_unachievable","host_review_capture_correction_plan","host_review_capture_refuter","host_review_capture_validation"]) {
+    if (!Object.prototype.hasOwnProperty.call(granted,tool) || granted[tool]!=="allow") failures.push(`HOST_REVIEW_CAPTURE_NOT_ALLOW: ${name}.${tool}`)
+  }
+  return failures
+}
+for (const name of hostReviewCaptureMutations) for (const failure of hostReviewCaptureGlobalDefaultFailures(name,gp[name])) fail(failure)
+for (const name of coordinatorAgents) for (const failure of hostReviewCaptureGrantFailures(name,deployedAgents[name])) fail(failure)
+for (const name of hostReviewCaptureMutations) if (gatedHostMutations.includes(name)) fail(`HOST_REVIEW_CAPTURE_STILL_GATED: ${name}`)
+const captureGlobalDefaultProbe=hostReviewCaptureGlobalDefaultFailures("host_review_capture_result","ask")
+if (!captureGlobalDefaultProbe.includes('HOST_REVIEW_CAPTURE_GLOBAL_DEFAULT_NOT_DENY: host_review_capture_result="ask"')) fail("HOST_REVIEW_CAPTURE_GLOBAL_DEFAULT_POSITIVE_CONTROL_FAILED")
+if (hostReviewCaptureGlobalDefaultFailures("host_review_capture_result",undefined).length!==1) fail("HOST_REVIEW_CAPTURE_GLOBAL_DEFAULT_DELETION_POSITIVE_CONTROL_FAILED")
+const captureGrantOmitted=hostReviewCaptureGrantFailures("synthetic-capture-omitted",{permission:{}})
+if (captureGrantOmitted.length!==hostReviewCaptureMutations.length) fail("HOST_REVIEW_CAPTURE_GRANT_OMITTED_POSITIVE_CONTROL_FAILED")
+const captureGrantWrong=hostReviewCaptureGrantFailures("synthetic-capture-wrong",{permission:Object.fromEntries(hostReviewCaptureMutations.map((name)=>[name,"ask"]))})
+if (captureGrantWrong.length!==hostReviewCaptureMutations.length) fail("HOST_REVIEW_CAPTURE_GRANT_VALUE_POSITIVE_CONTROL_FAILED")
+const captureSweepDrift=hostReviewNewGrantSweepFailures(Object.fromEntries(hostReviewCaptureMutations.map((name)=>[`synthetic-drift-${name}`,{permission:{[name]:"deny"}}])))
+if (captureSweepDrift.length!==hostReviewCaptureMutations.length) fail("HOST_REVIEW_CAPTURE_SWEEP_INVENTORY_DRIFT")
+console.log("   ok: host_review_capture_* grants are allowed only for the coordinator set")
 function pmIdentityFailures(agents,handoff) {
   const failures=[]
   const routes={"pm-odd":"workflow-odd-secure","pm-systematic":"workflow-systematic"}
-  const needles=["exactly one","Keep one unit per PM session","validate task class and route against the current `WORKFLOW.md`","Stop as `BLOCKED`","resume the same Task `task_id`","A report is a claim, never proof","docs/specs/pm-handoff.md"]
+  const needles=["SUCCESSIVE per-unit briefs","session ownership never merges counters","validate task class and route against the current `WORKFLOW.md`","Stop as `BLOCKED`","resume the same Task `task_id`","A report is a claim, never proof","docs/specs/pm-handoff.md"]
   // Owner correction 2026-10-19: a PM's mid-unit tiny fix dispatches a named
   // DeepSeek-family writer and never the orchestrator-only `general` lane.
   const tinyFixInstruction="Tiny-fix option: mid-unit, for a genuinely tiny fix dispatch `odd-apply` or `gentle-ai-worker` (DeepSeek family), never `general`, and only within the brief's allowed paths."
@@ -1772,8 +1864,8 @@ else {
 
 let advisorFallbackConfig
 // advisor-model-policy:begin
-// Advisor seats have a narrow delegation boundary: only the fixed coordinator set can dispatch
-// advisors, and only four tool-less seats can dispatch the facts-only evidence gatherer.
+// Advisor seats have a narrow delegation boundary: only the Planner can dispatch advisors
+// (the orchestrator and PMs hold no advisor grant), and only four tool-less seats can dispatch the facts-only evidence gatherer.
 // Keep the function self-contained so its boundary probes exercise real policy decisions.
 function advisorModelPolicyFailures(agents, fallbackConfig=advisorFallbackConfig) {
   const failures=[]
@@ -1782,7 +1874,7 @@ function advisorModelPolicyFailures(agents, fallbackConfig=advisorFallbackConfig
   const toollessSeats=["advisor-design-pre","advisor-security-pre","advisor-spec-pre","advisor-spec-post"]
   const expectedTask={"*":"deny","advisor-evidence":"allow"}
   const evidenceHosts=["edit","write","bash","sandbox_apply","sandbox_copy_in","sandbox_copy_out","sandbox_discard","sandbox_finish"]
-  const advisorDispatchers=new Set(["gentle-orchestrator","pm-odd","pm-systematic","planner"])
+  const advisorDispatchers=new Set(["planner"])
   const evidenceDispatchers=new Set(toollessSeats)
   const advisorNames=entries.map(([name])=>name).filter((name)=>name.startsWith("advisor-") && /-(pre|post)$/.test(name))
   const memoryDenied=(agent,key)=>agent?.tools?.[key]!==true && (agent?.permission?.[key]==="deny" || agent?.tools?.[key]===false || agent?.tools?.["*"]===false)
@@ -1793,8 +1885,10 @@ function advisorModelPolicyFailures(agents, fallbackConfig=advisorFallbackConfig
     for (const [pattern,value] of Object.entries(rules)) if (wildcardMatch(target,pattern)) action=value
     return action
   }
+  // Owner override (2026-11-20): only the R1 risk-lens seats may use a Google model.
+  const googlePermittedSeats=new Set(["review-risk","asi-review-risk"])
   for (const [name,agent] of entries) {
-    if (typeof agent?.model==="string" && agent.model.startsWith("google/")) {
+    if (!googlePermittedSeats.has(name) && typeof agent?.model==="string" && agent.model.startsWith("google/")) {
       failures.push(`GOOGLE_AGENT_MODEL_FORBIDDEN: ${name}=${JSON.stringify(agent.model)}`)
     }
     if (!name.startsWith("advisor-")) continue
@@ -1826,7 +1920,7 @@ function advisorModelPolicyFailures(agents, fallbackConfig=advisorFallbackConfig
   const evidence=agents?.["advisor-evidence"]
   if (!evidence || typeof evidence!=="object") failures.push("ADVISOR_EVIDENCE_AGENT_MISSING")
   else {
-    if (evidence.model!=="opencode-go/qwen3.8-flash") failures.push(`ADVISOR_EVIDENCE_MODEL_MISMATCH: ${JSON.stringify(evidence.model)}`)
+    if (evidence.model!=="opencode-go/muse-spark-1.3-contributor") failures.push(`ADVISOR_EVIDENCE_MODEL_MISMATCH: ${JSON.stringify(evidence.model)}`)
     if (JSON.stringify(evidence.permission?.task)!==JSON.stringify({"*":"deny"})) failures.push("ADVISOR_EVIDENCE_TASK_NOT_DENY_ALL")
     if (evidence.tools?.task!==false) failures.push("ADVISOR_EVIDENCE_TASK_TOOL_NOT_DISABLED")
     if (!memoryDenied(evidence,"ctx_memory")) failures.push("ADVISOR_EVIDENCE_MEMORY_NOT_DENIED")
@@ -1843,9 +1937,9 @@ function advisorModelPolicyFailures(agents, fallbackConfig=advisorFallbackConfig
       if (action!=="deny") failures.push(`ADVISOR_EVIDENCE_DISPATCH_NOT_DENIED: ${name}=${JSON.stringify(action)}`)
     }
     for (const target of advisorNames) {
-      const allowed=resolvedTask(agent,target)==="allow"
+      const action=resolvedTask(agent,target)
       const permitted=advisorDispatchers.has(name)
-      if (allowed && !permitted) failures.push(`ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: ${name}->${target}`)
+      if (!permitted && (action==="allow" || action==="ask")) failures.push(`ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: ${name}->${target}=${JSON.stringify(action)}`)
     }
   }
   const noFallback=new Set(Array.isArray(fallbackConfig?.noFallbackAgents)?fallbackConfig.noFallbackAgents:[])
@@ -1856,6 +1950,71 @@ function advisorModelPolicyFailures(agents, fallbackConfig=advisorFallbackConfig
   return failures
 }
 // advisor-model-policy:end
+// grok-seat-policy:begin
+function grokSeatFailures(agents) {
+  const failures=[]
+  const allowedSeats=new Set(["review-refuter","asi-review-refuter"])
+  for (const [name,agent] of Object.entries(agents??{})) {
+    if (typeof agent?.model==="string" && /grok/i.test(agent.model) && !allowedSeats.has(name)) {
+      failures.push(`GROK_OUTSIDE_REFUTER: ${name}=${agent.model}`)
+    }
+  }
+  return failures
+}
+function grokReachableSeatFailures(systematic, inventory, fallback, sourceModels) {
+  const failures=[]
+  const allowedSeats=new Set(["review-refuter","asi-review-refuter"])
+  const profileSources=new Map()
+  const applyOverlay=(state,value)=>{
+    if (!value || typeof value!=="object" || Array.isArray(value)) return
+    for (const overlay of [value,value.opencode]) if (overlay && typeof overlay==="object" && !Array.isArray(overlay) && hasOwn(overlay,"model")) state.model=overlay.model===null?undefined:overlay.model
+  }
+  for (const profileName of ["base",...Object.keys(systematic?.profiles??{})]) {
+    const profile=profileName==="base"?undefined:systematic.profiles[profileName]
+    for (const agent of inventory??[]) {
+      const qualified=agent.category?`${agent.category}/${agent.name}`:agent.name
+      const state={model:undefined}
+      if (agent.category) applyOverlay(state,systematic?.categories?.[agent.category])
+      applyOverlay(state,systematic?.agents?.[qualified]??systematic?.agents?.[agent.name])
+      if (profile) {
+        if (agent.category) applyOverlay(state,profile.categories?.[agent.category])
+        applyOverlay(state,profile.agents?.[qualified]??profile.agents?.[agent.name])
+      }
+      const model=state.model
+      if (typeof model==="string" && model.includes("/")) {
+        if (!profileSources.has(agent.name)) profileSources.set(agent.name,new Set())
+        profileSources.get(agent.name).add(model)
+      }
+      if (typeof model==="string" && /grok/i.test(model) && !allowedSeats.has(agent.name)) failures.push(`GROK_REACHABLE_SEAT: ${agent.name}=${model} (systematic:${profileName})`)
+    }
+  }
+  const targets=(value)=>Array.isArray(value)?value:[value]
+  const agentsByName=new Map((inventory??[]).map((agent)=>[agent.name,agent]))
+  for (const name of Object.keys(sourceModels??{})) if (!agentsByName.has(name)) agentsByName.set(name,{name,category:""})
+  for (const agent of agentsByName.values()) {
+    const sources=[]
+    for (const value of [...targets(sourceModels?.[agent.name]),...(profileSources.get(agent.name)??[])]) {
+      if (typeof value==="string" && value.includes("/") && !sources.includes(value)) sources.push(value)
+    }
+    for (const source of sources) {
+      const provider=source.split("/")[0]
+      if (!Array.isArray(fallback?.startProviders) || !fallback.startProviders.includes(provider) || fallback.enabled===false) continue
+      let rules=fallback.agentFallbackModels?.[agent.name]
+      if (rules===undefined) rules=fallback.fallbackModels?.[source]
+      if (rules===undefined) rules=fallback.providerFallbacks?.[provider]
+      if (rules===undefined) rules=fallback.fallbackModel
+      for (const targetValue of targets(rules)) {
+        const target=typeof targetValue==="string"?targetValue:(targetValue&&typeof targetValue==="object"?`${targetValue.providerID??targetValue.providerId}/${targetValue.modelID??targetValue.modelId}`:undefined)
+        if (typeof target!=="string" || !target.includes("/") || /grok/i.test(target)===false || allowedSeats.has(agent.name)) continue
+        const sameProvider=target.split("/")[0]===provider
+        if (sameProvider && fallback.sameProviderFallbackMode!=="always" && fallback.sameProviderFallbackMode!=="model-specific") continue
+        failures.push(`GROK_REACHABLE_SEAT: ${agent.name}=${target} (fallback)`)
+      }
+    }
+  }
+  return failures
+}
+// grok-seat-policy:end
 {
   try { advisorFallbackConfig=parseJsonc(fallbackPolicySourcePath) }
   catch (error) { fail(`ADVISOR_FALLBACK_POLICY_UNREADABLE: ${error.message}`) }
@@ -1880,8 +2039,29 @@ function advisorModelPolicyFailures(agents, fallbackConfig=advisorFallbackConfig
   // and always matches advisorNames; it is the stable outside-allowlist target.
   const advisorDispatchProbe={...deployedAgents,"synthetic-unlisted-agent":{permission:{task:{"*":"deny","advisor-design-pre":"allow"}}}}
   const advisorDispatchFailures=advisorModelPolicyFailures(advisorDispatchProbe)
-  if (!advisorDispatchFailures.includes("ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: synthetic-unlisted-agent->advisor-design-pre")) {
+  if (!advisorDispatchFailures.includes('ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: synthetic-unlisted-agent->advisor-design-pre="allow"')) {
     fail(`ADVISOR_DISPATCH_SCOPE_POSITIVE_CONTROL_FAILED: ${JSON.stringify(advisorDispatchFailures)}`)
+  }
+  // Q138: a PM must no longer be able to dispatch an advisor seat.
+  const pmAdvisorProbe={...deployedAgents,"pm-odd":{permission:{task:{"*":"deny","advisor-design-pre":"allow"}}}}
+  const pmAdvisorFailures=advisorModelPolicyFailures(pmAdvisorProbe)
+  if (!pmAdvisorFailures.includes('ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: pm-odd->advisor-design-pre="allow"')) {
+    fail(`ADVISOR_PM_DISPATCH_POSITIVE_CONTROL_FAILED: ${JSON.stringify(pmAdvisorFailures)}`)
+  }
+  // Q138: the orchestrator must not dispatch an advisor either.
+  const orchestratorAdvisorProbe={...deployedAgents,"gentle-orchestrator":{permission:{task:{"*":"deny","advisor-design-pre":"allow"}}}}
+  const orchestratorAdvisorFailures=advisorModelPolicyFailures(orchestratorAdvisorProbe)
+  if (!orchestratorAdvisorFailures.includes('ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: gentle-orchestrator->advisor-design-pre="allow"')) {
+    fail(`ADVISOR_ORCHESTRATOR_DISPATCH_POSITIVE_CONTROL_FAILED: ${JSON.stringify(orchestratorAdvisorFailures)}`)
+  }
+  // Q138: an inherited or explicit wildcard "ask" is a dispatch grant, not a deny.
+  const pmAdvisorAskProbe={...deployedAgents,"pm-odd":{permission:{task:{"*":"deny","advisor-design-pre":"ask"}}}}
+  if (!advisorModelPolicyFailures(pmAdvisorAskProbe).includes('ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: pm-odd->advisor-design-pre="ask"')) {
+    fail("ADVISOR_ASK_DISPATCH_POSITIVE_CONTROL_FAILED")
+  }
+  const wildcardAskProbe={...deployedAgents,"synthetic-wildcard-ask":{permission:{task:{"*":"ask"}}}}
+  if (!advisorModelPolicyFailures(wildcardAskProbe).includes('ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: synthetic-wildcard-ask->advisor-design-pre="ask"')) {
+    fail("ADVISOR_WILDCARD_ASK_POSITIVE_CONTROL_FAILED")
   }
   if (advisorFailures.length===0) console.log("   ok: advisor model, seat isolation, dispatch boundaries and no-fallback policy")
 }
@@ -1915,8 +2095,9 @@ function plannerHandoffFailures(agents,gp) {
   if (!planner || typeof planner!=="object" || Array.isArray(planner)) failures.push("PLANNER_AGENT_MISSING: planner")
   else {
     if (planner.mode!=="subagent") failures.push(`PLANNER_MODE_MISMATCH: ${show(planner.mode)}`)
-    if (planner.hidden!==true) failures.push("PLANNER_NOT_HIDDEN")
-    if (planner.model!=="openai/gpt-6.1-sol") failures.push(`PLANNER_MODEL_MISMATCH: ${show(planner.model)}`)
+    if (planner.hidden!==false) failures.push("PLANNER_NOT_VISIBLE")
+    // Owner seat (2026-11-20): opencode/hy4-flash-free at variant high.
+    if (planner.model!=="opencode/hy4-flash-free") failures.push(`PLANNER_MODEL_MISMATCH: ${show(planner.model)}`)
     if (planner.variant!=="high") failures.push(`PLANNER_VARIANT_MISMATCH: ${show(planner.variant)}`)
     readSurface("planner",planner)
     if (cfgTool(planner,"task")!==true) failures.push("PLANNER_TASK_TOOL_NOT_ENABLED")
@@ -1945,7 +2126,7 @@ function plannerHandoffFailures(agents,gp) {
   if (!evidence || typeof evidence!=="object" || Array.isArray(evidence)) failures.push("PLANNER_EVIDENCE_AGENT_MISSING: planner-evidence")
   else {
     if (evidence.mode!=="subagent") failures.push(`PLANNER_EVIDENCE_MODE_MISMATCH: ${show(evidence.mode)}`)
-    if (evidence.hidden!==true) failures.push("PLANNER_EVIDENCE_NOT_HIDDEN")
+    if (evidence.hidden!==false) failures.push("PLANNER_EVIDENCE_NOT_VISIBLE")
     if (evidence.model!=="openai/gpt-6-luna") failures.push(`PLANNER_EVIDENCE_MODEL_MISMATCH: ${show(evidence.model)}`)
     if (evidence.variant!=="high") failures.push(`PLANNER_EVIDENCE_VARIANT_MISMATCH: ${show(evidence.variant)}`)
     readSurface("planner-evidence",evidence)
@@ -2021,12 +2202,12 @@ for (const [name,a] of Object.entries(deployedAgents)) {
 for (const name of ["asi-review-risk","asi-review-resilience","asi-review-readability","asi-review-reliability","asi-review-refuter","asi-review-validator"]) {
   const relay=deployedAgents[name]
   if (!relay || relay.mode!=="subagent" || relay.hidden!==true || cfgTool(relay,"*")!==false || cfgPerm(relay,"ctx_memory")!=="deny" || cfgPerm(relay,"task")?.["*"]!=="deny") fail(`RELAY_AGENT_ISOLATION_MISMATCH: ${name}`)
-  for (const t of [...registeredHostReads,...gatedHostMutations,"read","bash","edit","write","sandbox_read","sandbox_bash"]) if (cfgTool(relay,t)===true || cfgPerm(relay,t)==="allow" || cfgPerm(relay,t)==="ask") fail(`RELAY_TOOL_EXPOSED: ${name}.${t}`)
+  for (const t of [...registeredHostReads,...gatedHostMutations,...hostReviewCaptureMutations,"read","bash","edit","write","sandbox_read","sandbox_bash"]) if (cfgTool(relay,t)===true || cfgPerm(relay,t)==="allow" || cfgPerm(relay,t)==="ask") fail(`RELAY_TOOL_EXPOSED: ${name}.${t}`)
 }
 for (const name of ["review-risk","review-resilience","review-readability","review-reliability"]) {
   const lens=deployedAgents[name]
   if (!lens || lens.mode!=="subagent" || lens.hidden!==true || cfgTool(lens,"*")!==false || cfgPerm(lens,"ctx_memory")!=="deny") fail(`GENTLE_AI_V3_4_PROVIDER_TASK_AGENT_ISOLATION_MISMATCH: ${name}`)
-  for (const t of [...registeredHostReads,...gatedHostMutations,"read","bash","edit","write","task","sandbox_read","sandbox_bash"]) if (cfgTool(lens,t)===true || cfgPerm(lens,t)==="allow" || cfgPerm(lens,t)==="ask") fail(`GENTLE_AI_V3_4_PROVIDER_TASK_TOOL_EXPOSED: ${name}.${t}`)
+  for (const t of [...registeredHostReads,...gatedHostMutations,...hostReviewCaptureMutations,"read","bash","edit","write","task","sandbox_read","sandbox_bash"]) if (cfgTool(lens,t)===true || cfgPerm(lens,t)==="allow" || cfgPerm(lens,t)==="ask") fail(`GENTLE_AI_V3_4_PROVIDER_TASK_TOOL_EXPOSED: ${name}.${t}`)
 }
 
 const researcher=deployedAgents["explore"]
@@ -2057,6 +2238,11 @@ else {
    const acknowledgeOmitted=hostReviewAcknowledgeAllowFailures({permission:{}})
    if (!acknowledgeOmitted.length) fail("HOST_REVIEW_ACKNOWLEDGE_APPROVED_OMITTED_POSITIVE_CONTROL_FAILED")
   if (cfgPerm(orch,"host_review_start")!=="allow") fail(`ORCHESTRATOR_HOST_REVIEW_START_NOT_ALLOW: ${show(cfgPerm(orch,"host_review_start"))}`)
+  for (const name of hostReviewCaptureMutations) if (cfgPerm(orch,name)!=="allow") fail(`ORCHESTRATOR_HOST_REVIEW_CAPTURE_NOT_ALLOW: ${name}=${show(cfgPerm(orch,name))}`)
+  const captureOrchestratorOmitted=hostReviewCaptureGrantFailures("gentle-orchestrator",{permission:{}})
+  if (captureOrchestratorOmitted.length!==hostReviewCaptureMutations.length) fail("ORCHESTRATOR_HOST_REVIEW_CAPTURE_OMITTED_POSITIVE_CONTROL_FAILED")
+  const captureOrchestratorWrong=hostReviewCaptureGrantFailures("gentle-orchestrator",{permission:{host_review_capture_result:"ask"}})
+  if (!captureOrchestratorWrong.includes("HOST_REVIEW_CAPTURE_NOT_ALLOW: gentle-orchestrator.host_review_capture_result")) fail("ORCHESTRATOR_HOST_REVIEW_CAPTURE_VALUE_POSITIVE_CONTROL_FAILED")
   for (const failure of hostReviewMaterializeExceptionFailures(gatedHostMutations,orch)) fail(failure)
   for (const failure of hostReviewPipelineRunExceptionFailures(gatedHostMutations,orch)) fail(failure)
   for (const name of retiredHostOperations) if (cfgPerm(orch,name)!=="deny") fail(`ORCHESTRATOR_RETIRED_HOST_TOOL_EXPOSED: ${name}`)
