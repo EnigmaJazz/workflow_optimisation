@@ -1,140 +1,133 @@
-# Q173 Codex D1 spec: owner-authenticated consent
+# Q173 Codex D1 spec r3: owner-button consent
 
-Dispatch ctx_2a26fbdee24b, message msg_fd41589b615c (seq 770). Supersedes the r1 summary (seq 768).
+Dispatch ctx_861dbb09a566, message msg_37179fa19272 (seq 774). Supersedes r2 (CLI route, rejected by the owner 21/11; git history 6b80fb3).
 
-# Q173 — Broker-enforced owner review consent (D1 specification)
+I verified the baseline and redesigned Q173 around the owner’s OpenCode permission button, removing the rejected consent-answer CLI. The current await propagates thrown denial, but caller consent still reaches the broker and silent host permission policies can bypass the button. The complete r3 specification follows; implementation, RED/GREEN evidence, SECURITY review and owner deployment remain pending.
 
-I re-verified the consent path at master 704078bc43f8aee62c324210a031d8c1c306fad1 on fix/q173-agent-consent-grant without editing files or running tests/builds. The broker currently forwards an agent-supplied granted value when no owner reservation exists, and neither the host permission ask nor provider continuation authenticates the owner to the broker. The specification below closes that boundary with existing Q162 reservations or an owner-authenticated, broker-held single-use answer request; implementation, SECURITY review, owner commit/install and deployed verification remain outstanding.
+# Q173 D1 r3 — Owner-button review consent
 
-## 1. Authority, scope and evidence
+## Authority and baseline
+Target: agent-sandbox-integration, fix/q173-agent-consent-grant, master 704078b.
+Read-only specification: no files edited, tests/builds run, credentials read, commits made or manual gates certified.
+This supersedes the mechanism in odd/tasks/q173-agent-consent-grant.md: NO consent-answer CLI, owner HMAC answer, owner terminal command, or new owner workflow.
+Authority: workflow docs/TODO.md:2602-2607 and this dispatch’s OWNER DECISION.
+Q108 docs/specs/q108-daily-review-consent.md S0/S1 plug in unchanged; do not implement their stage/budget features in Q173.
 
-Read first: workflow docs/TODO.md:2602-2607 (Q173); docs/specs/q108-daily-review-consent.md S0/S1; docs/specs/q167-consent-commit-identity.md including the owner-authorized mitigation addendum.
+## Verified file:line evidence
+- opencode/plugins/lib/tool-runtime.ts:18-24 defines per-call context and ask: Promise<unknown>, not an owner-answer boolean.
+- opencode/plugins/lib/tool-specs-review-capture.ts:77 admits model consent; :82-90 awaits ctx.ask and then spreads args into reviewStart. The fulfilled return value is discarded. A thrown/rejected ask exits before the broker request because there is no intervening catch, but a resolved false would currently fall through.
+- opencode/plugins/sandbox-tools.ts:65-68 wraps the shared spec with tool(spec); V1 supplies its own ctx.ask. The wrapper adds no approval receipt.
+- opencode/plugins-v2/lib/v2-adapter.ts:47-55 defines assertPermission: Promise<unknown>; :67-79 maps action/resources/metadata plus host session/agent; :86-106 returns the assertPermission promise through ctx.ask and awaits spec.execute. The catch at :93-97 is ONLY session binding, not permission approval.
+- opencode/plugins-v2/sandbox-tools.ts:55 directly returns ctx.permission.assert(request). Thus V2 thrown permission.rejected propagates through both promises to the caller, not into a grant. broker/tests/v2-adapter.test.ts:117-127 expresses that control-flow invariant, but for a synthetic sandbox_apply handler, not the real review-start body.
+- opencode/plugins/lib/host-tool-approval.ts:80-109 builds wildcard patterns with always: []; :494-515 shows review-start summary/mode plus tokenDigest, NOT an exact canonical project/base/candidate display. A digest is not a readable candidate identity.
+- broker/src/sdd-service.ts:737-745 authorizes and requires baseRef; :765-792 reserves direct/chain consent; :813 copies consent; :818-823 overrides it only if a reservation exists. A missing reservation currently permits caller granted.
+- broker/src/sdd-service.ts:773-789 burns a moved-head reservation and falls back. Q173 must turn that into a refusal, not a fresh prompt/grant for the changed candidate.
+- broker/src/validation.ts:1218-1228 and :1669-1674 allow/validate consent values without authenticating their origin; broker/src/types.ts:552-579 carries the public payload.
+- opencode/plugins-v2/config-fragments/sandbox-permissions.jsonc:114 and opencode/config-fragments/sandbox-permissions.jsonc:122 currently say host_review_start: ask.
+- docs/opencode-v2-discovery.md:28-32 documents later-rule precedence, missing-rule silent allow and assert plus --auto continuing without an interactive owner answer; :58-60 leaves interactive UI rendering unverified.
+- broker/tests/v2-host.test.ts:232-240 proves a prior noninteractive permission rejection versus --auto positive control for sandbox_apply, NOT an actual owner-button review-consent round trip.
+- broker/src/server.ts:5-6 and :556 describe the user-only 0600 socket. This is not per-plugin authentication.
 
-Owner rule, verbatim: "consent comes only from (a) an owner pre-approval that covers the exact candidate (the Q162 day-scoped consent record, broker-resolved), or (b) the owner's own answer to the consent prompt. Neither a Tier 2 brief nor the agent may stand in for it."
+## S1 — Exact rule and trust boundary
+1. Ignore agent-supplied consent for authority, including granted, relay and declined. Keep its schema temporarily for provider call-card compatibility, but never copy it into the authoritative consent decision. An owner rejection is the host’s rejection, never a model argument.
+2. After existing authorization, canonical identity, explicit base and candidate checks, the broker FIRST attempts Q162 broker-resolved pre-approval using its existing helpers. A valid reservation dispatches START with broker-selected granted and NO host permission assertion/prompt. Preserve reserve/finalize, lineage ownership, Q167/Q168/Q172 and no-refund behavior.
+3. Otherwise an eligible ordinary candidate may proceed only after the trusted plugin awaits the OWNER’S host_review_start permission prompt for THIS invocation. Only that successful assertion permits the plugin to attach its internal one-call approval evidence and submit granted. Missing/rejected/unavailable approval is never granted.
+4. Broker ignores raw granted without the internal evidence and refuses before provider START, grant or acknowledgement. No reservation plus no valid internal evidence yields typed CONSENT_OWNER_REQUIRED. A plugin-side rejection/unavailable assertion yields CONSENT_OWNER_DECLINED / CONSENT_OWNER_UNAVAILABLE; no provider call and no lineage ownership write occurs.
+5. Q108 compatibility is an explicit restriction, not an amendment: chain/staged binding failure, unknown/unlabelled/foreign chain, expired/revoked/exhausted label and last-slot loser remain typed CONSENT_* refusals, WITHOUT an interactive fallback. S0’s committed clone namespace never falls back to an ordinary project. S1 reservations remain synchronous and paid per start. The ordinary candidate owner-button path must not convert these hard refusals into prompts. Pre-approval store corruption/unwritable state is also a hard failure, never a prompt.
+6. A successful provider terminal acknowledgement remains a separate existing lifecycle operation. It is NOT consent and is never invoked to manufacture or bypass a missing START grant.
 
-The Q120 U4b incident described in Q173 is the motivating evidence, not a new request to repeat that already-accepted review. This D1 is a proposed implementation contract, NOT an implementation or an approval of manual gates. No live configuration or credential was inspected.
+Accepted trust model: S17 owner-reviewed/installed plugin is trusted to tell the truth about the host assertion. The broker does NOT cryptographically verify the button. A plugin-only field distinguishes the trusted tool path from raw model consent at that interface; it is NOT authentication against an arbitrary same-user socket client. A malicious host process or compromised plugin able to send raw broker requests can forge a claim; that is outside this owner-accepted boundary. Do not describe schema omission or a nonce as cryptographic proof. Retain sandbox socket isolation, tool admission and codemode:false; never introduce a raw broker-payload tool.
 
-Verified current path:
-- opencode/plugins/lib/tool-runtime.ts:196 defines relay|granted|declined. opencode/plugins/lib/tool-specs-review-capture.ts:77 admits caller consent; :83 awaits ctx.ask; :85-89 sends the caller arguments to reviewStart.
-- broker/src/validation.ts:1219-1228 allowlists reviewStart.consent; :1669-1674 validates its enum, not who supplied it. There is no broker-authenticated owner answer in that value.
-- broker/src/sdd-service.ts:737-745 authorizes dispatch and requires explicit baseRef; :765-792 obtains direct/chain reservations. :773-789 currently burns a moved-head reservation but falls back. :813 copies caller consent; :818-823 overrides it ONLY when a reservation exists. Thus no reservation + agent consent:"granted" reaches the runtime as granted.
-- broker/src/review-consent.ts:985-1026 reserves a matching server-resolved direct candidate synchronously and writes RESERVED; reserveReviewConsent is the corresponding stored-chain-label path. Existing record/list/revoke operations authenticate ownerProof, not session-name absence (:1144-1162 shows record).
-- broker/src/sdd-runtime.ts:1295-1319 maps reviewStart to provider review start and consent to --consent; :885-923 performs pinned preflight, START and Q167 post-START HEAD check. The provider gets the string granted, not the identity of the person who chose it.
-- broker/src/sdd-service.ts:951-964 gates acknowledge-approved through gateCapture, then forwards lineage/target/expectedRevision/token. gateCapture at :373-406 and recordEstablishedLineage at :414-442 implement existing lineage ownership. These gates do not independently prove who answered START consent.
-- Host ask is not an owner receipt: tool-runtime.ts:23 types it as Promise<unknown>; the start handler discards its result. opencode/plugins-v2/lib/v2-adapter.ts:86-106 adapts it to assertPermission; neither adapter adds an owner-authenticated broker payload. A permitted host tool invocation is not proof that the owner answered this candidate's native-review consent.
-- broker/src/owner-auth.ts:10-43 documents the existing credential isolation and bounded proof replay window; :415-435 signs operation/payload/timestamp; :439-473 verifies it. Credential access, not a TTY or session spelling, is the existing positive owner boundary.
-- broker/src/server.ts:294-310 exempts owner consent operations from session touching; :1003-1008 dispatches them. role-policy.ts:201 classifies those operations HOST_ADMIN_STRUCTURED.
+## S2 — Minimal in-call flow, binding and refusal
+Use reviewStart itself for a bounded two-phase exchange; do not add an agent-visible consent tool.
+A. The shared handler snapshots an explicit allowlist of public START arguments plus host-derived directory/session/agent. Do not spread arbitrary execute input. Explicitly drop consent and every internal approval field, including when a test invokes execute directly and bypasses schema parsing.
+B. Call reviewStart with those sanitized arguments and no hostApproval. Broker tries pre-approval FIRST. Success returns the normal provider result immediately; the handler must not ask afterwards.
+C. If an otherwise valid ordinary candidate needs owner approval, return a broker-owned local discriminated refusal/continuation, not a fabricated provider envelope: kind=owner_consent_required, code=CONSENT_OWNER_REQUIRED, approvalID and approvalContext. No provider START or grant occurs. This is a typed refusal to start, not a successful review. Other CONSENT_* outcomes are terminal and must not enter this branch.
+D. approvalContext is broker-resolved canonical projectID/root, explicit baseRef AND resolved full base commit, exact candidate/target and targetEvidence, projection, committedOnly/workspaceOverlay, untracked policy/inventory/selection, selected lenses/reason, and the complete semantic START binding. Bind originating host session/agent and chain/stage identity when applicable. Preserve opaque provider tokens byte-for-byte. Broker may use existing read-only identity/preflight helpers, never START-with-relay to obtain prompt data. If exact candidate/scope cannot be established, refuse instead of showing a guess.
+E. Broker holds approvalID -> immutable context, pending state, originating session/agent and a short expiry in bounded process memory (10 minutes; maximum 256 pending entries; overflow typed refusal). ID is correlation, not a bearer credential. Restart invalidates it. No persisted consent-format change is needed.
+F. Plugin builds host_review_start prompt ONLY from that broker context, awaits the assertion and retains a local approved marker ONLY on success. It then makes ONE reviewStart request with the exact saved arguments, consent: granted and internal hostApproval: {approvalID}. This field is absent from the model schema and assembled after public input filtering. No approval object enters tool output.
+G. Broker first validates any supplied internal ID against the exact session/agent/arguments and freshly resolved candidate before doing anything that could fund an altered request. Changed/missing/expired/consumed IDs refuse with CONSENT_APPROVAL_INVALID or CONSENT_APPROVAL_STALE. Retain normal pre-approval priority for a still-valid request; consume/invalidate the ID regardless of which legitimate authority funds it, so an owner-button answer cannot later be replayed. Otherwise consume pending ID synchronously BEFORE provider dispatch. There is no await between final single-use check and consumption. Duplicate/reentrant submissions can dispatch at most once.
+H. Any changed base/candidate/target/scope, provider failure, socket timeout, lost result or retry ends this approval’s utility. Do not automatically resend an approved request. A later tool invocation starts at A, with a fresh ID and fresh owner assertion if no pre-approval exists. Never cache an approved boolean by session/project/target; never treat a previous approval or provider lineage as a reusable grant.
+I. Rejecting/unavailable ask does not send the granting request. Discard local evidence in finally; broker pending entry expires unusable to the model. No cancellation endpoint is necessary.
+J. Q167 mismatch after START retains its existing refusal/reservation burn; no new claim that Q173 fixes the documented commit-freeze residual.
 
-## 2. Mechanism and exact rule
+## S3 — Host approval semantics, UI and policy
+The supported host contract is assertion-style: normal fulfillment (normally void) means the host allowed THIS assertion; thrown/rejected promise means denial/failure. Do NOT test truthiness: a successful void is not false. Conversely do NOT accept an explicit false or arbitrary answer-shaped object as approval under Promise<unknown>.
+Normalize supported adapter completion to an internal approved sentinel only AFTER awaiting the real host API; unexpected result shapes fail closed. No catch may convert denial/unavailability to fulfillment. Share the normalized rule between V1 and V2 without changing unrelated tools’ approval behavior.
 
-The broker, never the plugin or model, chooses whether a START is authorized:
-1. Preserve existing dispatch authorization, payload allowlists, canonical project resolution, explicit baseRef, Q168 base matching and Q162 direct/chain candidate resolution.
-2. First attempt the existing broker-resolved Q162 reservation. Do not take a label, candidate, approval boolean or proof from an agent to replace this resolution. A valid reservation is sufficient without an interactive answer.
-3. Otherwise, a granted dispatch requires a matching broker-held owner-answer request in answered-granted state. No such answer means typed CONSENT_OWNER_REQUIRED; never forward the caller's granted value, and never silently fall back to an unconsented START.
-4. A request is issued by the broker after read-only candidate/preflight resolution. It contains a random opaque public request ID, originating session and host-bound role, canonical project identity/root, exact resolved candidate identity, resolved base commit, provider target/targetEvidence/projection and other applicable preflight evidence, and the complete validated START options. Include chain/stage identity when broker-resolved and supported. Hash a deterministic canonical representation; never normalize opaque provider tokens or construct target evidence.
-5. A caller changing any bound semantic field must not match that request. Resolve/check live candidate evidence again before dispatch and retain provider target/evidence at freeze; never bless a changed candidate by rewriting an answered request.
-6. Pending requests are broker-memory-only, scoped to the broker instance, bounded in count and lifetime (proposed 10 minutes), and deduplicated for the same session plus exact binding while pending. Restart invalidates them. IDs are not bearer grants. Keep terminal state until expiry so an answer/proof replay cannot resurrect an answered, declined, consumed or invalidated request.
-7. Owner answer authenticates the request ID, its binding digest and answer through a distinct operation-bound HMAC using the existing isolated owner credential. Use a separate answer-proof preimage/domain; do not change legacy Q162 record/list/revoke signed bytes. The owner reads and sees the broker-held binding before signing the answer.
-8. Agent-start resumption uses the same validated arguments and session. The broker finds the matching answered request internally; no new caller ownerProof, owner boolean or bearer capability field is needed on reviewStart. Accepting consent:"granted" syntactically is not authorization; it only reaches provider argv when the broker supplies an authenticated source.
-9. Consume the answered request synchronously before the first provider-granted dispatch await. Two concurrent resumes cannot spend it twice. Provider failure, ownership-write failure or candidate movement after consumption does not refund it. Do not debit Q162 consent as well as the owner answer for one START.
-10. A declined answer never grants. Caller decline may continue through the existing non-grant path; a decline cannot be treated as permission to perform an otherwise unauthorized START. Read-only status/assessment remains available.
-11. No ownership registration, external-lens marker, CONSUMED success or usable acknowledgement continuation may result from a refused start. Preserve gateCapture's session/lineage/revision checks and exact provider acknowledgement forwarding. A request ID or owner proof must never substitute for a provider acknowledgement token.
+V1: ctx.ask rejection must escape before the approval sentinel and granting request; always stays empty and no remembered/session-wide approval is accepted.
+V2: ctx.permission.assert -> deps.assertPermission -> ctx.ask must preserve rejection end-to-end; the shared handler awaits it before creating evidence. The current adapter promise forwarding is useful and must be retained, not replaced with fire-and-forget.
+The proof is execution order plus tests of the REAL handler through both adapters, including a deferred assertion: zero granting requests while pending; exactly one only after successful completion; zero after rejection or unexpected false.
 
-The owner prompt here is a broker consent prompt about the exact preflight-bound START, not an invented provider consent envelope. Obtain evidence through existing read-only provider status/preflight; do not call provider START merely to manufacture an interactive fallback. If exact binding cannot be established, refuse with CONSENT_CANDIDATE_MISMATCH and no grant/START; do not invent a provider field. This preserves Q108's no-reservation/no-START requirement.
+Prompt headline MUST begin: "REVIEW CONSENT — OWNER ONLY — host_review_start".
+Text MUST say: "Approve only this review START; not sandbox_apply, host apply, commit, standing consent, or future retries. Tier 2 must not answer this prompt."
+Show exact canonical project/root; requested base and full resolved base SHA; full candidate commit/target and provider target evidence; committed/workspace/staged scope; untracked inclusion/exclusion/selection; lens scope and one-call nature. For a staged display include stored chain/label and N.M/ref/result when S0 supplies it, never inferred agent labels.
+Do not replace identities with tokenDigest. Metadata alone does not prove the owner saw it: populate the host’s supported rendered fields/resources and verify the actual V1/V2 prompt. If the renderer truncates/hides required identity, refuse or make the full host-rendered details inspectable before approval; do not claim success from an ask-builder unit test.
 
-## 3. Owner UX and typed refusal
+V2 configuration requirement: opencode/plugins-v2/config-fragments/sandbox-permissions.jsonc MUST keep host_review_start on ask, not allow, wildcard/default allow, or a later per-agent/resource allow override. V1 source parity applies to opencode/config-fragments/sandbox-permissions.jsonc.
+Add source configuration regression validation in broker/tests/v2-config-fragments.test.ts: exact start=ask, no effective overriding allow in applicable role fragments; mutation to allow, deletion or overriding allow MUST fail. Check derived/effective installed rules during owner installation/readback too; static source checks do not establish runtime policy.
+--auto / yolo / blanket approval / remembered allow cannot count as an owner-button answer. The recorded V2 --auto control is NOT owner-consent proof. Activation requires a host mode that actually prompts this permission per call; if the host cannot enforce ask under its active settings, mark this grant channel unavailable and fail closed rather than trusting bare assertion fulfillment.
 
-New owner CLI grammar:
-  sandboxctl consent-answer <absolute-projectDir> <requestID> granted
-  sandboxctl consent-answer <absolute-projectDir> <requestID> declined
+Important existing ordering caveat: host-tool-approval.ts:5-12 describes an outer permission layer before execute in addition to ctx.ask. Moving ctx.ask alone does NOT prove no prompt on pre-approved calls. Verify the pinned real host’s registration/execution behavior. Route approval through the explicit deferred assertion so the broker reservation check executes first; do not change effective host_review_start to allow to suppress an outer prompt. If the deployed V1 host necessarily prompts before handler entry, V1 does not satisfy no-prompt parity: keep it unsupported for Q173 activation until that host can defer the gate, rather than weakening policy or claiming parity from shared source. V2 needs the same real ordering proof.
 
-These are PROPOSED commands, not commands available on the baseline. The command authenticates an owner-only read of the pending request, displays canonical project, originating session, exact candidate/base, scope/options and evidence digest, then asks for confirmation of the displayed answer. It signs the answer only after confirmation and sends it to a new owner-only reviewConsentAnswer operation. A separate reviewConsentRequestRead operation authenticates the initial read with an operation-bound proof; its result contains no credential or proof. Both stay outside session-touch processing, and neither is an agent tool. The CLI exits nonzero on malformed IDs, mismatch, expiry or replay. No --yes/agent bypass is introduced.
+## S4 — Tier 2 and Q108 integration
+Tier 2’s standing permission is ONLY sandbox_apply, never host_review_start consent. The distinctive OWNER ONLY headline and explicit not-sandbox_apply text make routing identifiable; no generic approval summary may obscure it.
+A Tier 2 brief, proceed, review-required instruction, advisor result, model granted or terminal native-review acknowledgement supplies no approval.
+On a consent refusal, stop/report the exact code and identity to Tier 2; do not auto-answer, relabel, re-arm, retry to evade refusal or toggle review mode.
+Q108 pre-approved staged starts remain unattended and use S0 broker stage binding plus S1 reserve/finalize slots unchanged. Do not spend a daily slot merely to discover a prompt, refund failed reservations, add free same-lineage retries or change owner-only record/list/revoke.
 
-The master meanwhile receives:
-  code: "policy"
-  message: "Native review requires the owner's answer (CONSENT_OWNER_REQUIRED). Run: sandboxctl consent-answer <projectDir> <requestID> granted"
-
-The actual response substitutes validated, shell-quoted projectDir and the generated ID; never execute this rendered command through a shell. The master reports the refusal and command to the owner, then waits; it must not interpret Tier 2 advice as an answer or retry in a loop. The owner can instead use the same command with declined. After owner confirmation, the owner tells the master to resume, and the master repeats the identical START once. The broker supplies granted from its private answer state, consumes it and returns the ordinary provider result/continuation; native lifecycle and acknowledgement remain unchanged.
-
-Use typed PolicyError with code "policy" and stable machine reason in the message, consistent with policy.ts:53-58 and server.ts:1197-1211, rather than pretending uppercase codes already exist in the wire union. Required reasons:
-- CONSENT_OWNER_REQUIRED: no valid matching pre-approval or owner answer.
-- CONSENT_REQUEST_INVALID: unknown/malformed ID, wrong project/session, invalid binding.
-- CONSENT_REQUEST_EXPIRED: expired or previous-broker request.
-- CONSENT_REQUEST_USED: answered/consumed/declined request replay.
-- CONSENT_CANDIDATE_MISMATCH: candidate/base/options/preflight binding changed.
-Existing OWNER_PROOF_REQUIRED/INVALID/STALE remain for failed owner authentication. Never echo proofs or secrets. Refusal must precede provider grant/acknowledge; unauthorized START must also not be dispatched as an interactive fallback.
-
-## 4. Why not the alternatives?
-
-- Host-tool approval ask: can enforce host permission but currently produces no broker-verifiable owner identity/candidate receipt. Treating successful return as native consent trusts the plugin/agent path and conflates permission with consent; a new authenticated host protocol would be a larger change.
-- Caller consent/granted, owner:true, sessionID:"sandboxctl", Tier 2 instruction or a TTY: all agent-suppliable or not positive owner evidence. None meets the rule.
-- Public random challenge alone, bearer approval token returned to the agent, or reusable signed granted boolean: copying/replaying it authorizes another dispatch unless bound and consumed server-side. The existing 120-second HMAC freshness window alone is explicitly not single-use.
-- New credential/token issuer: unnecessary secret lifecycle and deployment burden; reuse existing owner credential isolation and constant-time verification.
-- Provider-only fix: the verified provider argv exposes consent choices, not an authenticated owner-answer channel. There is no demonstrated provider contract that distinguishes an agent selecting granted from an owner selecting it. Do not invent one or modify gentle-ai from this task.
-- Reusing consent-record for every interactive answer: broadens an immediate exact-candidate answer into a day-scoped label/record operation and inherits its replay semantics; preserve Q162 separately.
-
-## 5. Compatibility and residuals
-
-Q162 pre-approval semantics, local-day expiry, canonical worktree project IDs, arm/event history and failed-reservation no-refund remain unchanged. Remove the current no-match/moved-head interactive fallback: no valid reservation or answer means typed refusal. Preserve explicit-base refusal before spending, Q168 negotiated-base check and Q167 installed pre/post START checks. Q167 A→B→A identical-tree provenance remains a documented provider-contract residual, not solved by this work.
-
-Q108 S0 and S1 follow Q173. S0 must resolve exact broker clone/project/chain/stage attempt before reserve and must return no reservation on failure, never revive an interactive fallback. S1's fresh-store synchronous budget/slot reservation plugs into the same broker authorization decision; exhausted/unmatched budget does not grant or START. This change neither implements staged clone binding nor adds review budgets, and adds no agent-settable stage metadata.
-
-Threat boundary remains the sandbox confinement and inaccessible owner credential. An unconfined same-UID process that can read that credential is outside this protection; mode 0600 alone is not isolation. Existing credential-root checks must remain. Existing Q162 proof replay residual is not silently claimed fixed. Pending request flooding is bounded; restart/expiry may require a new owner answer. A human can still approve the wrong displayed candidate; the broker authenticates the act and exact technical binding, not semantic understanding. No host apply/commit authority is granted.
-
-## 6. Two implementation slices / exact allowed edit surfaces
-
-A — broker enforcement and owner-answer protocol, approximately 385 authored additions+deletions: 200 implementation, 165 regression tests, 20 docs, reusing existing transport/consent fixtures.
-- broker/src/review-consent.ts
-- broker/src/owner-auth.ts
+## S5 — Allowed future implementation edit surfaces
+No edits are authorized in this D1 dispatch.
+Proposed implementer allowlist (owner-protected S17 paths remain manual-review/install only):
 - broker/src/sdd-service.ts
 - broker/src/types.ts
 - broker/src/validation.ts
-- broker/src/server.ts
-- broker/src/role-policy.ts
+- broker/src/sdd-runtime.ts (only reuse/expose read-only exact candidate/preflight binding needed for prompt; preserve provider argv)
+- opencode/plugins/lib/tool-runtime.ts
+- opencode/plugins/lib/tool-specs-review-capture.ts
+- opencode/plugins/lib/host-tool-approval.ts
+- opencode/plugins-v2/lib/v2-adapter.ts
+- opencode/plugins-v2/sandbox-tools.ts
+- opencode/config-fragments/sandbox-permissions.jsonc
+- opencode/plugins-v2/config-fragments/sandbox-permissions.jsonc
+- broker/tests/q173-host-review-consent.test.ts (new real-handler/broker tests)
+- broker/tests/v2-adapter.test.ts
+- broker/tests/v2-config-fragments.test.ts
+- broker/tests/host-tool-approval.test.ts
+- broker/tests/q170-review-start-target-evidence.test.ts (retain token round-trip with new internal approval)
 - broker/tests/review-consent.test.ts
-- broker/tests/review-consent-transport.test.ts
+- broker/tests/v2-host.test.ts (existing supported gated host harness only)
 - docs/config-manifest-host-tools.md
+- docs/upgrades/opencode-v2-install-checklist.md
+- odd/tasks/q173-agent-consent-grant.md (replace rejected mechanism with owner-approved r3/evidence)
+No CLI, owner-auth, persisted consent store/budget/stage implementation, live config, install script, profile, systemd or threat-model edits. If runtime binding requires another source file, return the precise required surface to Tier 2 before writing it.
 
-B — owner CLI and complete owner/master workflow, approximately 360 authored additions+deletions: 100 CLI, 220 parser/transport/end-to-end tests, 40 docs.
-- cli/sandboxctl
-- broker/tests/sandboxctl-consent-args.test.ts
-- broker/tests/sandboxctl-consent-e2e.test.ts
-- docs/config-manifest-host-tools.md
+## S6 — RED first and done-means
+Implementer observes behavioral RED before fixes; reviewer does not run tests on the unapplied diff.
+Reuse real Q170 handler/socket fixtures and broker consent fixtures; stub only host prompt/provider boundaries. Every negative case needs a same-harness successful control. Assert typed result, provider START/grant/acknowledge counts, ownership writes and consent/audit bytes.
 
-Serialized slices: shared docs have one owner; B depends on A's protocol. No new source files or broader surfaces are implicitly authorized. Runtime argv construction and provider are unchanged; enforcement occurs before the existing runtime seam. Estimates are forecasts, not permission to omit binding checks/tests; return to Tier 2 if reuse cannot keep each coherent slice below approximately 400 authored lines.
+R1. No stored consent; model sends granted through V1 and V2, host rejects: zero START, zero provider grant, zero acknowledgement, no ownership and unchanged audit. Also direct broker granted without hostApproval refuses; unknown/forged internal fields supplied through actual model schema OR directly into execute cannot mint evidence.
+R2. No pre-approval; owner assertion pending then approves: zero provider calls until completion, exactly one START afterward with trusted granted and unchanged provider tokens/base/targetEvidence. Verify full prompt identity and session/agent binding through both adapters.
+R3. Owner rejects by thrown permission.rejected; unavailable/missing host assertion; explicit false/unexpected result; cancellation: each returns typed refusal, no granting request/provider START/acknowledge, no fallthrough. A normal void completion is the positive control.
+R4. Real valid Q162 direct and labelled-chain records: START once, assertion spy count ZERO, correct RESERVED/terminal state and existing pin/failure behavior. Real host trace must also show zero prompts before execution; a synthetic handler spy alone is insufficient.
+R5. Successful owner approval then provider throw/lost response/retry: next tool invocation with no new owner approval cannot START. New owner approval succeeds. Duplicate internal ID, wrong session/agent, modified base/candidate/target/evidence/projection/untracked scope, expired ID and broker restart all refuse; assert at-most-once dispatch and unchanged refusal-side audit. Deferred concurrent duplicate submission proves no single-use race.
+R6. Missing/unlabelled/foreign chain, revoked/expired/missing records and moved HEAD: typed refusal with zero prompt/provider calls. After S0/S1 land, their exact bad-binding/exhausted/last-slot tests remain unchanged and show no interactive bypass.
+R7. Config validator passes source ask fixtures and fails independent allow/missing/override mutations. Actual pinned host test rejects without approval and succeeds after a genuine owner answer, showing exact prompt text; --auto cannot be presented as this proof. Pre-approved actual host run shows no prompt.
+R8. Retain Q167/Q168/Q172/Q170 regressions; ordinary read-only STATUS and bound existing lineage acknowledgement still work without becoming grant channels.
 
-No plugin-path change is necessary for this design: existing schema remains compatible and broker ignores caller granted as authority. V2 imports the shared tool table (opencode/plugins-v2/sandbox-tools.ts:17-18), rather than owning another consent schema. Therefore install-user-files-v2 is NOT a prerequisite for these slices. If implementation changes shared plugin descriptions/schema anyway, that is an explicit surface expansion requiring review and install-user-files-v2 before activation; do not silently include it. Deploy matched broker+CLI and restart broker by the owner-approved procedure; agents do not install or approve manual gates.
+Implementer runs from broker/: bun test tests/q173-host-review-consent.test.ts tests/v2-adapter.test.ts tests/v2-config-fragments.test.ts tests/host-tool-approval.test.ts tests/q170-review-start-target-evidence.test.ts tests/review-consent.test.ts; then bun test; then repository-required bun build --target=bun src/main.ts. Report actual RED/GREEN and failures/skips. Gated real-host tests only in a supported environment; record unavailable proof as pending, never run/install to fabricate it. Interactive host rendering/owner-button and effective-policy proof remain owner deployment checks if not automatable.
 
-## 7. Required RED first, then GREEN evidence
-
-Use real public broker/socket requests and existing fixture helpers; provider spies count exact operations and capture argv. RED is the behavioral assertion failing on baseline, not a missing symbol/fixture error. No tests/builds were run by this D1 worker.
-
-A1. Registered orchestrator sends consent:"granted" with no matching owner record/answer: typed CONSENT_OWNER_REQUIRED, zero provider START/grant/acknowledge, no lineage ownership/CONSUMED. Repeat with ctx.ask-equivalent permission allowed and invented sandboxctl/unseen session names. Direct raw socket is the bypass regression; no plugin schema-only test suffices. Read-only preflight/status may run.
-
-A2. Positive Q162 direct exact-commit and stored-chain-label pre-approvals reach provider with granted exactly once and retain reservation-before-dispatch, CONSUMED/CONSUME_FAILED and no-refund behavior. Cross-project, expired, revoked, wrong candidate, unlabelled/unknown chain and moved-head cases refuse without unconsented START. Test state/event bytes, not only result strings.
-
-A3. Obtain pending request through refused START; authenticate request-read and answer using the fixture owner credential; same originating session repeats identical START and succeeds once with broker-supplied granted. Before the answer it must still refuse. Owner answer does not invoke provider itself. Ordinary provider ownership, bound status/capture and acknowledge continue for the accepted lineage.
-
-A4. Replay exact signed answer, answer an already-answered/consumed request, and race two same-binding resumes: zero extra provider grant/START, exactly one spend. Pair with valid first answer/resume. Declined, expired, unknown and restart-invalidated requests never grant. Failed provider dispatch stays consumed; no accidental Q162 double debit.
-
-A5. Change candidate commit, base, target/evidence, project, session, chain, lenses or untracked/scope options after owner answer: CONSENT_CANDIDATE_MISMATCH/REQUEST_INVALID, zero provider grant and no usable ownership. Valid unchanged request is the positive control. Preserve Q167 persistent same-tree different-commit refusal and its explicitly parked A→B→A test.
-
-A6. Attempt acknowledge against the refused start's purported/foreign lineage: existing ownership gate refuses before runtime acknowledge; positive control completes the properly authorized lineage with exact provider tokens. No new general acknowledgement permission or manual-gate certification.
-
-B1. Real CLI parser accepts exactly the proposed absolute-project/ID/answer grammar; rejects missing/extra/invalid arguments before socket use. Owner confirmation displays the broker-held binding and refusal/abort sends no answer. Proof binds operation, ID, digest and granted vs declined; tampering any field fails without changing state. Old absent-extension Q162 proof vectors remain byte-identical.
-
-B2. Full owner command request-read → confirm → signed answer → master identical START flow through real broker transport. Verify owner operations do not touch the sandboxctl session store; agent credentials cannot read/answer. No credential/proof appears in stdout/stderr/logs. Repeat after broker restart and assert old request cannot authorize.
-
-Implementer obligations: from broker/, run affected review-consent and sandboxctl-consent test files, the full bun test suite and the repository's compilation check, reporting actual results. Retain Q167/Q168/Q172 regressions and tests of unchanged existing commands. D1 and Tier 4 are read-only; Tier 4 with SECURITY reviews the unapplied diff before owner commit/install. Do not run gated suites on unsupported environments.
-
-## 8. Delivery and risk
-
-Done means broker refusal is demonstrated before any unauthorized provider grant/acknowledge; exact owner pre-approval and owner answer both work, with replay/wrong-candidate refusal proven. Gate 0–10 sign-off, owner commit, deployment and live verification are the owner's actions, not outcomes this D1 can certify. Keep the two slices on the stated feature branch and route through OpenCode implementation, Codex Tier 4 SECURITY and the normal owner/native-review procedure.
-
-Risk: high — item 2 (S17 consent/security boundary), item 3 (broker/CLI consent contract), item 4 (single-use answer consumption ordering). No persisted Q162 format migration is proposed; pending answers disappear fail-closed on restart.
+## Delivery estimate, deployment and residuals
+Estimate approximately 850 authored additions+deletions including tests/docs, excluding generated installed copies; do NOT force this into one ~400-line slice.
+A (~350): broker fail-closed authority selection and one-call pending binding, with real broker RED/GREEN tests. Intermediate deployment stays fail-closed; do not activate partial broker/plugin pairing.
+B (~320): shared handler/prompt and V1/V2 assertion integration, with real handler rejection/approval/retry tests.
+C (~180): effective-permission mutation checks, host harness, compatibility regressions and deployment documentation. Serialized dependent slices, not parallel writers; re-estimate with Tier 2 if actual coherent units exceed budget.
+Codex Tier 4 with SECURITY reviews the complete unapplied boundary change before owner commit. Owner performs commits/native review/merge through normal policy, installs matched plugin bytes using install-user-files-v2, restarts broker AND OpenCode, and reads back effective policy and prompt behavior. Shared V1 library changes are copied into the V2 deployment by that installer; editing source alone does not activate them. V1 parity is required before claiming V1 supported, not inferred from shared code. No worker self-certifies gates 0–10.
+Residuals: trusted plugin/host can lie; user-same-UID socket clients are not cryptographically distinguished; host auto-allow/session grants and invisible prompt fields defeat bare assertion trust; candidate movement must still fail Q167 checks, whose documented freeze residual is not solved here. Fail closed on unsupported host/config/UI rather than replace the button with a CLI.
+Risk: high, item 2 (S17 consent/security boundary), item 3 (broker/tool contract), item 4 (single-use concurrent consumption). No persisted Q162 migration or owner-auth mechanism change.
 
 ## Key Learnings
-1. A successful host permission assertion is not a broker-verifiable owner consent receipt.
-2. Single-use consent needs broker-side consumption in addition to authenticated fresh owner proofs.
-3. Q108 must reuse Q173 refusals rather than restore unconsented interactive START fallback.
-
+1. Awaiting an assertion preserves thrown denial but does not authenticate caller consent.
+2. V2 permission allow rules and automatic approval can bypass an interactive owner button.
+3. A plugin-only approval field is a trusted-interface assertion rather than cryptographic broker proof.
+4. Q108 staged consent failures must remain no-prompt refusals under the redesigned ordinary owner-button path.
