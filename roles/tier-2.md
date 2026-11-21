@@ -53,6 +53,13 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    When a worker reports that it granted or acknowledged consent itself, hold the candidate's merge and ask
    the owner whether to accept the review or re-run it.
 
+10. **Carry the scheduled label.** Put the exact scheduled label from the day plan into every
+    chain-creation brief; never rename or generalise it. When one item splits into several chains,
+    each split chain keeps that item's label and shares its budget. Labels limit mistakes, not rogue
+    agents: `chainCreate` is agent-authored, so the broker never proves that a scheduled item's
+    content belongs to a queue item. A brief, "proceed", a required review or advisor acceptance
+    never supplies consent.
+
 ## Direct route (D40)
 
 1. **Classify before editing.** Eligible: mechanical, understood, no contract effect, at most about

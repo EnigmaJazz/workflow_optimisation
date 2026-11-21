@@ -33,14 +33,14 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "1ca9844b4692d106554e2b7160e3df7804fb3087bb16c99c0b83ec9902bf2196"
+CURRENT_PROMPT_SHA256 = "13c73b091846ca57e83d60bfc508a8323b8917f89303b3febd1a82e889872d53"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
 # Q151 moved `advisor-spec-post` to LongCat 2.0 and `advisor-evidence` to Muse Spark 1.3 Contributor.
 # Q157 rewrote the planner description/prompt and the pm-odd, pm-systematic and advisor-spec-pre prompts.
 # 2026-11-20 owner seats: planner, the four 4R lens pairs and the routine verifier (model, variant, label).
-NONPROMPT_CONFIG_SHA256 = "abca575c37305421abd480283fc69386bd1ca1f797c74503c7eea3edec9d2c36"
+NONPROMPT_CONFIG_SHA256 = "61db44e47301a5632becce37fb79a450fdef61ef19f6f7412f2c7b6d32da462e"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",
