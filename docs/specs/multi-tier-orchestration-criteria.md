@@ -24,13 +24,13 @@ Sources: [Tier 2](multi-tier-orchestration.md) (D1–D24, sections 3–14); [adv
 |---|---|---|---|---|
 | S1 | A1 | workflow_optimisation | The usage ledger has an owner-selected repository. | Owner decision naming the repository. |
 | S2 | A1 | workflow_optimisation | The ledger records usage per tier per day. | Ledger fixture covering Tiers 1–5. |
-| S3 | A1 | workflow_optimisation | Claude Code usage includes each session’s plan-limit window. | One-day Claude baseline artifact. |
-| S4 | A1 | workflow_optimisation | OpenAI subscription usage is attributed by tier. | One-day Codex/ChatGPT baseline artifact. |
+| S3 | A1 | workflow_optimisation | Claude Code usage includes each session’s plan-limit window. | One-week Claude baseline artifact (7 consecutive local dates). |
+| S4 | A1 | workflow_optimisation | OpenAI subscription usage is attributed by tier. | One-week Codex/ChatGPT baseline artifact (7 consecutive local dates). |
 | S5 | A1 | workflow_optimisation | Antigravity usage is recorded from owner-reported counts per use. | Baseline artifact containing an owner-reported use. |
 | S6 | A1 | workflow_optimisation | Existing OpenCode metering is attributed by repository/stage. | Meter output for a named repository/stage. |
 | S7 | A1 | workflow_optimisation | Advisor calls appear in Claude usage accounting. | Ledger entry for an advisor call. |
 | S8 | A1 | workflow_optimisation | Jev calls appear in TypeSafe usage accounting. | Ledger entry for a Jev call. |
-| S9 | A1 | workflow_optimisation | A representative day has a measured feasibility estimate for every subscription. | One-day baseline with per-subscription feasibility calculations. |
+| S9 | A1 | workflow_optimisation | A representative week with weekday spread has a measured feasibility estimate for every subscription. | One-week baseline (seven consecutive local dates) with per-subscription feasibility calculations and weekday totals. |
 | S10 | A1 | workflow_optimisation | Tier 2 downgrades a model before its measured subscription threshold is reached. | Threshold-crossing test using the measured baseline. |
 | S11 | A1 | workflow_optimisation | Tier 2 skips optional Tier 3 before its measured subscription threshold is reached. | Optional-Tier-3 threshold test using the measured baseline. |
 

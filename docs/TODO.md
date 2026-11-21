@@ -2236,7 +2236,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   - the `CLAUDE.md` rewrite replacing the advisory-only rule for Claude Code (spec OPEN-7);
   - the Paperclip spike, testing OPEN-10 first, then the Orca transport (spec section 12, item 1);
   - the Tier 3 prompt flow: Tier 2 drafts, the owner reviews and pastes (spec D12);
-  - the usage ledger and a one-day baseline per subscription (spec section 10, OPEN-14);
+  - the usage ledger and a one-week baseline per subscription (spec section 10, OPEN-14);
   - the Jev input-size check (spec section 9);
   - the Jev plan-comparison gate and the advisor step before delegation (spec D17, D18, section 9);
   - the per-role wording of the minimality principles (spec D19, section 14).
@@ -2250,8 +2250,8 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Owner decisions (2026-11-08):** (1) OPEN-6 provider terms: an agent prepares a cited per-provider summary and the owner decides and signs; owner's working belief, to be checked against the quotes, is that only Google prohibits direction by another agent; a silent clause is not permission. (2) Attach path: host-side only (Orca launches Tier 5; Paperclip reads published state or a host-side bridge calls its REST API; Paperclip never launches or attaches to a CLI); no nono profile change and no sandbox-to-Paperclip access; the OPEN-11 Engram probe runs separately, read-only, and any profile change is a later owner decision. (3) Install location is deferred until the README review says which options are real; the README review (download, S36/S44) starts now and is read-only.
 
 ### Q120. Usage ledger and one-week baseline per subscription (Track A; D6, D25, OPEN-14)
-- **Status:** IN PROGRESS (2026-11-20, owner: "progressing with q120"). Worktree `~/ai-workspace/worktrees/workflow_optimisation/q120-usage-ledger`, branch `feat/q120-usage-ledger` from workflow `main` `cd0f84d`. Steps: Tier 2 initial plan with Opus review (advisor ladder trigger 3), Codex spec (D1), then a workflow master. Was: PLANNED. **Prerequisites:** none. **Source:** owner, 2026-11-08.
-- **Description:** Metering first (D6 makes feasibility a gate). Build the ledger in `workflow_optimisation`, capture a one-day baseline per subscription, and feed the numbers to Q103 and Q112.
+- **Status:** CODE MERGED (2026-11-20, U1-U4a at `d57becb`); live baseline week 2026-11-23..29 pending, thresholds wait for it. Worktree `~/ai-workspace/worktrees/workflow_optimisation/q120-usage-ledger`, branch `feat/q120-usage-ledger` from workflow `main` `cd0f84d`. Steps: Tier 2 initial plan with Opus review (advisor ladder trigger 3), Codex spec (D1), then a workflow master. Was: IN PROGRESS (2026-11-20, owner: "progressing with q120"); was: PLANNED. **Prerequisites:** none. **Source:** owner, 2026-11-08.
+- **Description:** Metering first (D6 makes feasibility a gate). Build the ledger in `workflow_optimisation`, capture a one-week baseline (7 consecutive local dates) per subscription, and feed the numbers to Q103 and Q112.
 - **Owner decisions (2026-11-08):** (1) baseline runs one week, not one day, because usage differs by weekday; thresholds wait for it. (2) Ingest `opencode.db` for what it covers; Sol is moving out of OpenCode (external review) and Luna's use is low, so the OAuth blind spot is accepted for the rest; the planner and `gentle-ai-verify` seats are on Sol today and need a new model when it moves (queue separately; Q99 assumes Sol on the verifier). (3) Threshold authority: an agent prepares the usage review with evidence and the owner approves any limit in the daily review of the work; no limit changes without it.
 
 ### Q121. Tier 3 prompt flow (Track A; D12)

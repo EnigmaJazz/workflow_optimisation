@@ -254,28 +254,22 @@ data. The input size limits above apply here too.
 
 ## 10. Usage monitoring and feasibility
 
-Requirement D6. Today only OpenCode is metered (`~/.local/state/opencode-go-proxy/proxy.sqlite` and
-`~/.local/share/opencode/opencode.db`). No meter exists for Claude Code, Codex or Antigravity, and
-the ChatGPT-plan usage of the Sol and Luna seats is unmeasured. The OpenCode Go pool was reported 99%
-used until 9 November in the model-allocation review dated 2026-10-28 (a week-old figure, to be
-re-measured).
+Requirement D6. The Q120 ledger meters the sources below. V2 `opencode.db` rows are ingested by scalar projection from `session_message`; `providerID=opencode-go` is excluded because the Go proxy is authoritative for both Go and Claude Code backends. Quota percentages come from proxy `usage_polls`, Codex `rate_limits`, and Claude statusline stamps; direct `google` and `deepseek` API spend is recorded as `cost_usd`; Antigravity and Jev remain manual. One residual blind spot stays honest: ChatGPT-plan OAuth seats are only partly observable, and Sol is moving out of OpenCode. The OpenCode Go pool was reported 99% used until 9 November in the model-allocation review dated 2026-10-28; that dated figure is preserved as history and is superseded by sampled quota.
 
 | Subscription | Tiers | Metered today | Needed |
 |---|---|---|---|
-| Claude (Code) | 1, 2, 2s | No | Per-session usage and the plan limit window |
-| OpenAI (Codex, ChatGPT plan) | 4, and the Planner/luna seats today | No | Same, split by tier |
-| Google (Antigravity) | 3 | No (manual by design) | Owner-reported count per use |
-| OpenCode Go pool and proxy | 5 | Yes | Keep; attribute by repo and stage |
+| Claude (Code) | 1, 2, 2s | Token usage from JSONL; 5-hour and 7-day percentage stamps from the statusline | Exact reset boundaries; percentages are point samples, so increases are lower bounds |
+| OpenAI (Codex, ChatGPT plan) | 4, and the Planner/luna seats today | Codex token usage and `rate_limits`; V2 scalar projection for OAuth-served calls | Split by tier; the ChatGPT-plan seats stay partly observable, and Sol is moving out |
+| Google (Antigravity) | 3 | Antigravity is manual by design; direct `google` API spend is measured (`cost_usd`) | Owner-reported count per use; no quota percentage |
+| DeepSeek (direct API) | — | Measured `cost_usd` from proxy rows | Cost-only; no quota percentage |
+| OpenCode Go pool and proxy | 5 | Proxy token rows and `usage_polls` 5h/7d/month percentages and caps | Keep; attribute by repo and agent |
+| TypeSafe Jev | advisor steps | Manual `record` per call | No automatic source; keep manual entries |
 
-Required outputs: a usage ledger per tier per day, a per-subscription feasibility estimate for one
-representative day, and thresholds that make Tier 2 downgrade a model or skip optional Tier 3
-before a limit is reached. Paperclip's cost-events API is a candidate sink but does not read
-subscription quotas itself.
+Required outputs: a usage ledger per tier per day, a per-subscription feasibility estimate over a representative week (seven consecutive local dates with weekday spread), and thresholds taken from that measured week so Tier 2 downgrades a model or skips optional Tier 3 before a limit is reached. Paperclip's cost-events API is a candidate sink but does not read subscription quotas itself.
 
-Advisor calls (D18) draw on Claude usage and Jev calls (D17, section 9) are metered by TypeSafe; both
-belong in the ledger.
+Advisor calls (D18) draw on Claude usage and Jev calls (D17, section 9) are metered by TypeSafe; both belong in the ledger.
 
-No numeric budget is set here; it must come from a measured baseline.
+No numeric budget is set here; it must come from the measured one-week baseline.
 
 ## 11. Open decisions and conflicts
 
@@ -308,7 +302,7 @@ No numeric budget is set here; it must come from a measured baseline.
    OPEN-10): record cost-events and tickets for one real task across two repos, with Orca launching
    every agent. Confirms or kills sections 7 and 10.
 2. An Engram reachability probe from the `opencode-v2-secure` profile (OPEN-11).
-3. A one-day usage baseline per subscription, to turn section 10 into numbers.
+3. A one-week usage baseline per subscription (seven consecutive local dates), to turn section 10 into numbers.
 4. One end-to-end stage using the existing staging chain, with Codex writing the spec and the Planner
    on a new model, to prove the handoff artifacts in section 6.
 5. A Jev calibration run on past stages, to set the section 9 thresholds.
