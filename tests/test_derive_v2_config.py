@@ -121,8 +121,16 @@ class Checks(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertIn("worker", warnings[0])
 
-    def test_the_real_intended_allow_is_the_orchestrators_review_start(self):
-        self.assertEqual(self.m.INTENDED_APPROVAL_ALLOWS, {("gentle-orchestrator", "host_review_start")})
+    def test_no_agent_is_intended_to_allow_an_approval_tool(self):
+        # Owner 2026-11-22 (Q173 S3): the orchestrator's host_review_start is "ask", so no allow is intended.
+        self.assertEqual(self.m.INTENDED_APPROVAL_ALLOWS, set())
+
+    def test_an_orchestrator_review_start_allow_now_warns(self):
+        config = {"permission": {"host_review_start": "deny"},
+                  "agent": {"gentle-orchestrator": {"permission": {"host_review_start": "allow"}}}}
+        warnings = self.m.check_rules(config, {"host_review_start": True})
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("gentle-orchestrator", warnings[0])
 
     def test_ask_or_deny_for_approval_tools_gives_no_warning(self):
         config = {"permission": {"tool_plain": "deny", "tool_asks": "deny"}, "agent": {"a": {"permission": {"tool_asks": "ask"}}}}

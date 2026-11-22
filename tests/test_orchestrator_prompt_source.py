@@ -41,7 +41,7 @@ CURRENT_PROMPT_SHA256 = "1ca9844b4692d106554e2b7160e3df7804fb3087bb16c99c0b83ec9
 # Q157 rewrote the planner description/prompt and the pm-odd, pm-systematic and advisor-spec-pre prompts.
 # 2026-11-20 owner seats: planner, the four 4R lens pairs and the routine verifier (model, variant, label).
 # 2026-11-22 owner seat swap: Sol and Astra moved to the 6.2 model ids.
-NONPROMPT_CONFIG_SHA256 = "ebe5050ee3189f0e17719e9829e06389d33ebb967e0f489c1ea85b9be2deae31"
+NONPROMPT_CONFIG_SHA256 = "c10ef04158fe4ca59da2dc8b7e34b5d68193e2b6987329e1fa8f92527ed80ac8"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",

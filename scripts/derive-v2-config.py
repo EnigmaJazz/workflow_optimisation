@@ -94,9 +94,10 @@ def scan_tools(sandbox_repo):
     return tools
 
 
-# (agent, approval tool) pairs the owner decided should be allowed outright even though V2 will not prompt for them
-# (owner, 2026-10-30: the orchestrator starts native reviews itself). Anything else that allows an approval tool is reported.
-INTENDED_APPROVAL_ALLOWS = {("gentle-orchestrator", "host_review_start")}
+# (agent, approval tool) pairs the owner decided should be allowed outright even though V2 will not prompt for them.
+# Empty: the owner reversed the 2026-10-30 orchestrator host_review_start allow on 2026-11-22 (Q173 S3 requires "ask"
+# for every agent that can call it). Anything that allows an approval tool is reported.
+INTENDED_APPROVAL_ALLOWS = set()
 
 
 def check_rules(config, tools, intended=None):

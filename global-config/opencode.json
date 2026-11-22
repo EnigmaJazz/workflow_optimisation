@@ -900,7 +900,7 @@
         "host_test_run": "allow",
         "host_review_assess": "allow",
         "host_review_diff_read": "allow",
-        "host_review_start": "allow",
+        "host_review_start": "ask",
         "host_review_materialize": "allow",
         "host_review_pipeline_run": "allow",
         "host_review_persist": "ask",

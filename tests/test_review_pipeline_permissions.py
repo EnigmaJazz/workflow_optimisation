@@ -50,7 +50,7 @@ REVIEW_CAPTURE_NON_GOALS = {
         "host_git_commit": "ask",
         "host_git_push": "ask",
         "host_sandbox_result_install": "ask",
-        "host_review_start": "allow",
+        "host_review_start": "ask",
         "host_review_materialize": "allow",
         "host_review_persist": "ask",
         "host_review_validate": "ask",
@@ -694,7 +694,8 @@ class ReviewPipelinePermissionTests(unittest.TestCase):
         gated = self.verifier.split("const gatedHostMutations=[", 1)[1].split("]", 1)[0]
         self.assertIn(f'"{PIPELINE_RUN}"', gated)
         self.assertIn(f'"{PERSIST}"', gated)
-        self.assertIn('name!=="host_review_start"', self.verifier)
+        self.assertNotIn('name!=="host_review_start"', self.verifier)
+        self.assertNotIn("ORCHESTRATOR_HOST_REVIEW_START_NOT_ALLOW", self.verifier)
         self.assertIn('name!=="host_review_materialize"', self.verifier)
         self.assertIn(f'name!=="{PIPELINE_RUN}"', self.verifier)
         self.assertIn("hostReviewPipelineRunExceptionFailures", self.verifier)
