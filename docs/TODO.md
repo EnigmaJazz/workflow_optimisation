@@ -2597,7 +2597,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Route:** S17 broker, OpenCode master, Codex Tier 4 with SECURITY, owner commit, native review, merge, broker restart. Risk high.
 
 ### Q176. Broker leaks one file descriptor per session-state write (EMFILE)
-- **Status:** QUEUED (owner approved 2026-11-22). Runs after Q173 slice C, before Q174.
+- **Status:** DISPATCHED (2026-11-22): master term_b5fe7739, worktree sandboxctl-exit, branch fix/q176-state-fd-leak from 4111943c. Was: QUEUED (owner approved), before Q174.
 - **Problem:** `SessionStore.persist` (`broker/src/state.ts:140-155`) opens the temp file with `openSyncForSync` to fsync it and never closes the descriptor; `renameSync` then unlinks the old inode, so every state write leaks one fd. Broker pid 2395595 (up from 2026-11-21 12:27) reached 4096/4096 fds, 4032 on deleted `sessions/ses_*.json` (up to 477 per file); every sandbox and host_review_* call failed with EMFILE until the owner restarted the broker 2026-11-22 10:58. Found by the workflow session, cause confirmed by sandbox Tier 2.
 - **Done means:** the fsync descriptor is closed in a `finally` on every path (fsync failure included); same review of any other `openSync` in `broker/src` without a matching close; a regression test that performs many persists and asserts the process fd count (`/proc/self/fd`) does not grow, with a positive control. Risk medium (broker availability). Route: S17, OpenCode master, Codex Tier 4, owner commit, native review, merge, broker restart.
 
