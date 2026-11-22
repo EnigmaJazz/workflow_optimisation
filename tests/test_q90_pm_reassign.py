@@ -112,7 +112,7 @@ class PmSeatGate(unittest.TestCase):
 
     def test_each_pm_on_an_openai_model_is_rejected(self):
         for name in PMS:
-            for model in ("openai/gpt-6.1-sol", "openai/gpt-6-luna"):
+            for model in ("openai/gpt-6.2-sol", "openai/gpt-6-luna"):
                 with self.subTest(agent=name, model=model):
                     mutated = copy.deepcopy(self.agents)
                     mutated[name]["model"] = model

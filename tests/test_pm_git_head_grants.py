@@ -11,8 +11,8 @@ SOURCE_PATH = REPO / "global-config" / "opencode.json"
 SCRIPT_PATH = REPO / "scripts" / "derive-v2-config.py"
 PM_NAMES = ("pm-odd", "pm-systematic")
 MUSE_MODEL = "opencode-go/muse-spark-1.3-contributor"
-SOL_MODEL = "openai/gpt-6.1-sol"
-ASTRA_MODEL = "openai/gpt-6-astra"
+SOL_MODEL = "openai/gpt-6.2-sol"
+ASTRA_MODEL = "openai/gpt-6.2-astra"
 
 
 def load_deriver():
@@ -85,7 +85,7 @@ class PMGitHeadGrants(unittest.TestCase):
             self.assertNotIn(
                 f"{name}-astra",
                 derived["agent"],
-                "V2 Astra aliases are Sol-only: the base model must be openai/gpt-6.1-sol.",
+                "V2 Astra aliases are Sol-only: the base model must be openai/gpt-6.2-sol.",
             )
 
     def test_sol_pm_aliases_preserve_the_host_git_head_grant(self):

@@ -205,7 +205,7 @@ const leafAgents=__LEAF_AGENTS__;
 const handoff=__HANDOFF_TEXT__;
 const identityNeedles=__IDENTITY_NEEDLES__;
 const familyPairs=[["general","gentle-orchestrator"],["gentle-ai-worker","gentle-ai-verify"],["pm-odd","odd-apply"],["pm-systematic","gentle-ai-worker"]];
-const familyModel=(family)=>family==="gpt"?"openai/gpt-6.1-sol":family==="deepseek"?"opencode-go/deepseek-v4.1-flash":family==="glm"?"opencode-go/glm-5.3-flash":family==="muse"?"opencode-go/muse-spark-1.3-contributor":"synthetic/no-family";
+const familyModel=(family)=>family==="gpt"?"openai/gpt-6.2-sol":family==="deepseek"?"opencode-go/deepseek-v4.1-flash":family==="glm"?"opencode-go/glm-5.3-flash":family==="muse"?"opencode-go/muse-spark-1.3-contributor":"synthetic/no-family";
 const independentRuntime={
   "general":{model:"openai/gpt-6-luna"},
   "gentle-orchestrator":{model:"opencode-go/deepseek-v4.1-flash"},

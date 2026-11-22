@@ -62,8 +62,8 @@ class GrokSeatPolicy(unittest.TestCase):
         inventory = [{"name": "gentle-ai-verify", "category": ""},
                      {"name": "ordinary-agent", "category": ""},
                      {"name": "review-refuter", "category": ""}]
-        source = {"gentle-ai-verify": "openai/gpt-6.1-sol", "ordinary-agent": "openai/gpt-6.1-sol",
-                  "review-refuter": "openai/gpt-6.1-sol"}
+        source = {"gentle-ai-verify": "openai/gpt-6.2-sol", "ordinary-agent": "openai/gpt-6.2-sol",
+                  "review-refuter": "openai/gpt-6.2-sol"}
         target = "opencode-go/grok-4.7"
         self.assertEqual(self.reachable_failures({}, inventory, {"enabled": True, "startProviders": ["openai"],
                             "agentFallbackModels": {"gentle-ai-verify": target}}, source),
@@ -79,7 +79,7 @@ class GrokSeatPolicy(unittest.TestCase):
         target = "opencode-go/grok-4.7"
         self.assertEqual(self.reachable_failures({}, [{"name": "ordinary-agent", "category": ""}],
                             {"enabled": True, "startProviders": ["anthropic"], "fallbackModel": target},
-                            {"ordinary-agent": "openai/gpt-6.1-sol"}), [])
+                            {"ordinary-agent": "openai/gpt-6.2-sol"}), [])
 
     def test_deployed_agent_outside_inventory_grok_fallback_is_rejected(self):
         target = "opencode-go/grok-4.7"
@@ -90,17 +90,17 @@ class GrokSeatPolicy(unittest.TestCase):
                          [f"GROK_REACHABLE_SEAT: pm-odd={target} (fallback)"] )
 
     def test_reviewed_profile_model_is_a_fallback_source(self):
-        systematic = {"profiles": {"reviewed": {"agents": {"repo-research-analyst": {"model": "openai/gpt-6.1-sol"}}}}}
+        systematic = {"profiles": {"reviewed": {"agents": {"repo-research-analyst": {"model": "openai/gpt-6.2-sol"}}}}}
         inventory = [{"name": "repo-research-analyst", "category": ""}]
         fallback = {"enabled": True, "startProviders": ["openai"],
-                    "fallbackModels": {"openai/gpt-6.1-sol": "opencode-go/grok-4.7"}}
+                    "fallbackModels": {"openai/gpt-6.2-sol": "opencode-go/grok-4.7"}}
         self.assertEqual(self.reachable_failures(systematic, inventory, fallback, {}),
                          ["GROK_REACHABLE_SEAT: repo-research-analyst=opencode-go/grok-4.7 (fallback)"])
         safe = {"enabled": True, "startProviders": ["openai"],
-                "fallbackModels": {"openai/gpt-6.1-sol": "deepseek/deepseek-flash"}}
+                "fallbackModels": {"openai/gpt-6.2-sol": "deepseek/deepseek-flash"}}
         self.assertEqual(self.reachable_failures(systematic, inventory, safe, {}), [])
         gated = {"enabled": True, "startProviders": ["opencode-go"],
-                 "fallbackModels": {"openai/gpt-6.1-sol": "opencode-go/grok-4.7"}}
+                 "fallbackModels": {"openai/gpt-6.2-sol": "opencode-go/grok-4.7"}}
         self.assertEqual(self.reachable_failures(systematic, inventory, gated, {}), [])
 
     def policy_failures(self, agents):
@@ -147,7 +147,7 @@ class GrokSeatPolicy(unittest.TestCase):
         self.assertEqual(self.policy_failures({"asi-review-refuter": {"model": "opencode-go/grok-4.7"}}), [])
 
     def test_provider_catalog_entry_is_not_scanned_as_an_agent(self):
-        config = {"agent": {"ordinary-agent": {"model": "openai/gpt-6.1-sol"}},
+        config = {"agent": {"ordinary-agent": {"model": "openai/gpt-6.2-sol"}},
                   "provider": {"opencode-go": {"models": {"grok-4.7": {"name": "Grok 4.7"}}}}}
         self.assertEqual(self.policy_failures(config["agent"]), [])
 

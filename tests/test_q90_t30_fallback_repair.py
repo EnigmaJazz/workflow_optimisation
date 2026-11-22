@@ -25,8 +25,8 @@ HY4 = "opencode-go/hy4"
 RETIRED_MIMO = "opencode-go/mimo-v2.6-flash"
 MUSE = "opencode-go/muse-spark-1.3-contributor"
 MINIMAX_M31 = "opencode-go/minimax-m3.1-flash"
-SOL = "openai/gpt-6.1-sol"
-ASTRA = "openai/gpt-6-astra"
+SOL = "openai/gpt-6.2-sol"
+ASTRA = "openai/gpt-6.2-astra"
 # opencode-go/claude-haiku-5-5 left every seat on 2026-11-20 (routine verifier -> claude-agent/haiku).
 REMOVED_SOURCES = ("opencode-go/minimax-m3", "opencode-go/claude-haiku-5-5")
 VALIDATOR_SEATS = ("review-validator", "asi-review-validator")

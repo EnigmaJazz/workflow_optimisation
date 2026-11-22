@@ -13,8 +13,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 PLUGIN = REPO / "global-config" / "plugins" / "astra-sol-upgrade.ts"
-SOL = {"providerID": "openai", "id": "gpt-6.1-sol"}
-ASTRA = {"providerID": "openai", "id": "gpt-6-astra", "variant": "xhigh"}
+SOL = {"providerID": "openai", "id": "gpt-6.2-sol"}
+ASTRA = {"providerID": "openai", "id": "gpt-6.2-astra", "variant": "xhigh"}
 
 RUNNER = """
 const mod = await import(%s)

@@ -306,8 +306,8 @@ def apply_v2_secret_read_policy(config):
 
 
 # Mirrors global-config/plugins/astra-sol-upgrade.ts (tests/test_derive_v2_config.py pins the two together).
-ASTRA_SOL_MODEL = "openai/gpt-6.1-sol"
-ASTRA_MODEL = "openai/gpt-6-astra"
+ASTRA_SOL_MODEL = "openai/gpt-6.2-sol"
+ASTRA_MODEL = "openai/gpt-6.2-astra"
 ASTRA_VARIANT = "xhigh"
 ASTRA_SUFFIX = "-astra"
 ASTRA_IMPLEMENTATION_NAMES = ("general", "jd-fix-agent", "design-iterator", "bug-reproduction-validator", "pr-comment-resolver", "systematic-implementer")

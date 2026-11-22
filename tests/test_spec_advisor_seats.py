@@ -20,7 +20,7 @@ CONFIG = json.loads((REPO / "global-config" / "opencode.json").read_text(encodin
 FALLBACK = json.loads((REPO / "global-config" / "rate-limit-fallback.json").read_text(encoding="utf-8"))
 AGENTS = CONFIG["agent"]
 
-SOL, LUNA = "openai/gpt-6.1-sol", "openai/gpt-6-luna"
+SOL, LUNA = "openai/gpt-6.2-sol", "openai/gpt-6-luna"
 EVIDENCE_MODEL = "opencode-go/muse-spark-1.3-contributor"
 MUTATION = ("edit", "write", "bash", "sandbox_apply", "sandbox_copy_in", "sandbox_copy_out", "sandbox_discard", "sandbox_finish",
             "host_plan_write", "host_gate_verdict", "host_task_mark", "ctx_memory")
@@ -105,7 +105,7 @@ class SpecAdvisors(unittest.TestCase):
 
     def test_high_risk_verifier_stays_on_sol_and_off_grok(self):
         # Grok on the verifier used 10% of the weekly allowance in one run (2026-11-01).
-        self.assertEqual(AGENTS["gentle-ai-verify"]["model"], "openai/gpt-6.1-sol")
+        self.assertEqual(AGENTS["gentle-ai-verify"]["model"], "openai/gpt-6.2-sol")
         grok = sorted(n for n, a in AGENTS.items() if "grok" in str(a.get("model", "")))
         self.assertEqual(grok, ["asi-review-refuter", "review-refuter"])
 

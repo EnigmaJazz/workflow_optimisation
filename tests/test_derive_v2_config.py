@@ -413,18 +413,18 @@ class V2AstraAliases(unittest.TestCase):
     def setUp(self):
         self.m = load()
 
-    def agent(self, model="openai/gpt-6.1-sol", **extra):
+    def agent(self, model="openai/gpt-6.2-sol", **extra):
         return {"model": model, "mode": "subagent", "description": "d", "permission": {"sandbox_write": "allow"}, **extra}
 
     def test_a_sol_subagent_gets_a_hidden_alias_on_the_astra_model_with_its_own_rules(self):
         config = {"agent": {"advisor": self.agent()}}
         notes = self.m.add_v2_astra_aliases(config)
         alias = config["agent"]["advisor-astra"]
-        self.assertEqual((alias["model"], alias["variant"], alias["hidden"]), ("openai/gpt-6-astra", "xhigh", True))
+        self.assertEqual((alias["model"], alias["variant"], alias["hidden"]), ("openai/gpt-6.2-astra", "xhigh", True))
         self.assertEqual(alias["permission"], {"sandbox_write": "allow"})  # the base's grant survives
         self.assertIsNot(alias["permission"], config["agent"]["advisor"]["permission"])  # a copy, not a shared object
         self.assertEqual(alias["description"], "d — selectable Astra upgrade")
-        self.assertEqual(config["agent"]["advisor"]["model"], "openai/gpt-6.1-sol")
+        self.assertEqual(config["agent"]["advisor"]["model"], "openai/gpt-6.2-sol")
         self.assertIn("advisor-astra", notes[0])
 
     def test_the_same_agents_are_excluded_as_by_the_plugin(self):
@@ -446,7 +446,7 @@ class V2AstraAliases(unittest.TestCase):
         self.assertEqual(config, before)
 
     def test_the_v2_object_model_shape_is_understood(self):
-        config = {"agent": {"adv": self.agent(model={"providerID": "openai", "id": "gpt-6.1-sol"})}}
+        config = {"agent": {"adv": self.agent(model={"providerID": "openai", "id": "gpt-6.2-sol"})}}
         self.m.add_v2_astra_aliases(config)
         self.assertIn("adv-astra", config["agent"])
 

@@ -323,9 +323,9 @@ class AgentsShimDerived(unittest.TestCase):
         self.assertEqual([r["permission"] for r in debug["permission"]], ["task", "task"])
 
     def test_the_model_variant_is_emitted_at_the_top_level_where_the_checker_reads_it(self):
-        debug = self.debug(self.agent([], {"id": "gpt-6.1-sol", "providerID": "openai", "variant": "high"}))
+        debug = self.debug(self.agent([], {"id": "gpt-6.2-sol", "providerID": "openai", "variant": "high"}))
         self.assertEqual(debug["variant"], "high")
-        self.assertEqual(debug["model"], {"providerID": "openai", "modelID": "gpt-6.1-sol"})
+        self.assertEqual(debug["model"], {"providerID": "openai", "modelID": "gpt-6.2-sol"})
         self.assertNotIn("variant", self.debug(self.agent([], {"id": "m", "providerID": "p"})))
 
 

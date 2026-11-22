@@ -131,7 +131,7 @@ ANCHOR_MANIFEST=(
   "workflow.route-skill.route-statement~$ROUTER_SKILLS_SOURCE/workflow-route/SKILL.md~global-config/skills/workflow-route/SKILL.md~workflow-odd-secure"
   "workflow.session-decisions.shell~$ROUTER_SKILLS_SOURCE/workflow-route/references/session-decisions.md~global-config/skills/workflow-route/references/session-decisions.md~Fish shell"
   "workflow.session-decisions.coding-model~$ROUTER_SKILLS_SOURCE/workflow-route/references/session-decisions.md~global-config/skills/workflow-route/references/session-decisions.md~gentle-ai-worker-local"
-  "workflow.session-decisions.astra~$ROUTER_SKILLS_SOURCE/workflow-route/references/session-decisions.md~global-config/skills/workflow-route/references/session-decisions.md~openai/gpt-6.1-sol"
+  "workflow.session-decisions.astra~$ROUTER_SKILLS_SOURCE/workflow-route/references/session-decisions.md~global-config/skills/workflow-route/references/session-decisions.md~openai/gpt-6.2-sol"
   "workflow.session-decisions.4r-lanes~$ROUTER_SKILLS_SOURCE/workflow-route/references/session-decisions.md~global-config/skills/workflow-route/references/session-decisions.md~GENTLE_AI_REVIEW_CONTEXT"
   "workflow.session-decisions.reviewability-budget~$ROUTER_SKILLS_SOURCE/workflow-route/references/session-decisions.md~global-config/skills/workflow-route/references/session-decisions.md~authored_patch_bytes"
   "workflow.session-decisions.upstream-lifecycle~$ROUTER_SKILLS_SOURCE/workflow-route/references/session-decisions.md~global-config/skills/workflow-route/references/session-decisions.md~last_synced_at"
@@ -311,7 +311,7 @@ else
 
   # Q26: this chain's positive coverage is now contractual tokens in the
   # ANCHOR_TOKENS table above; only the negative absence guard remains here.
-  if ! grep -q -- "frontend-dev.*=.*openai/gpt-6.1-sol" "$WORKFLOW" 2>/dev/null; then
+  if ! grep -q -- "frontend-dev.*=.*openai/gpt-6.2-sol" "$WORKFLOW" 2>/dev/null; then
     echo "   ok: no frontend-dev premium model is hard-coded in the recipe"
   else
     fail "workflow hard-codes a frontend-dev premium model instead of deferring to opencode.json"

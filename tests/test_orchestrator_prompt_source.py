@@ -40,7 +40,8 @@ CURRENT_PROMPT_SHA256 = "1ca9844b4692d106554e2b7160e3df7804fb3087bb16c99c0b83ec9
 # Q151 moved `advisor-spec-post` to LongCat 2.0 and `advisor-evidence` to Muse Spark 1.3 Contributor.
 # Q157 rewrote the planner description/prompt and the pm-odd, pm-systematic and advisor-spec-pre prompts.
 # 2026-11-20 owner seats: planner, the four 4R lens pairs and the routine verifier (model, variant, label).
-NONPROMPT_CONFIG_SHA256 = "abca575c37305421abd480283fc69386bd1ca1f797c74503c7eea3edec9d2c36"
+# 2026-11-22 owner seat swap: Sol and Astra moved to the 6.2 model ids.
+NONPROMPT_CONFIG_SHA256 = "ebe5050ee3189f0e17719e9829e06389d33ebb967e0f489c1ea85b9be2deae31"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",

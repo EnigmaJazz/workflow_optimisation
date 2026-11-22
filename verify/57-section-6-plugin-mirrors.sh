@@ -137,7 +137,7 @@ if [ ! -f "$ASTRA_PLUGIN_SOURCE" ]; then
   fail "Astra Sol-upgrade plugin source missing: $ASTRA_PLUGIN_SOURCE"
 else
   ASTRA_SOURCE_OK=1
-  for marker in 'SOL_MODEL = "openai/gpt-6.1-sol"' 'ASTRA_MODEL = "openai/gpt-6-astra"' 'ASTRA_SUFFIX = "-astra"' 'isImplementationRoute' 'systematic-implementer' 'bug-reproduction-validator'; do
+  for marker in 'SOL_MODEL = "openai/gpt-6.2-sol"' 'ASTRA_MODEL = "openai/gpt-6.2-astra"' 'ASTRA_SUFFIX = "-astra"' 'isImplementationRoute' 'systematic-implementer' 'bug-reproduction-validator'; do
     if ! grep -Fq -- "$marker" "$ASTRA_PLUGIN_SOURCE"; then
       fail "Astra Sol-upgrade plugin source is missing required marker: $marker"
       ASTRA_SOURCE_OK=0

@@ -32,7 +32,7 @@ class RoutineVerifier(unittest.TestCase):
         self.assertEqual(AGENTS[ROUTINE]["tools"]["sandbox_apply"], False)
 
     def test_prompt_matches_except_the_model_label(self):
-        routine = AGENTS[ROUTINE]["prompt"].replace("claude-agent/haiku", "gpt-6.1-sol")
+        routine = AGENTS[ROUTINE]["prompt"].replace("claude-agent/haiku", "gpt-6.2-sol")
         self.assertEqual(routine, AGENTS[HIGH]["prompt"])
         self.assertIn("claude-agent/haiku", AGENTS[ROUTINE]["prompt"])
         self.assertIn("claude-agent/haiku", AGENTS[ROUTINE]["description"])

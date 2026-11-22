@@ -455,8 +455,8 @@ if (compatibleRuntimeProfiles.size===0) {
   console.log(`   ok: runtime Systematic routing matches reviewed profile candidate(s): ${[...compatibleRuntimeProfiles].join(",")}`)
 }
 
-const SOL_MODEL="openai/gpt-6.1-sol"
-const ASTRA_MODEL="openai/gpt-6-astra"
+const SOL_MODEL="openai/gpt-6.2-sol"
+const ASTRA_MODEL="openai/gpt-6.2-astra"
 const ASTRA_SUFFIX="-astra"
 function isImplementationRoute(name) {
   return name==="general" ||
@@ -932,7 +932,7 @@ else {
           const agentRequirements=cfg.agentRequiredCapabilities && typeof cfg.agentRequiredCapabilities==="object" && !Array.isArray(cfg.agentRequiredCapabilities)?cfg.agentRequiredCapabilities:{}
           const activeFallbackText=JSON.stringify({agentRules,exact,providerRules,global:cfg.fallbackModel})
           if (/gpt-5\.6-(sol|luna)/.test(activeFallbackText)) fail("OPENAI_V6_FALLBACK_MIGRATION_INCOMPLETE: retired Sol/Luna active chain")
-          for (const migrated of ["openai/gpt-6.1-sol","openai/gpt-6-luna"]) {
+          for (const migrated of ["openai/gpt-6.2-sol","openai/gpt-6-luna"]) {
             if (supportedModels.has(migrated) && !hasOwn(exact,migrated)) fail(`OPENAI_V6_EXACT_FALLBACK_MISSING: ${migrated}`)
           }
           const astraChain=Array.isArray(exact[ASTRA_MODEL])?normalizedRule(exact[ASTRA_MODEL],"FALLBACK_ASTRA",ASTRA_MODEL):[]

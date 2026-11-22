@@ -20,7 +20,7 @@ except ImportError:  # run as a script from tests/
 REPO = Path(__file__).resolve().parent.parent
 PLUGIN = REPO / "global-config" / "plugins" / "astra-sol-upgrade.ts"
 VERIFIER = REPO / "verify-workflow.sh"
-SOL = "openai/gpt-6.1-sol"
+SOL = "openai/gpt-6.2-sol"
 ACTORS = [f"{prefix}review-{role}" for prefix in ("", "asi-")
           for role in ("risk", "resilience", "readability", "reliability", "refuter", "validator")]
 

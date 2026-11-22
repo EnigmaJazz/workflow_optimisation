@@ -8,8 +8,8 @@
  * plugin-owned agent definitions.
  */
 
-const SOL_MODEL = "openai/gpt-6.1-sol"
-const ASTRA_MODEL = "openai/gpt-6-astra"
+const SOL_MODEL = "openai/gpt-6.2-sol"
+const ASTRA_MODEL = "openai/gpt-6.2-astra"
 const ASTRA_VARIANT = "xhigh"
 const ASTRA_SUFFIX = "-astra"
 
