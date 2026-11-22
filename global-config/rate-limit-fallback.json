@@ -632,7 +632,7 @@
         ]
       }
     ],
-    "opencode-go/longcat-2.0": [
+    "opencode-go/longcat-2.5": [
       {
         "providerID": "deepseek",
         "modelID": "deepseek-flash",

@@ -729,10 +729,10 @@
       }
     },
     "advisor-spec-post": {
-      "description": "Read-only specification advisor on OpenCode Go LongCat 2.0 — post-code",
+      "description": "Read-only specification advisor on OpenCode Go LongCat 2.5 — post-code",
       "hidden": false,
       "mode": "subagent",
-      "model": "opencode-go/longcat-2.0",
+      "model": "opencode-go/longcat-2.5",
       "permission": {
         "edit": "deny",
         "write": "deny",
@@ -1875,7 +1875,7 @@
         "sandbox_grep": true,
         "sandbox_diff": true
       },
-      "model": "opencode-go/longcat-2.0",
+      "model": "opencode-go/longcat-2.5",
       "permission": {
         "edit": "deny",
         "write": "deny",
@@ -3115,8 +3115,8 @@
             "cache_read": 0.3
           }
         },
-        "longcat-2.0": {
-          "name": "LongCat-2.0",
+        "longcat-2.5": {
+          "name": "LongCat-2.5",
           "provider": {
             "api": "http://127.0.0.1:8788/v1"
           },

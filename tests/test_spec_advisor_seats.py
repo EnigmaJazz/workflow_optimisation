@@ -72,7 +72,7 @@ def spec_advisor_phase_host_gaps(prompt):
 class SpecAdvisors(unittest.TestCase):
     def test_specification_advisors_use_distinct_go_models_and_shared_evidence(self):
         expected = {"advisor-spec-pre": "opencode-go/qwen3.7-plus",
-                    "advisor-spec-post": "opencode-go/longcat-2.0"}
+                    "advisor-spec-post": "opencode-go/longcat-2.5"}
         for name, model in expected.items():
             with self.subTest(name=name):
                 seat = AGENTS[name]
@@ -197,10 +197,10 @@ class OpenCodeGoPreSeats(unittest.TestCase):
 
     def test_every_advisor_pre_post_pair_uses_distinct_models(self):
         expected = {
-            "spec": ("opencode-go/qwen3.7-plus", "opencode-go/longcat-2.0"),
+            "spec": ("opencode-go/qwen3.7-plus", "opencode-go/longcat-2.5"),
             "design": ("opencode-go/qwen3.8-flash", "opencode-go/qwen3.7-plus"),
             "security": ("opencode-go/ling-3.1-flash", "opencode-go/qwen3.7-plus"),
-            "integration": ("opencode-go/longcat-2.0", "opencode-go/glm-5.3-flash"),
+            "integration": ("opencode-go/longcat-2.5", "opencode-go/glm-5.3-flash"),
             "testing": ("opencode-go/glm-5.3-flash", "opencode-go/qwen3.8-flash"),
             "maintainability": ("opencode-go/glm-5.3-flash", "opencode-go/ling-3.1-flash"),
         }

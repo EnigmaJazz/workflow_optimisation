@@ -34,7 +34,7 @@ SEATS = {
     "asi-review-reliability": ("opencode-go/qwen3.7-plus", "high"),
     "review-validator": ("opencode-go/hy4", None),
     "asi-review-validator": ("opencode-go/hy4", None),
-    "advisor-integration-pre": ("opencode-go/longcat-2.0", None),
+    "advisor-integration-pre": ("opencode-go/longcat-2.5", None),
     "advisor-integration-post": ("opencode-go/glm-5.3-flash", "high"),
     "advisor-maintainability-pre": ("opencode-go/glm-5.3-flash", "high"),
     "advisor-testing-post": ("opencode-go/qwen3.8-flash", None),
@@ -43,7 +43,7 @@ SEATS = {
 ABSENT = tuple(name for name, (_, variant) in SEATS.items() if variant is None)
 READABILITY = ("review-readability", "asi-review-readability")
 MUSE = ("opencode-go/muse-spark-1.3-contributor", "high")
-REPLACEMENTS = ("opencode-go/longcat-2.0", "opencode-go/hy4",
+REPLACEMENTS = ("opencode-go/longcat-2.5", "opencode-go/hy4",
                 "opencode-go/qwen3.8-flash", "opencode-go/ling-3.1-flash")
 REVIEW_SEATS = (
     "review-risk", "review-resilience", "review-readability", "review-reliability",

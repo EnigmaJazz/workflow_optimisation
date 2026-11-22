@@ -149,7 +149,7 @@ const SUPPORTED_VARIANT_TARGETS = Object.freeze({
   "opencode-go/qwen3.8-max": Object.freeze([]),
   "opencode-go/kimi-k2.7-code": Object.freeze([]),
   "opencode-go/longcat-2.5-free": Object.freeze([]),
-  "opencode-go/longcat-2.0": Object.freeze([]),
+  "opencode-go/longcat-2.5": Object.freeze([]),
   "opencode-go/hy4": Object.freeze([]),
   "google/gemini-flash-latest": Object.freeze([]),
 })
