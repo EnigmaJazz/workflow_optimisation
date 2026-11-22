@@ -1,0 +1,5 @@
+# Q177 Codex Tier 4 r1 (APPROVE)
+
+Dispatch ctx_1dd750806f4d, message msg_b5921321bc4c (seq 823), 2026-11-22.
+
+APPROVE: reviewed the whole four-file git diff HEAD (+179/-31) against odd/tasks/q177-base-tree-binding.md, found no change-caused blockers, and confirmed the real-tree fixtures and Tier 2-reported RED on dea55ac. SECURITY: broker/src/sdd-service.ts:1096-1118 checks raw lowercase 40-hex shape and exact equality against broker-resolved identity.baseCommit^{tree} using argv-vector git, never a provider token; both negotiation sites (:1220, :1265) share this check, typed CONSENT_START_REFUSED precedes START/grant/ownership, existing approval burn and CONSUME_FAILED semantics remain intact, and broker/src/sdd-runtime.ts:985 plus sdd-service.ts:1283-1288 preserve provider tokens byte-for-byte. Verification is attributed to Tier 2 (2592 pass, 16 skip, 0 fail; build green), my diff whitespace check passed without running tests or modifying files, and owner review/commit/install plus all manual gates remain outside this review.
