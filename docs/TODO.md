@@ -68,7 +68,7 @@ gated) → Q34. OpenCode V2 (Q40-Q47) follows the v4 upgrade. Every source chang
 waits on an owner decision.
 
 ### Q01. Advisor layer close-out
-- **Status:** IN PROGRESS. Registration fixes landed (`c01a73f`, `c5a326b`, `8570dc6`). Verifier
+- **Status:** DONE (2026-11-22): merged `dea55ac`, deployed; follow-up fix Q177. Was: IN PROGRESS. Registration fixes landed (`c01a73f`, `c5a326b`, `8570dc6`). Verifier
   ran on 2026-10-01: exit 0, "All checks passed (self-repairs applied)". It recovered the gentle-ai
   sync drift in the live `opencode.json` and `AGENTS.md` (Q24), with a backup in
   `backups/workflow-recovery/20261001T211934Z.384302/`. The live config now matches
@@ -2591,7 +2591,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Done means:** plan and gate document revisions are recorded on a side ref (e.g. `refs/odd/<branch>`) via git plumbing, never moving HEAD, the index or the working tree; the durable file write is unchanged; the archive transaction keeps its guarantees; tests with a positive control (side ref advances, HEAD unchanged) and a negative control; `WORKFLOW.md`/PM handoff text that says metadata is committed on the branch is updated in the workflow repo. Risk medium (gate audit trail); Codex before commit.
 
 ### Q177. Owner-button review start always refused: provider base TREE resolved as a commit
-- **Status:** DISPATCHED (2026-11-22, owner approved; runs before Q176). Master `term_b5fe7739`, worktree `sandboxctl-exit`, branch `fix/q177-base-tree-binding` from sandbox `master` `dea55ac`. Spec: worktree `odd/tasks/q177-base-tree-binding.md`.
+- **Status:** DONE (2026-11-22): committed `966d82ae`, merged `4111943c`, broker restarted 21:44:57; Codex r1 APPROVE (`c9ec01a`); native review APPROVED `review-111803799c13cba6` (3 informational R4 findings parked: burn on transient git failure, ref/commit in tree field now refused, unestablished-tree burn untested). Live start bound the base tree; that start was funded by a Q162 record, so the owner-button prompt is still unproven live. Was: DISPATCHED (owner approved; runs before Q176). Master `term_b5fe7739`, worktree `sandboxctl-exit`, branch `fix/q177-base-tree-binding` from sandbox `master` `dea55ac`. Spec: worktree `odd/tasks/q177-base-tree-binding.md`.
 - **Evidence:** after the Q173 deploy every `host_review_start` without a Q162 pre-approval fails `CONSENT_START_REFUSED: the provider-negotiated candidate does not bind the approved base commit`. `negotiateStartCandidate` (`broker/src/sdd-service.ts` ~1093) runs `rev-parse <field3>^{commit}`, but field 3 of the real provider target evidence is the base tree (`1d217be` = `607f736c^{tree}`, verified with `gentle-ai review status`). Q173 unit tests used a fake provider with a commit/ref in field 3; the gated real-host test never ran.
 - **Done means:** broker compares field 3 to its own `<baseCommit>^{tree}` exactly; real-shape fake tokens; RED test on `dea55ac`; refusals for wrong tree, commit-in-tree-field, ref-in-tree-field. ~150 lines.
 - **Route:** S17 broker, OpenCode master, Codex Tier 4 with SECURITY, owner commit, native review, merge, broker restart. Risk high.
