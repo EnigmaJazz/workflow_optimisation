@@ -1549,6 +1549,7 @@ After reviewing `gentle-ai sdd-status` against the live projects, the owner reco
   earlier planning units were not counted.
 
 ### Q90. Multi-agent v2 workflow config (handover 2026-10-19)
+- **Q90-D1 prompt reduction (STARTED 2026-11-22, owner):** spec `docs/specs/q90-d1-prompt-reduction.md` (Codex msg_8f148bbbc6a4 on plan + Opus check `c064aa4`, LOCK WITH AMENDMENTS A1-A14; Tier 2 accepts the Codex A3 correction: the nonprompt digest deletes the prompt field (`tests/test_orchestrator_prompt_source.py:1058`), so U1b keeps that pin). Units in order: U0 V2 `{file:}` probe (no source) → U1a readers accept inline or include → U1b generated `assembled.md` + fail-closed include (last owner native-review exception) → U2 review procedure to skill → U3 defect handoff to skill → U4 trim pass (hard target ≤45K chars) → T live trial. Prerequisite: PM layer live (2026-10-25). Worktree `~/ai-workspace/worktrees/workflow_optimisation/q90-d1`.
 - **Status:** IN PROGRESS — T1 COMPLETE: source
   `114366b35651316e00c972f71f723b7804fcae4c`; metadata
   `dfbeb296af708f02151d7444d8d76431606abff6`. Final PM assessment completed at retained boundary
