@@ -8,6 +8,12 @@ mkdir -p "$R"/{config/opencode/plugins,data/tmp,state,cache,home,secrets} "$LOCA
 chmod 700 "$R" "$R/secrets"
 if [[ ! -s "$PWFILE" ]]; then (umask 077; head -c 32 /dev/urandom | base64 | tr -d '/+=\n' > "$PWFILE"); fi
 python3 -I "$D/make-config.py" "$MAIN_CONFIG" "$R/config/opencode/opencode.json"
+# Refuse to start when a provider secret the config refers to ({env:NAME}) is not in this environment: the server
+# would start and then fail every request for that provider with a 401.
+missing=()
+while read -r v; do [[ -n "$v" && -z "${!v:-}" ]] && missing+=("$v"); done \
+  < <(jq -r '[.. | strings | capture("\\{env:(?<n>[A-Za-z_][A-Za-z0-9_]*)\\}").n] | unique[]' "$R/config/opencode/opencode.json")
+((${#missing[@]} == 0)) || { echo "missing environment for provider keys: ${missing[*]} (export them, then rerun)" >&2; exit 5; }
 cp "$D/zz-s0-hook.ts" "$R/config/opencode/plugins/"
 cp "$D/canary-plugin.ts" "$LOCATION/.opencode/plugins/"
 echo "roots: $R   port: $PORT   location: $LOCATION"
