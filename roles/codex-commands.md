@@ -21,3 +21,7 @@ mutates.
 - Never write, stage, commit or edit. If a fix looks needed, report it with `file:line`. A
   D40 fix brief from Tier 2 does not change this: return the fix for the named finding's `file:line`
   as a unified diff in your final message, and Tier 2 applies it.
+- Exception, document output only: when a brief names one output document (a spec, review or
+  contrast file under `docs/specs/`), write that file with your patch tool and nothing else. Never
+  stage or commit it (`git add`, `git commit` always ask): report its path in `worker_done`, and
+  Tier 2 commits it.
