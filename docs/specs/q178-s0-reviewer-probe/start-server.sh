@@ -14,7 +14,7 @@ missing=()
 while read -r v; do [[ -n "$v" && -z "${!v:-}" ]] && missing+=("$v"); done \
   < <(jq -r '[.. | strings | capture("\\{env:(?<n>[A-Za-z_][A-Za-z0-9_]*)\\}").n] | unique[]' "$R/config/opencode/opencode.json")
 ((${#missing[@]} == 0)) || { echo "missing environment for provider keys: ${missing[*]} (export them, then rerun)" >&2; exit 5; }
-cp "$D/zz-s0-hook.ts" "$R/config/opencode/plugins/"
+cp "$D/zz-s0-hook.ts" "$D/zz-s0b-hook.ts" "$R/config/opencode/plugins/"
 cp "$D/canary-plugin.ts" "$LOCATION/.opencode/plugins/"
 echo "roots: $R   port: $PORT   location: $LOCATION"
 export OPENCODE_SERVER_PASSWORD="$(<"$PWFILE")"
