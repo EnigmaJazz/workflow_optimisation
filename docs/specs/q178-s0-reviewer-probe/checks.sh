@@ -30,7 +30,7 @@ sha() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
 wait_reply() { # wait_reply SID SECONDS -> prints concatenated assistant text once a non-empty one appears
   local sid="$1" t="$2" i txt
   for ((i = 0; i < t; i += 2)); do
-    txt="$(api GET "/api/session/$sid/message" | jq -r '[.. | objects | select(.role? == "assistant") | .. | objects | select(.type? == "text") | .text] | join("")' 2>/dev/null)"
+    txt="$(api GET "/api/session/$sid/message" | jq -r '[.data[]? | select(.type == "assistant") | .content[]? | select(.type == "text") | .text] | join("")' 2>/dev/null)"
     [[ -n "$txt" ]] && { printf '%s' "$txt"; return 0; }
     sleep 2
   done
