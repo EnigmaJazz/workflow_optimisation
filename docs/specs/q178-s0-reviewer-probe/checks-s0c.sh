@@ -11,9 +11,6 @@ api() { local a=(-s -o "$OUT/last.body" -w '%{http_code}' -u "opencode:$PW" -X "
 create() { jq -cn --arg a "$1" --arg t "$2" --arg d "$LOCATION" --argjson mo "${3:-null}" \
   '{agent:$a, title:$t, location:{directory:$d}, metadata:{s0cStop:true}, permissions:[]} + (if $mo == null then {} else {model:$mo} end)' \
   | { read -r b; api POST /api/session "$b" | jq -r '.id // .data.id // empty'; }; }
-grep -q '\[s0c-hook\] setup' "$LOG" || { echo "S0c hook not loaded: restart start-server.sh" >&2; exit 3; }
-echo "== C0. What the plugin can load at setup"
-grep -F '[s0c-hook] setup' "$LOG" | tail -n 20; grep -E '\[s0c-hook\] (api|file)\.' "$LOG" | tail -n 4
 run() { # run LABEL AGENT MODEL_JSON
   local start; start=$(wc -l < "$LOG"); local s; s=$(create "$2" "s0c $1" "$3")
   echo "== $1: agent $2, create model ${3:-none} -> $(cat "$OUT/last.status") session ${s:-NONE}"
@@ -25,4 +22,8 @@ run() { # run LABEL AGENT MODEL_JSON
 run C1 asi-review-risk '{"providerID":"google","id":"gemini-4-neon","variant":"medium"}'
 run C2 asi-review-risk '{"providerID":"opencode-go","id":"glm-5.3","variant":"default"}'
 run C3 asi-review-risk ''
+# Plugins load lazily, when the first session for a location starts, so the setup lines exist only now.
+echo "== C0. What the plugin can load at setup"
+grep -q '\[s0c-hook\] setup' "$LOG" || echo "FAIL  S0c hook never ran: is zz-s0c-hook.ts in $R/config/opencode/plugins?"
+grep -F '[s0c-hook] setup' "$LOG" | tail -n 20; grep -E '\[s0c-hook\] (api|file)\.' "$LOG" | tail -n 4
 echo "== done. Expect: context.identity or session.identity shows the model per run; C2 shows the mismatch."
