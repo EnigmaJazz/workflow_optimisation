@@ -32,3 +32,18 @@ main side controls or can check:
    with the manifest. `GET /api/info` `version` must equal the manifest's version.
 
 A missing, stale (older than the server's start) or mismatched self-report is a refusal.
+
+## S0c (2026-11-25): what the isolation hook can see (Opus r5 required change 4)
+
+Kit `checks-s0c.sh` + `zz-s0c-hook.ts` (`7f4e420`, fix `fca9612`). No model calls; 0 failures.
+
+| # | Finding | Consequence |
+|---|---|---|
+| C-a | The `context` event carries `agent` and the **effective** `model` (`providerID/id:variant`; the variant sits inside `model`, there is no top-level `variant`). | The hook can bind agent to model at the context event, before inference. |
+| C-b | With an explicit mismatched model at create (C2: `asi-review-risk` + `opencode-go/glm-5.3:default`), the context event shows the mismatched model. | Mismatch is detectable; the hook refuses it. |
+| C-c | With no model at create (C3), the context event shows the agent's configured model (`google/gemini-4-neon:medium`) while the stored session `model` is `null`. | Compare the **context** model, not the stored session model, with config. |
+| C-d | Plugin API cannot load agent config: `ctx.config` absent, `ctx.agent.list` → `[]`, `ctx.agent.get("asi-review-risk")` → not found. | Not an authority (same as B0b). |
+| C-e | The plugin can read its own `$XDG_CONFIG_HOME/opencode/opencode.json` and recover all six agent → provider/model/variant pairs. `asi-review-validator` has no variant. | Use an independent file load (pinned by the S2a manifest hash) as the config source. A missing variant must be an explicit, named value in the binding, not a wildcard. |
+| C-f | Plugin context exposes `session.create/prompt/wait`, `generate.text`, `experimental.generate`, `worktree`, `vcs`, `storage`, `websearch`. | Any allowed plugin can start sessions or model calls; the exact plugin allowlist and manifest are load-bearing. |
+
+Result: no fallback needed for Opus change 4. The binding is feasible on V2 2.3.2.
