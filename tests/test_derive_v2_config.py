@@ -8,25 +8,55 @@ V2 fragment would weaken that), but the V2 rule "a tool with no rule is silently
 """
 import importlib.util
 import json
+import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
+from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "scripts" / "derive-v2-config.py"
 SANDBOX = Path.home() / "agent-sandbox-integration"
 
 
-def load():
+def load() -> Any:
+    """Import the script under test from its path. A missing spec or loader is an environment failure, not a result."""
     spec = importlib.util.spec_from_file_location("derive_v2", SCRIPT)
+    assert spec is not None, f"no import spec for {SCRIPT}"
     mod = importlib.util.module_from_spec(spec)
     sys.modules["derive_v2"] = mod
+    assert spec.loader is not None, f"no loader for {SCRIPT}"
     spec.loader.exec_module(mod)
     return mod
+
+
+def match(pattern: str, text: str, flags: int = 0) -> "re.Match[str]":
+    """`re.search` that raises instead of returning None, so a pinned source anchor in a test cannot silently pass."""
+    found = re.search(pattern, text, flags)
+    if found is None:
+        raise AssertionError(f"pattern {pattern!r} not found in the pinned source")
+    return found
+
+
+class TypedHelpers(unittest.TestCase):
+    """The load/match helpers keep a moved source anchor from failing as an unrelated AttributeError."""
+
+    def test_load_returns_the_script_module(self):
+        module = load()
+        self.assertTrue(callable(module.main))
+        self.assertTrue(hasattr(module, "DeriveError"))
+
+    def test_match_returns_a_match_and_raises_on_a_missing_anchor(self):
+        self.assertEqual(match(r"const A = \"(x)\"", 'const A = "x"').group(1), "x")
+        with self.assertRaises(AssertionError) as caught:
+            match(r"const MISSING = \"(x)\"", 'const A = "x"')
+        self.assertIn("MISSING", str(caught.exception))
 
 
 # Q116: derive deliberately copies the gentle-ai-owned skills the repo does not carry.
@@ -160,6 +190,7 @@ class RealConfig(unittest.TestCase):
         got = json.loads((self.out / "opencode.json").read_text())
         expected = json.loads(json.dumps(self.src))
         derive.apply_v2_grep_policy(expected)  # intended difference: V2's grep policy (global deny, orchestrator allow)
+        derive.apply_v2_reviewer_read_denies(expected)  # reviewer-root denies appended last on read and path keys
         derive.apply_v2_secret_read_policy(expected)  # secret-file denies re-applied after agent-level read allows
         derive.add_v2_astra_aliases(expected)  # the Astra aliases of config-defined agents
         derive.drop_v2_unsupported(expected)  # and keys V2 reports as unsupported and ignores
@@ -195,14 +226,16 @@ class RealConfig(unittest.TestCase):
         self.assertGreaterEqual(len(aliases), 2)  # planner and frontend-dev-premium; the verifier and spec advisors left Sol (2026-11-01)
         # The literal 48 double-counted the Astra aliases; the source agent count is the baseline.
         self.assertEqual(len(got["agent"]), len(self.src["agent"]) + len(mirrored) + len(aliases))
-        # Secret files are unreadable for every agent, asserted on the derived file: no agent-level read rule may allow them.
-        denies = {p for p, e in self.src["permission"]["read"].items() if e == "deny"}
+        # Secret files and the reviewer root are unreadable for every agent, asserted on the derived file.
+        denies = {p for p, e in self.src["permission"]["read"].items() if e == "deny"} | set(derive.REVIEWER_DENY_PATTERNS)
+        self.assertTrue(any(p.startswith("~/") for p in derive.REVIEWER_DENY_PATTERNS))
+        self.assertTrue(any(p.startswith("/") for p in derive.REVIEWER_DENY_PATTERNS))
         for name, agent in got["agent"].items():
             read = (agent.get("permission") or {}).get("read")
             self.assertNotEqual(read, "allow", name)
             if isinstance(read, dict):
                 self.assertTrue(all(read.get(p) == "deny" for p in denies), name)
-                self.assertEqual(list(read)[-len(denies):] and set(list(read)[-len(denies):]), denies, name)  # and they come last
+                self.assertEqual(set(list(read)[-len(denies):]), denies, name)  # and they come last
         mirrored = got["agent"]["systematic-implementer"]
         reference = got["agent"]["gentle-ai-worker"]
         self.assertEqual(mirrored["permission"]["sandbox_bash"], "allow")
@@ -223,7 +256,6 @@ class RealConfig(unittest.TestCase):
         self.assertNotIn("tui.json", names)
 
     def test_every_file_reference_in_the_config_resolves_inside_the_root(self):
-        import re
         text = (self.out / "opencode.json").read_text()
         refs = re.findall(r"\{file:(\./[^}]+)\}", text)
         self.assertGreater(len(refs), 0)
@@ -359,7 +391,6 @@ class AccessMirror(unittest.TestCase):
 
     def test_every_overlay_agent_that_allows_sandbox_mutation_is_mirrored(self):
         # An overlay allow alone loses to the category denies on V2, so each such agent needs the mirror. This catches a new one.
-        import re
         text = re.sub(r"^\s*//.*$", "", (REPO / "global-config" / "systematic.jsonc").read_text(), flags=re.M)
         agents = json.loads(text)["agents"]
         mutating = {n for n, a in agents.items() if (a.get("permission") or {}).get("sandbox_bash") == "allow"}
@@ -460,10 +491,9 @@ class V2AstraAliases(unittest.TestCase):
 
     def test_the_selection_rules_match_the_plugin_source(self):
         ts = (REPO / "global-config" / "plugins" / "astra-sol-upgrade.ts").read_text()
-        import re
         for name, value in (("SOL_MODEL", self.m.ASTRA_SOL_MODEL), ("ASTRA_MODEL", self.m.ASTRA_MODEL), ("ASTRA_VARIANT", self.m.ASTRA_VARIANT), ("ASTRA_SUFFIX", self.m.ASTRA_SUFFIX)):
-            self.assertEqual(re.search(rf'const {name} = "([^"]+)"', ts).group(1), value, name)
-        block = re.search(r"function isImplementationRoute.*?\n}\n", ts, re.S).group(0)
+            self.assertEqual(match(rf'const {name} = "([^"]+)"', ts).group(1), value, name)
+        block = match(r"function isImplementationRoute.*?\n}\n", ts, re.S).group(0)
         self.assertEqual(tuple(re.findall(r'name === "([^"]+)"', block)), self.m.ASTRA_IMPLEMENTATION_NAMES)
         self.assertEqual(tuple(re.findall(r"test\(name\)", block)).__len__(), len(self.m.ASTRA_IMPLEMENTATION_PATTERNS))
         for pattern in self.m.ASTRA_IMPLEMENTATION_PATTERNS:
@@ -768,9 +798,1523 @@ class Apply(unittest.TestCase):
         self.run_script("--target", str(self.target))
         self.assertFalse((self.tmp / "home").exists())
 
+    def test_a_cross_tree_overlay_refusal_leaves_nothing_published_anywhere(self):
+        # Cross-tree ordering: the overlay tree is planned in the SAME preflight as the primary tree, so an unsafe
+        # overlay destination refuses the whole run. Before that, the primary tree was published by an earlier `sync`
+        # and the overlay refusal arrived afterwards, leaving the primary written by a run that reported failure.
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        home_root = self.tmp / "home"
+        home_root.symlink_to(outside)  # the computed <target parent>/home redirect: an overlay refusal
+        r = self.run_script("--target", str(self.target), "--apply")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("refused", r.stderr)
+        self.assertEqual([p for p in outside.rglob("*") if p.is_file()], [])  # nothing written through the link
+        self.assertFalse(self.target.exists())  # and the primary tree was never published either
+        published = [p for p in self.tmp.rglob("*") if p.is_file() and self.src not in p.parents]
+        self.assertEqual(published, [])  # no partial tree anywhere else in the run's roots
+
     def test_apply_refuses_a_v1_root(self):
         r = self.run_script("--target", str(Path.home() / ".config/opencode"), "--apply")
         self.assertNotEqual(r.returncode, 0)
+
+    def test_a_legacy_out_subtree_link_refuses_before_anything_is_published(self):
+        # The legacy --out branch is a real publication target, so its destinations get the same preflight as --target.
+        # Before, `build` wrote straight into --out: the root and opencode.json were checked, but a link at any OTHER
+        # destination (here cli.json) was followed and truncated by copy2, and the sibling files were already written.
+        out = self.tmp / "linked-out"
+        out.mkdir()
+        outside = self.tmp / "outside-cli.json"
+        outside.write_text("untouched-bytes")
+        (out / "cli.json").symlink_to(outside)
+        r = self.run_script("--out", str(out))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("refused", r.stderr)
+        self.assertIn(str(out / "cli.json"), r.stderr)  # the refusal names the link destination
+        self.assertEqual(outside.read_text(), "untouched-bytes")  # never written through
+        # Nothing else was published either: the whole subtree is planned before the first write.
+        self.assertFalse((out / "opencode.json").exists())
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["cli.json"])
+        # Positive control: an ordinary --out still publishes the whole tree.
+        ok = self.tmp / "plain-out"
+        self.assertEqual(self.run_script("--out", str(ok)).returncode, 0)
+        self.assertTrue((ok / "opencode.json").is_file())
+        self.assertTrue((ok / "cli.json").is_file())
+
+    def test_a_0700_source_directory_is_published_0700(self):
+        # `files()` is file-only, so the --out tree's directories were created by `mkdir(parents=True)` alone: 0755 under
+        # umask 022, where the base (copytree) kept the source mode. Each created directory now mirrors its staging
+        # counterpart.
+        prompts = self.src / "prompts"
+        prompts.mkdir()
+        (prompts / "p.md").write_text("p")
+        os.chmod(prompts, 0o700)
+        out = self.tmp / "out-modes"
+        self.assertEqual(self.run_script("--out", str(out)).returncode, 0)
+        self.assertEqual(stat.S_IMODE((out / "prompts").lstat().st_mode), 0o700)
+        self.assertEqual((out / "prompts" / "p.md").read_text(), "p")  # and the tree is really published
+        # Positive control: an ordinary source directory is still published with its own mode, not forced owner-only.
+        self.assertEqual(stat.S_IMODE((out / "skills").lstat().st_mode),
+                         stat.S_IMODE((self.src / "skills").lstat().st_mode))
+
+    def test_a_pre_existing_out_directory_keeps_its_own_mode(self):
+        # Codex round 7, item 2: `copytree`'s `copystat` applied the source mode to directories that already existed, so a
+        # deliberately guarded 0700 output directory was LOOSENED to 0755 when the source directory was 0755. That
+        # fidelity is superseded: a directory this run did not create keeps whatever mode the operator gave it, and only
+        # one it creates takes its staged mode (test_a_0700_source_directory_is_published_0700).
+        out = self.tmp / "out-existing"
+        (out / "prompts").mkdir(parents=True)
+        os.chmod(out / "prompts", 0o700)
+        (self.src / "prompts").mkdir()
+        (self.src / "prompts" / "p.md").write_text("p")
+        os.chmod(self.src / "prompts", 0o755)  # the loosening direction: a copystat would widen 0700 to 0755
+        self.assertEqual(self.run_script("--out", str(out)).returncode, 0)
+        self.assertTrue((out / "prompts" / "p.md").is_file())  # positive control: the run published into it
+        self.assertEqual(stat.S_IMODE((out / "prompts").lstat().st_mode), 0o700)  # the operator's mode, untouched
+
+    def test_a_read_only_staged_directory_gets_its_files_then_its_mode(self):
+        # Codex round 7, new regression: directory modes were applied BEFORE the file loop, so a staged 0555 directory was
+        # made read-only before its children published and that write failed mid-run. Directories are now created
+        # owner-writable and take their staged mode in a last, deepest-first pass, once every file is in place.
+        (self.src / "prompts" / "locked").mkdir(parents=True)
+        (self.src / "prompts" / "locked" / "p.md").write_text("p")
+        os.chmod(self.src / "prompts" / "locked", 0o555)
+        out = self.tmp / "out-locked"
+        self.assertEqual(self.run_script("--out", str(out)).returncode, 0)
+        self.assertEqual((out / "prompts" / "locked" / "p.md").read_text(), "p")  # written through the staged 0555
+        self.assertEqual(stat.S_IMODE((out / "prompts" / "locked").lstat().st_mode), 0o555)  # then finalised to it
+        # Positive control: an ordinary created directory still ends at its staged mode.
+        self.assertEqual(stat.S_IMODE((out / "prompts").lstat().st_mode),
+                         stat.S_IMODE((self.src / "prompts").lstat().st_mode))
+        # The same rule for a file PARENT this run creates under --target, which has no directory mirror at all: the
+        # staged 0555 mode is installed by the finalisation pass, never up front by _create_missing_parent_dirs.
+        target = self.tmp / "target-locked"
+        self.assertEqual(self.run_script("--target", str(target), "--apply").returncode, 0)
+        self.assertEqual((target / "prompts" / "locked" / "p.md").read_text(), "p")
+        self.assertEqual(stat.S_IMODE((target / "prompts" / "locked").lstat().st_mode), 0o555)
+
+    def test_an_empty_source_directory_is_recreated_in_the_out_tree(self):
+        # `files()` is file-only, so an empty directory never reached --out at all; copytree created it. The staged
+        # directory plan creates every staged subdirectory, empty ones included, and deletes nothing.
+        (self.src / "prompts" / "empty").mkdir(parents=True)
+        out = self.tmp / "out-empty"
+        self.assertEqual(self.run_script("--out", str(out)).returncode, 0)
+        self.assertTrue((out / "prompts" / "empty").is_dir())
+        self.assertEqual(list((out / "prompts" / "empty").iterdir()), [])  # really empty
+
+    def test_a_linked_out_directory_refuses_instead_of_being_chmodd_or_written_through(self):
+        # A directory destination that is a link must be refused before any write: installing the staged directory
+        # would have to delete the link, and following it would write outside the tree. An EMPTY staged directory is
+        # the case `files()` never sees, so only the directory plan can catch this one.
+        out = self.tmp / "out-linked-dir"
+        out.mkdir()
+        outside = self.tmp / "outside-dir"
+        outside.mkdir()
+        (out / "prompts").mkdir()
+        (out / "prompts" / "empty").symlink_to(outside)
+        (self.src / "prompts" / "empty").mkdir(parents=True)
+        r = self.run_script("--out", str(out))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn(str(out / "prompts" / "empty"), r.stderr)  # the refusal names the link
+        self.assertEqual(list(outside.iterdir()), [])  # never written through
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["prompts"])  # nothing else published
+        self.assertEqual(sorted(p.name for p in (out / "prompts").iterdir()), ["empty"])  # and no file landed
+
+
+class _FixedClock:
+    """A `datetime` stand-in whose `strftime` always yields one stamp, so a test can name the backup path."""
+
+    def __init__(self, stamp):
+        self.stamp = stamp
+
+    def now(self):
+        return self
+
+    def strftime(self, _fmt):
+        return self.stamp
+
+
+class SyncAtomicPublish(unittest.TestCase):
+    """R-H1: `sync` stages inside the validated target parent and publishes with one `os.replace`, so a link that
+    appears after validation is replaced instead of followed and an interrupted copy cannot leave a partial tree."""
+
+    STAMP = "20260101T000000.000001"
+
+    def setUp(self):
+        self.fixture()
+
+    def fixture(self):
+        self.m = load()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.staging = self.tmp / "stage"
+        self.staging.mkdir()
+        (self.staging / "opencode.json").write_text('{"derived": true}')
+        self.target = self.tmp / "target"
+        self.target.mkdir()
+        self.dest = self.target / "opencode.json"
+
+    def sync(self):
+        with mock.patch.object(self.m, "datetime", _FixedClock(self.STAMP)):
+            return self.m.sync(self.staging, self.target, apply=True)
+
+    def test_rh1_a_link_appearing_after_validation_is_replaced_not_followed(self):
+        outside = self.tmp / "outside" / "opencode.json"
+        outside.parent.mkdir()
+        self.dest.write_text("old")
+        seen = []
+
+        def blind(path):  # the up-front pass reports clean, then the link appears before the write
+            if not seen:
+                seen.append(path)
+                self.dest.unlink()
+                self.dest.symlink_to(outside)
+            return None
+
+        with mock.patch.object(self.m, "_unsafe_destination_reason", blind):
+            self.sync()
+        self.assertFalse(outside.exists())  # (i) nothing escaped to the link target
+        self.assertFalse(self.dest.is_symlink())
+        self.assertEqual(self.dest.read_text(), '{"derived": true}')  # (ii) new-complete, never partial
+        self.assertEqual(sorted(p.name for p in self.target.iterdir()), ["opencode.json"])
+
+    def test_rh1_a_bak_destination_link_is_refused_and_its_target_unchanged(self):
+        for shape in ("symlink", "hardlink"):
+            with self.subTest(shape=shape):
+                self.fixture()
+                self.dest.write_text("old")
+                outside = self.tmp / f"outside-{shape}.json"
+                outside.write_text("keep")
+                backup = self.dest.with_name(self.dest.name + ".bak-" + self.STAMP)
+                (os.link if shape == "hardlink" else os.symlink)(outside, backup)
+                with self.assertRaises(self.m.DeriveError) as caught:
+                    self.sync()
+                self.assertIn(str(backup), str(caught.exception))
+                self.assertEqual(outside.read_text(), "keep")  # not written through
+                self.assertEqual(backup.is_symlink(), shape == "symlink")
+
+    def test_rh1_an_interrupted_staging_copy_leaves_the_previous_file_complete(self):
+        self.dest.write_text("old-complete")
+
+        def interrupted(src, target, *args, **kwargs):
+            data = Path(src).read_bytes()
+            Path(target).write_bytes(data[: len(data) // 2])  # a truncated write, then the copy fails
+            raise OSError("simulated interruption")
+
+        with mock.patch.object(self.m.shutil, "copy2", interrupted):
+            with self.assertRaises(OSError):
+                self.sync()
+        self.assertEqual(self.dest.read_text(), "old-complete")  # old-complete, never partial
+        self.assertEqual(sorted(p.name for p in self.target.iterdir()), ["opencode.json"])  # no half-written tree
+
+    def test_rm5_an_unsafe_backup_path_refuses_before_any_primary_write(self):
+        # Two files, and only the SECOND one's backup path is unsafe. The up-front pass must catch it, so the FIRST file is
+        # never written: hoisting the backup check means a refusal can no longer arrive after a primary write.
+        second = self.staging / "z-second.json"
+        second.write_text('{"second": true}')
+        self.dest.write_text("old-first")
+        (self.target / "z-second.json").write_text("old-second")
+        outside = self.tmp / "outside-backup.json"
+        outside.write_text("keep")
+        unsafe_backup = self.target / ("z-second.json.bak-" + self.STAMP)
+        os.symlink(outside, unsafe_backup)
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.sync()
+        self.assertIn(str(unsafe_backup), str(caught.exception))
+        self.assertEqual(self.dest.read_text(), "old-first")  # nothing written, incl. the first file
+        self.assertEqual((self.target / "z-second.json").read_text(), "old-second")
+        self.assertEqual(outside.read_text(), "keep")  # not written through
+        self.assertEqual(sorted(p.name for p in self.target.iterdir()),
+                         ["opencode.json", "z-second.json", unsafe_backup.name])  # and no first-file backup appeared
+
+    def test_rh1_a_normal_apply_replaces_the_file_and_leaves_a_real_backup(self):
+        self.dest.write_text("old-complete")
+        self.sync()
+        self.assertEqual(self.dest.read_text(), '{"derived": true}')
+        self.assertFalse(self.dest.is_symlink())
+        backup = self.dest.with_name(self.dest.name + ".bak-" + self.STAMP)
+        self.assertTrue(backup.is_file() and not backup.is_symlink())
+        self.assertEqual(backup.read_text(), "old-complete")
+        self.assertEqual(sorted(p.name for p in self.target.iterdir()), ["opencode.json", backup.name])
+
+    def test_mode_existing_0600_is_preserved_and_a_fresh_publish_is_0600(self):
+        # `os.replace` installs the STAGED inode's mode (0644 under umask 022), so a destination the operator kept at
+        # 0600 used to be silently loosened by the publish. The mode must follow the destination, not the temp file.
+        self.dest.write_text("old-secret")
+        os.chmod(self.dest, 0o600)
+        self.sync()
+        self.assertEqual(stat.S_IMODE(self.dest.lstat().st_mode), 0o600)
+        self.assertEqual(self.dest.read_text(), '{"derived": true}')
+        # Positive control: the same run still replaced the bytes and wrote the backup.
+        self.assertTrue(list(self.target.glob("opencode.json.bak-*")))
+        fresh = self.tmp / "fresh-root"
+        self.m.publish([(self.staging, fresh)], True, fresh_mode=0o600)
+        fresh_dest = fresh / "opencode.json"
+        self.assertEqual(stat.S_IMODE(fresh_dest.lstat().st_mode), 0o600)  # not 0644 from the staging copy
+        self.assertEqual(fresh_dest.read_text(), '{"derived": true}')
+
+    def test_rm6_two_plans_naming_one_destination_refuse_before_any_write(self):
+        # One path may be written by exactly one plan. Two plans naming it would let the second silently replace the
+        # first (and, because it re-derived the destination kind at publish time, invent a backup after the first write).
+        twin = self.tmp / "twin-stage"
+        twin.mkdir()
+        (twin / "opencode.json").write_text('{"other": true}')
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.publish([(self.staging, self.target), (twin, self.target)], True)
+        self.assertIn(str(self.dest), str(caught.exception))
+        self.assertIn(str(self.staging / "opencode.json"), str(caught.exception))  # both sources are named
+        self.assertIn(str(twin / "opencode.json"), str(caught.exception))
+        self.assertFalse(self.dest.exists())  # neither plan wrote
+        self.assertEqual(list(self.target.iterdir()), [])
+
+    def test_rm6_a_destination_that_is_another_plans_backup_refuses_before_any_write(self):
+        # The second tree's destination IS the first tree's planned backup. Forming the plan per tree would publish the
+        # first file and its backup, and only then land the second destination on that backup path.
+        backup_name = "opencode.json.bak-" + self.STAMP
+        self.dest.write_text("old")  # so the first plan plans a backup
+        other = self.tmp / "other-stage"
+        other.mkdir()
+        (other / backup_name).write_text("second")
+        with self.assertRaises(self.m.DeriveError) as caught:
+            with mock.patch.object(self.m, "datetime", _FixedClock(self.STAMP)):
+                self.m.publish([(self.staging, self.target), (other, self.target)], True)
+        self.assertIn(backup_name, str(caught.exception))
+        self.assertEqual(self.dest.read_text(), "old")  # nothing published, and no backup created either
+        self.assertEqual(sorted(p.name for p in self.target.iterdir()), ["opencode.json"])
+
+    def test_rm6_a_destination_absent_at_preflight_gets_no_backup(self):
+        # The frozen plan is authoritative: a destination absent when the plan was made has NO backup (`None` means
+        # never), so `_publish_file` cannot invent one after the fact.
+        self.sync()
+        self.assertEqual(self.dest.read_text(), '{"derived": true}')
+        self.assertEqual(sorted(p.name for p in self.target.iterdir()), ["opencode.json"])
+        # Positive control: a destination PRESENT in the plan does get its one planned backup.
+        self.dest.write_text("old")
+        self.sync()
+        self.assertEqual(sorted(p.name for p in self.target.iterdir()),
+                         ["opencode.json", "opencode.json.bak-" + self.STAMP])
+        # And the publisher honours the frozen `None` directly: an existing destination is replaced with no backup.
+        self.m._publish_file(self.staging / "opencode.json", self.dest, backup=None)
+        self.assertEqual(sorted(p.name for p in self.target.iterdir()),
+                         ["opencode.json", "opencode.json.bak-" + self.STAMP])
+        self.assertEqual((self.target / ("opencode.json.bak-" + self.STAMP)).read_text(), "old")  # untouched
+
+
+    def test_rm6_a_destination_inside_another_plans_destination_refuses_before_any_write(self):
+        # Exact equality is not the only collision: another tree can plan a destination that LIES INSIDE this one's.
+        # Whichever published first, the other would fail on a non-directory parent (or `os.replace` onto a directory)
+        # - after the earlier tree had been written. `Path.parents` membership catches it, component-wise.
+        nested = self.tmp / "nested-stage"
+        (nested / "opencode.json").mkdir(parents=True)
+        (nested / "opencode.json" / "child.json").write_text('{"nested": true}')
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.publish([(self.staging, self.target), (nested, self.target)], True)
+        message = str(caught.exception)
+        self.assertIn(str(self.dest), message)  # the ancestor path
+        self.assertIn(str(self.dest / "child.json"), message)  # the descendant path
+        self.assertIn(str(nested / "opencode.json" / "child.json"), message)  # and the nested source
+        self.assertEqual(list(self.target.iterdir()), [])  # neither plan wrote anything
+
+    def test_rm6_sibling_paths_that_share_a_prefix_are_not_an_overlap(self):
+        # Positive control for the component-wise test: `<root>/foo` and `<root>/foobar` are siblings, and a
+        # `startswith` check would refuse this legitimate pair.
+        left, right = self.tmp / "left-stage", self.tmp / "right-stage"
+        left.mkdir()
+        right.mkdir()
+        (left / "foo").write_text("left")
+        (right / "foobar").write_text("right")
+        self.m.publish([(left, self.target), (right, self.target)], True)
+        self.assertEqual((self.target / "foo").read_text(), "left")
+        self.assertEqual((self.target / "foobar").read_text(), "right")
+
+    def test_r9_a_created_parent_directory_replaced_after_creation_is_refused_not_chmodd(self):
+        # Round 8 finalised created directories by PATH: a directory renamed aside after its creation and a fresh one
+        # put at the same path took the staged mode. The mode is now installed on the recorded inode only, so the swap
+        # is refused and the substitute keeps the mode the operator gave it.
+        (self.staging / "opencode.json").unlink()  # the only file is the nested one, so its parent is created here
+        (self.staging / "prompts").mkdir()
+        (self.staging / "prompts" / "p.md").write_text("p")
+        os.chmod(self.staging / "prompts", 0o555)  # the staged mode a path-based chmod would have installed
+        real, swapped = self.m._publish_file, []
+
+        def wrapper(*args, **kwargs):  # interpose on the real publisher; no production hook or sentinel is involved
+            created = real(*args, **kwargs)
+            if not swapped and created:  # the FIRST call that creates a directory: swap it before finalisation
+                swapped.append(True)
+                for directory, _identity, _mode in created:
+                    directory.rename(directory.with_name("moved-" + directory.name))
+                    directory.mkdir(mode=0o700)
+            return created
+
+        with mock.patch.object(self.m, "_publish_file", wrapper):
+            with self.assertRaises(self.m.DeriveError) as caught:
+                self.sync()
+        self.assertIn(str(self.target / "prompts"), str(caught.exception))
+        self.assertIn("not the directory this run created", str(caught.exception))
+        self.assertEqual(stat.S_IMODE((self.target / "prompts").lstat().st_mode), 0o700)  # substitute untouched
+        self.assertFalse((self.target / "prompts" / "p.md").exists())  # nothing was written into it
+        self.assertEqual((self.target / "moved-prompts" / "p.md").read_text(), "p")
+
+    def test_r9_a_planned_directory_replaced_after_creation_is_refused_not_chmodd(self):
+        # The legacy --out plan creates staged subdirectories in `publish`, not through `_publish_file`. That creation
+        # records the inode too, so a directory swapped at the same path is refused there as well.
+        (self.staging / "empty").mkdir()
+        real, swapped = self.m._publish_file, []
+
+        def wrapper(*args, **kwargs):
+            created = real(*args, **kwargs)
+            planned = self.target / "empty"
+            if not swapped and planned.is_dir():
+                swapped.append(True)
+                planned.rename(self.target / "moved-empty")
+                planned.mkdir(mode=0o700)
+            return created
+
+        with mock.patch.object(self.m, "_publish_file", wrapper):
+            with self.assertRaises(self.m.DeriveError) as caught:
+                self.m.publish([(self.staging, self.target)], True, mirror_dirs=True)
+        self.assertIn(str(self.target / "empty"), str(caught.exception))
+        self.assertEqual(stat.S_IMODE((self.target / "empty").lstat().st_mode), 0o700)  # never chmod'd to the staged mode
+        self.assertTrue((self.target / "moved-empty").is_dir())
+
+
+REVIEWER_IDS = ("asi-review-risk", "asi-review-resilience", "asi-review-readability",
+                "asi-review-reliability", "asi-review-refuter", "asi-review-validator")
+REVIEWER_MODEL = "opencode-go/glm-5.3"
+REVIEWER_PROMPT = "Follow only the provider-materialized review prompt."
+
+
+def reviewer_source(root=None, mutate=None):
+    """A tempfile canonical config with six IDENTICAL reviewer identities plus discovery canaries."""
+    src = Path(root or tempfile.mkdtemp()) / "gc"
+    src.mkdir(parents=True)
+    agents = {}
+    for name in REVIEWER_IDS:
+        agents[name] = {"description": name, "hidden": True, "mode": "subagent", "model": REVIEWER_MODEL,
+                        "variant": "high", "prompt": REVIEWER_PROMPT,
+                        "tools": {"*": False, "bash": False, "task": False},
+                        "permission": {"bash": "deny", "task": {"*": "deny"}}}
+    config = {
+        "$schema": "https://opencode.ai/config.json",
+        "agent": {**agents, "gentle-orchestrator": {"mode": "primary", "permission": {"grep": "allow", "read": "allow"}}},
+        "permission": {"read": {"*": "allow", "**/.env": "deny"}, "bash": "deny", "grep": "ask", "task": {"*": "deny"}},
+        "provider": {
+            "opencode-go": {"options": {"apiKey": "{env:POOL_PROXY_KEY}", "baseURL": "http://127.0.0.1:8788/v1"},
+                            "models": {"glm-5.3": {"name": "GLM-5.3"}, "unused-model": {"name": "Unused"}}},
+            "kinver": {"options": {"apiKey": "local-proxy"}, "models": {"professional": {"name": "professional"}}},
+        },
+        "share": "enabled",
+        "compaction": {"auto": True},
+        "plugin": ["some-plugin@1.0.0"],
+    }
+    if mutate:
+        mutate(config)
+    (src / "opencode.json").write_text(json.dumps(config))
+    for name in ("plugins", "prompts", "skills", "mcp"):
+        (src / name).mkdir()
+        (src / name / "canary.txt").write_text("COPY-CANARY")
+    (src / "cli.json").write_text("{}")
+    return src
+
+
+class ReviewerBuilder(unittest.TestCase):
+    """The reviewer builder is its own projection: six identities, referenced providers, denies only."""
+
+    def setUp(self):
+        self.m = load()
+        self.src = reviewer_source()
+        self.out = Path(tempfile.mkdtemp()) / "reviewer"
+
+    def build(self):
+        self.m.build_reviewer(self.src, self.out)
+        return json.loads((self.out / "opencode.json").read_text())
+
+    def refuse(self, mutate, *needles):
+        src = reviewer_source(mutate=mutate)
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.build_reviewer(src, self.out)
+        for needle in needles:
+            self.assertIn(needle, str(caught.exception))
+        self.assertFalse((self.out / "opencode.json").exists())  # refusals happen before any write
+
+    def test_the_fixture_is_accepted_by_the_positive_path(self):  # positive control for every refusal below
+        self.assertEqual(set(self.build()["agent"]), set(REVIEWER_IDS))
+
+    def test_only_the_six_identities_and_referenced_providers_are_emitted(self):
+        got = self.build()
+        self.assertEqual(set(got["agent"]), set(REVIEWER_IDS))
+        self.assertEqual(set(got["provider"]), {"opencode-go"})  # kinver is canonical but unreferenced
+        self.assertEqual(set(got["provider"]["opencode-go"]["models"]), {"glm-5.3"})  # unused-model dropped
+        self.assertEqual(got["provider"]["opencode-go"]["options"]["apiKey"], "{env:POOL_PROXY_KEY}")
+        self.assertEqual(got["plugins"], [])
+        self.assertEqual(got["mcp"], {})
+        self.assertEqual(got["share"], "disabled")
+        self.assertIs(got["compaction"]["auto"], False)
+        self.assertNotIn("default_agent", got)
+
+    def test_the_global_permission_map_denies_every_key_in_the_union(self):
+        got = self.build()
+        self.assertTrue({"read", "bash", "grep", "task"} <= set(got["permission"]))
+        self.assertEqual(set(got["permission"].values()), {"deny"})
+        for name, agent in got["agent"].items():
+            self.assertIs(agent["tools"]["*"], False, name)
+            self.assertIs(agent["tools"]["task"], False, name)
+            self.assertEqual(agent["permission"]["task"], {"*": "deny"}, name)
+
+    def test_an_allow_or_ask_bearing_canonical_agent_emits_denies_only(self):
+        # Positive control: the fixture really does carry allows and asks (global and agent level), so a projection
+        # that merely extended the canonical permission map would let them through.
+        def mutate(c):
+            c["permission"]["edit"] = "allow"
+            c["permission"]["webfetch"] = "ask"
+            for name in REVIEWER_IDS:
+                c["agent"][name]["permission"] = {"bash": "allow", "edit": "allow", "webfetch": "ask",
+                                                  "task": {"*": "allow"}}
+
+        src = reviewer_source(mutate=mutate)
+        canonical = json.loads((src / "opencode.json").read_text())
+        self.assertEqual(canonical["permission"]["edit"], "allow")  # control: the fixture carries an allow
+        self.assertEqual(canonical["permission"]["webfetch"], "ask")  # ... and an ask
+        for name in REVIEWER_IDS:
+            self.assertEqual(canonical["agent"][name]["permission"]["bash"], "allow")
+            self.assertEqual(canonical["agent"][name]["permission"]["webfetch"], "ask")
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        self.m.build_reviewer(src, out)
+        got = json.loads((out / "opencode.json").read_text())
+        self.assertEqual(set(got["permission"].values()), {"deny"})
+        self.assertTrue({"edit", "webfetch", "task"} <= set(got["permission"]))
+        for name, agent in got["agent"].items():
+            rules = agent["permission"]
+            self.assertEqual(set(rules), set(got["permission"]), name)
+            for key, effect in rules.items():
+                self.assertEqual(effect, {"*": "deny"} if key == "task" else "deny", f"{name}.{key}")
+            self.assertEqual(agent["tools"], {"*": False, "task": False}, name)
+        self.assertNotIn("allow", json.dumps(got["agent"]))
+        self.assertNotIn('"ask"', json.dumps(got["agent"]))
+
+    def test_a_previous_reviewer_output_in_place_is_not_an_offence(self):
+        # Positive control for the symlink-first reorder: a real, reviewer-shaped opencode.json from an earlier run is
+        # the one pre-existing entry the projection intends to replace, so it must stay accepted.
+        self.build()
+        self.assertFalse((self.out / "opencode.json").is_symlink())
+        self.assertEqual(set(self.build()["agent"]), set(REVIEWER_IDS))
+
+    def test_it_copies_no_source_discovery_entries(self):
+        self.build()
+        names = {p.relative_to(self.out).as_posix() for p in self.out.rglob("*") if p.is_file()}
+        self.assertEqual(names, {"opencode.json"})
+        self.assertIn("COPY-CANARY", (self.src / "plugins" / "canary.txt").read_text())  # control: canary exists
+
+    def test_it_is_deterministic(self):
+        first = Path(tempfile.mkdtemp()) / "one"
+        second = Path(tempfile.mkdtemp()) / "two"
+        self.m.build_reviewer(self.src, first)
+        self.m.build_reviewer(self.src, second)
+        self.assertEqual((first / "opencode.json").read_bytes(), (second / "opencode.json").read_bytes())
+
+    def test_it_resolves_no_environment_credential(self):
+        with mock.patch.dict(os.environ, {"POOL_PROXY_KEY": "sk-CANARY-SECRET"}):
+            self.build()
+        text = (self.out / "opencode.json").read_text()
+        self.assertIn("{env:POOL_PROXY_KEY}", text)
+        self.assertNotIn("sk-CANARY-SECRET", text)
+
+    def test_a_missing_identity_refuses_and_names_it(self):
+        self.refuse(lambda c: c["agent"].pop("asi-review-refuter"), "asi-review-refuter")
+
+    def test_an_extra_review_identity_refuses_and_names_it(self):
+        def mutate(c):
+            c["agent"]["asi-review-extra"] = dict(c["agent"]["asi-review-risk"])
+        self.refuse(mutate, "asi-review-extra")
+
+    def test_unequal_model_refuses_and_names_each_identity_value(self):
+        def mutate(c):
+            c["agent"]["asi-review-validator"]["model"] = "opencode-go/hy4"
+        self.refuse(mutate, "asi-review-validator", "opencode-go/hy4", "opencode-go/glm-5.3")
+
+    def test_a_missing_variant_counts_as_unequal(self):
+        def mutate(c):
+            c["agent"]["asi-review-refuter"].pop("variant")
+        self.refuse(mutate, "asi-review-refuter", "variant")
+
+    def test_all_six_absent_variants_are_equal(self):
+        # Absent-vs-absent must stay equal: the absence marker may not make every identity unique.
+        def mutate(c):
+            for name in REVIEWER_IDS:
+                c["agent"][name].pop("variant", None)
+        src = reviewer_source(mutate=mutate)
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        self.m.build_reviewer(src, out)
+        got = json.loads((out / "opencode.json").read_text())
+        self.assertEqual(set(got["agent"]), set(REVIEWER_IDS))
+        self.assertNotIn("variant", got["agent"]["asi-review-risk"])
+
+    def test_a_literal_missing_variant_marker_refuses_against_an_absent_one(self):
+        # The literal string "<missing>" is a variant a canonical config can actually hold, so it must not stand in for
+        # an absent variant. Five identities carry the literal marker; one omits `variant`. Absent != literal, so this
+        # must refuse and name both identities — a string sentinel would call all six equal and accept the projection.
+        def mutate(c):
+            for name in REVIEWER_IDS:
+                c["agent"][name]["variant"] = "<missing>"
+            c["agent"]["asi-review-refuter"].pop("variant")
+        self.refuse(mutate, "asi-review-risk", "asi-review-refuter", "variant")
+
+    def test_an_unresolvable_model_refuses(self):
+        def mutate(c):
+            for name in REVIEWER_IDS:
+                c["agent"][name]["model"] = "google/gemini-4-neon"
+        self.refuse(mutate, "google/gemini-4-neon")
+
+    def test_a_literal_credential_in_an_emitted_provider_entry_refuses(self):
+        def mutate(c):
+            c["provider"]["opencode-go"]["options"]["apiKey"] = "literal-secret"
+        self.refuse(mutate, "apiKey")
+
+    def test_a_file_reference_in_a_reviewer_prompt_refuses(self):
+        def mutate(c):
+            for name in REVIEWER_IDS:
+                c["agent"][name]["prompt"] = "Read {file:./prompt.md}"
+        self.refuse(mutate, "{file:")
+
+    def test_a_mismatch_never_prints_the_prompt_text(self):
+        # The mismatch detail reaches stderr on a refused run, so a prompt must be reported by identity and fingerprint.
+        secret = "SECRET-PROMPT-" + "x" * 400
+        src = reviewer_source(mutate=lambda c: c["agent"]["asi-review-validator"].update(prompt=secret))
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.build_reviewer(src, self.out)
+        message = str(caught.exception)
+        self.assertNotIn("SECRET-PROMPT", message)  # no prompt text, not even a prefix
+        for needle in ("asi-review-validator", "asi-review-risk", "prompt=", "variant=", REVIEWER_MODEL):
+            self.assertIn(needle, message)  # identities, field names and the model stay readable
+        self.assertRegex(message, r"prompt=<present len=\d+ sha256=[0-9a-f]{64}>")
+        self.assertIn(f"prompt=<present len={len(secret)} ", message)
+
+    def test_a_preexisting_discovery_entry_refuses_and_names_it(self):
+        self.out.mkdir(parents=True)
+        (self.out / "plugins").mkdir()
+        (self.out / "plugins" / "stale.ts").write_text("x")
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.build_reviewer(self.src, self.out)
+        self.assertIn("plugins", str(caught.exception))
+        self.assertFalse((self.out / "opencode.json").exists())
+
+
+class ReviewerHardening(unittest.TestCase):
+    """Tier-4 codex findings H1/H2/M1/M2/M3/M4: the reviewer projection refuses a redirecting path, honours only reviewed
+    agent fields, requires a real model reference, and never invents a wildcard allow for an absent global key."""
+
+    def setUp(self):
+        self.m = load()
+        self.src = reviewer_source()
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def build(self, out=None):
+        out = Path(out or self.tmp / "reviewer")
+        self.m.build_reviewer(self.src, out)
+        return json.loads((out / "opencode.json").read_text())
+
+    def refuse(self, mutate, *needles):
+        src = reviewer_source(mutate=mutate)
+        out = self.tmp / "refused"
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.build_reviewer(src, out)
+        for needle in needles:
+            self.assertIn(needle, str(caught.exception))
+        self.assertFalse((out / "opencode.json").exists())  # refusals happen before any write
+        return caught.exception
+
+    # --- H1a: a symlinked staging root is refused before any write -------------------------------------------------
+    def test_h1a_a_symlinked_staging_root_is_refused_before_any_write(self):
+        real = self.tmp / "real"
+        real.mkdir()
+        link = self.tmp / "linked-root"
+        link.symlink_to(real)
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.build_reviewer(self.src, link)
+        self.assertIn("symlink", str(caught.exception))
+        self.assertIn(str(link), str(caught.exception))
+        self.assertEqual(list(real.iterdir()), [])  # nothing landed behind the link
+
+    def test_h1a_a_symlinked_ancestor_of_the_staging_root_is_refused(self):
+        real = self.tmp / "real-parent"
+        (real / "out").mkdir(parents=True)
+        link = self.tmp / "linked-parent"
+        link.symlink_to(real)
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.build_reviewer(self.src, link / "out")
+        self.assertIn(str(link), str(caught.exception))
+        self.assertEqual([p for p in real.rglob("*") if p.is_file()], [])
+
+    # --- H1b: a symlinked opencode.json at the staging root is refused --------------------------------------------
+    def test_h1b_a_symlinked_staging_opencode_json_is_refused_and_nothing_written_through(self):
+        out = self.tmp / "out"
+        out.mkdir()
+        outside = self.tmp / "outside" / "opencode.json"
+        outside.parent.mkdir()
+        before = '{"canonical": true}'
+        outside.write_text(before)
+        (out / "opencode.json").symlink_to(outside)
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.build_reviewer(self.src, out)
+        self.assertIn(str(out / "opencode.json"), str(caught.exception))
+        self.assertEqual(outside.read_text(), before)  # nothing was written through the link
+        self.assertTrue((out / "opencode.json").is_symlink())  # and the link was not replaced
+
+    def test_h1b_a_dangling_staging_opencode_json_symlink_is_refused(self):
+        out = self.tmp / "out"
+        out.mkdir()
+        gone = self.tmp / "gone" / "opencode.json"
+        (out / "opencode.json").symlink_to(gone)
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.build_reviewer(self.src, out)
+        self.assertIn(str(out / "opencode.json"), str(caught.exception))
+        self.assertFalse(gone.exists())  # the dangling target was not created
+
+    # --- H1 main-branch root: build() refuses a symlinked staging root / opencode.json ----------------------------
+    def test_h1_main_build_refuses_a_symlinked_staging_root(self):
+        src = reviewer_source(self.tmp / "src")
+        sandbox = self.tmp / "sb"
+        live = self.tmp / "live"
+        for name in ("work-unit-commits", "chained-pr"):
+            (live / "skills" / name).mkdir(parents=True)
+            (live / "skills" / name / "SKILL.md").write_text(name)
+        real = self.tmp / "real"
+        real.mkdir()
+        link = self.tmp / "linked"
+        link.symlink_to(real)
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.build(src, sandbox, link, self.tmp / "v2", live_root=live)
+        self.assertIn(str(link), str(caught.exception))
+        self.assertEqual(list(real.iterdir()), [])
+
+    def test_h1_main_build_refuses_a_symlinked_staging_opencode_json(self):
+        src = reviewer_source(self.tmp / "src")
+        sandbox = self.tmp / "sb"
+        live = self.tmp / "live"
+        for name in ("work-unit-commits", "chained-pr"):
+            (live / "skills" / name).mkdir(parents=True)
+            (live / "skills" / name / "SKILL.md").write_text(name)
+        staging = self.tmp / "staging"
+        staging.mkdir()
+        outside = self.tmp / "outside.json"
+        outside.write_text("keep")
+        (staging / "opencode.json").symlink_to(outside)
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.build(src, sandbox, staging, self.tmp / "v2", live_root=live)
+        self.assertIn(str(staging / "opencode.json"), str(caught.exception))
+        self.assertEqual(outside.read_text(), "keep")
+
+    # --- H2: only allowlisted agent fields survive; the count is reported -----------------------------------------
+    def test_h2_a_canonical_field_outside_the_allowlist_is_dropped_and_counted(self):
+        def mutate(c):
+            for name in REVIEWER_IDS:
+                c["agent"][name]["hidden"] = True
+                c["agent"][name]["temperature"] = 0.1
+        src = reviewer_source(mutate=mutate)
+        canonical = json.loads((src / "opencode.json").read_text())
+        self.assertIn("temperature", canonical["agent"]["asi-review-risk"])  # control: the fixture carries the field
+        out = self.tmp / "reviewer"
+        notes = self.m.build_reviewer(src, out)
+        got = json.loads((out / "opencode.json").read_text())
+        for name in REVIEWER_IDS:
+            self.assertNotIn("temperature", got["agent"][name], name)
+            self.assertNotIn("hidden", got["agent"][name], name)  # `hidden` is outside the allowlist too
+            self.assertEqual(set(got["agent"][name]) & set(self.m.REVIEWER_AGENT_FIELDS),
+                             {"description", "model", "variant", "prompt", "tools", "permission", "mode"}, name)
+        self.assertTrue(any("dropped 12 canonical agent field" in note for note in notes), notes)
+
+    def test_h2_an_absent_mode_refuses_by_identity(self):
+        def mutate(c):
+            c["agent"]["asi-review-risk"].pop("mode")
+        self.refuse(mutate, "asi-review-risk", "mode")
+
+    def test_h2_a_primary_mode_refuses_by_identity(self):
+        def mutate(c):
+            for name in REVIEWER_IDS:
+                c["agent"][name]["mode"] = "primary"
+        self.refuse(mutate, "asi-review-risk", "subagent")
+
+    def test_h2_a_disabling_flag_refuses_by_identity_and_flag_name(self):
+        for flag, value in (("disable", True), ("disabled", True), ("enabled", False)):
+            def mutate(c, flag=flag, value=value):
+                c["agent"]["asi-review-validator"][flag] = value
+            self.refuse(mutate, "asi-review-validator", flag)
+
+    def test_h2_a_false_disable_flag_is_accepted(self):
+        def mutate(c):
+            for name in REVIEWER_IDS:
+                c["agent"][name]["disable"] = False
+        src = reviewer_source(mutate=mutate)
+        out = self.tmp / "reviewer"
+        self.m.build_reviewer(src, out)
+        got = json.loads((out / "opencode.json").read_text())
+        self.assertNotIn("disable", got["agent"]["asi-review-risk"])  # outside the allowlist: dropped either way
+        self.assertEqual(set(got["agent"]), set(REVIEWER_IDS))
+
+    # --- M1: model reference shapes ------------------------------------------------------------------------------
+    def test_m1_an_empty_model_string_refuses_by_identity(self):
+        def mutate(c):
+            for name in REVIEWER_IDS:
+                c["agent"][name]["model"] = ""
+        self.refuse(mutate, "asi-review-risk", "empty")
+
+    def test_m1_a_model_string_without_a_provider_refuses_by_identity(self):
+        def mutate(c):
+            for name in REVIEWER_IDS:
+                c["agent"][name]["model"] = "glm-5.3"
+        self.refuse(mutate, "asi-review-risk", "provider/model")
+
+    def test_m1_a_model_object_without_an_id_refuses_by_identity(self):
+        def mutate(c):
+            for name in REVIEWER_IDS:
+                c["agent"][name]["model"] = {"providerID": "opencode-go"}
+        self.refuse(mutate, "asi-review-risk", "provider")
+
+    def test_m1_a_model_of_an_unsupported_type_refuses_by_identity(self):
+        def mutate(c):
+            for name in REVIEWER_IDS:
+                c["agent"][name]["model"] = 42
+        self.refuse(mutate, "asi-review-risk", "model")
+
+    def test_m1_a_model_object_shape_is_accepted_and_emitted(self):
+        def mutate(c):
+            for name in REVIEWER_IDS:
+                c["agent"][name]["model"] = {"providerID": "opencode-go", "modelID": "glm-5.3"}
+        src = reviewer_source(mutate=mutate)
+        out = self.tmp / "reviewer"
+        self.m.build_reviewer(src, out)
+        got = json.loads((out / "opencode.json").read_text())
+        self.assertEqual(set(got["provider"]["opencode-go"]["models"]), {"glm-5.3"})
+
+    def test_m1_a_non_object_providers_map_refuses(self):
+        def mutate(c):
+            c["provider"] = ["opencode-go"]
+        self.refuse(mutate, "provider map")
+
+    def test_m1_a_provider_entry_that_is_not_an_object_refuses_by_identity(self):
+        def mutate(c):
+            c["provider"]["opencode-go"] = "not-an-object"
+        self.refuse(mutate, "opencode-go", "not a provider object")
+
+    def test_m1_a_provider_without_a_models_object_refuses_by_identity(self):
+        def mutate(c):
+            c["provider"]["opencode-go"].pop("models")
+        self.refuse(mutate, "opencode-go", "models object")
+
+    def test_m1_a_model_entry_that_is_not_an_object_refuses_by_identity(self):
+        def mutate(c):
+            c["provider"]["opencode-go"]["models"]["glm-5.3"] = "not-a-model"
+        self.refuse(mutate, "glm-5.3", "not defined")
+
+    # --- M2: a directory or other non-file at a destination is refused -------------------------------------------
+    def test_m2_a_directory_at_a_destination_is_refused_by_name(self):
+        destination = self.tmp / "dest" / "opencode.json"
+        destination.mkdir(parents=True)
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.refuse_unsafe_destination(destination)
+        self.assertIn(str(destination), str(caught.exception))
+        self.assertIn("not a regular file", str(caught.exception))
+
+    def test_m2_a_hardlinked_destination_is_refused_by_name(self):
+        destination = self.tmp / "hard.json"
+        destination.write_text("x")
+        alias = self.tmp / "alias.json"
+        os.link(destination, alias)
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.refuse_unsafe_destination(destination)
+        self.assertIn(str(destination), str(caught.exception))
+        self.assertIn("hardlink", str(caught.exception))
+
+    def test_m2_a_regular_file_and_an_absent_path_are_accepted(self):
+        plain = self.tmp / "plain.json"
+        plain.write_text("x")  # positive control: a real file is fine
+        self.assertIsNone(self.m.refuse_unsafe_destination(plain))
+        self.assertIsNone(self.m.refuse_unsafe_destination(self.tmp / "absent.json"))
+
+    def test_m2_sync_refuses_a_directory_destination_before_any_copy(self):
+        staging = self.tmp / "stage"
+        staging.mkdir()
+        (staging / "opencode.json").write_text('{"derived": true}')
+        (staging / "second.txt").write_text("b")
+        target = self.tmp / "target"
+        (target / "opencode.json").mkdir(parents=True)
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.sync(staging, target, apply=True)
+        self.assertIn(str(target / "opencode.json"), str(caught.exception))
+        self.assertFalse((target / "second.txt").exists())  # nothing was copied before the refusal
+
+    # --- M3: the target dir allowlist accepts only the projection and its backups --------------------------------
+    def test_m3_a_stray_file_in_the_target_dir_is_refused_by_name(self):
+        out = self.tmp / "reviewer"
+        out.mkdir()
+        stray = out / "stale-notes.txt"
+        stray.write_text("x")
+        self.assertIn(str(stray), self.m.reviewer_discovery_offences(out))
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.build_reviewer(self.src, out)
+        self.assertIn(str(stray), str(caught.exception))
+
+    def test_m3_a_stray_directory_in_the_target_dir_is_refused_by_name(self):
+        out = self.tmp / "reviewer"
+        (out / "agent").mkdir(parents=True)  # a reviewer-shaped name the sweep list does not cover
+        self.assertIn(str(out / "agent"), self.m.reviewer_discovery_offences(out))
+
+    def test_m3_a_timestamped_backup_is_accepted(self):
+        out = self.tmp / "reviewer"
+        out.mkdir()
+        backup = out / "opencode.json.bak-20260101T010203.123456"
+        backup.write_text("old")
+        self.assertNotIn(str(backup), self.m.reviewer_discovery_offences(out))  # control: the real backup shape passes
+        self.m.build_reviewer(self.src, out)
+        self.assertTrue((out / "opencode.json").is_file())
+
+    def test_m3_a_malformed_backup_name_is_refused(self):
+        for name in ("opencode.json.bak", "opencode.json.bak-notastamp", "opencode.json.bak-20260101T010203",
+                     "opencode.json.bak-20260101T010203.123456.extra"):
+            out = self.tmp / f"reviewer-{abs(hash(name))}"
+            out.mkdir()
+            (out / name).write_text("x")
+            offences = self.m.reviewer_discovery_offences(out)
+            self.assertIn(str(out / name), offences, name)
+
+    def test_m3_a_symlinked_backup_named_entry_is_refused(self):
+        out = self.tmp / "reviewer"
+        out.mkdir()
+        target = self.tmp / "elsewhere" / "f"
+        target.parent.mkdir()
+        target.write_text("x")
+        (out / "opencode.json.bak-20260101T010203.123456").symlink_to(target)
+        offences = self.m.reviewer_discovery_offences(out)
+        self.assertTrue(any("opencode.json.bak-" in item for item in offences), offences)
+
+    def test_m3_the_enclosing_dir_sweep_is_kept(self):
+        target = self.tmp / "root" / "config" / "opencode"
+        target.mkdir(parents=True)
+        (target.parent / "plugins").mkdir()  # a discovery name the runtime would merge from the enclosing dir
+        (target / "mcp").mkdir()  # and one inside the target dir itself
+        offences = self.m.reviewer_discovery_offences(target)
+        self.assertIn(str(target.parent / "plugins"), offences)
+        self.assertIn(str(target / "mcp"), offences)
+
+    # --- M4: an absent global key becomes deny-only, never a synthesized wildcard allow -------------------------
+    def test_m4_an_absent_global_key_becomes_a_deny_only_map(self):
+        config = {"permission": {"read": {"*": "allow"}}, "agent": {}}
+        self.m.apply_v2_reviewer_read_denies(config)
+        for key in self.m.REVIEWER_DENY_KEYS:
+            if key == "grep":
+                continue
+            rule = config["permission"][key]
+            self.assertNotIn("*", rule, key)  # no invented wildcard allow
+            self.assertEqual(set(rule), set(self.m.REVIEWER_DENY_PATTERNS), key)
+            self.assertEqual(set(rule.values()), {"deny"}, key)
+
+    def test_m4_a_present_scalar_rule_still_widens_with_its_effect(self):
+        config = {"permission": {"read": {"*": "allow"}, "glob": "ask"}, "agent": {}}
+        self.m.apply_v2_reviewer_read_denies(config)
+        rule = config["permission"]["glob"]
+        self.assertEqual(rule["*"], "ask")  # the stated effect survives
+        self.assertEqual(list(rule)[-len(self.m.REVIEWER_DENY_PATTERNS):], list(self.m.REVIEWER_DENY_PATTERNS))
+
+    def test_m4_a_present_allow_map_keeps_its_entries_and_denies_last(self):
+        config = {"permission": {"read": {"*": "allow"}, "glob": {"src/**": "allow"}}, "agent": {}}
+        self.m.apply_v2_reviewer_read_denies(config)
+        rule = config["permission"]["glob"]
+        self.assertEqual(rule["src/**"], "allow")
+        self.assertEqual(list(rule)[-len(self.m.REVIEWER_DENY_PATTERNS):], list(self.m.REVIEWER_DENY_PATTERNS))
+
+    def test_m4_the_derived_root_grants_nothing_that_canonical_did_not_state(self):
+        # End-to-end on the real canonical config: every global path key must be either an explicit canonical rule that
+        # keeps its effect, or a deny-only map. A synthesized {"*": "allow"} is exactly what this refuses.
+        source = json.loads((REPO / "global-config" / "opencode.json").read_text())
+        stated = set(source["permission"])
+        config = json.loads(json.dumps({"permission": source["permission"], "agent": {}}))
+        self.m.apply_v2_reviewer_read_denies(config)
+        for key in self.m.REVIEWER_DENY_KEYS:
+            if key == "grep":
+                continue
+            rule = config["permission"][key]
+            self.assertEqual(set(rule.values()) - {"deny"}, {source["permission"][key]} if key in stated and isinstance(source["permission"][key], str) and source["permission"][key] != "deny" else set(), key)
+            if key not in stated:
+                self.assertNotIn("*", rule, key)
+
+
+class ReviewerCli(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.src = reviewer_source(self.tmp)
+
+    def run_script(self, *extra, env=None):
+        return subprocess.run([sys.executable, str(SCRIPT), "--source", str(self.src), *extra],
+                              capture_output=True, text=True, env={**os.environ, **(env or {})})
+
+    def test_reviewer_needs_no_sandbox_repo_and_prints_a_reviewer_success_line(self):
+        out = self.tmp / "out"
+        r = self.run_script("--reviewer", "--out", str(out))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual({p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}, {"opencode.json"})
+        self.assertIn("reviewer projection", r.stdout)
+        self.assertNotIn("sandbox tools", r.stdout)
+
+    def test_main_mode_still_requires_the_sandbox_repo(self):
+        r = self.run_script("--target", str(self.tmp / "target"))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("--sandbox-repo", r.stderr)
+
+    def test_reviewer_rejects_both_out_and_target(self):
+        r = self.run_script("--reviewer", "--out", str(self.tmp / "o"), "--target", str(self.tmp / "t"))
+        self.assertEqual(r.returncode, 2)
+
+    def test_the_default_target_is_the_reviewer_root(self):
+        home = self.tmp / "home"
+        r = self.run_script("--reviewer", env={"HOME": str(home)})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(str(home / ".local/share/opencode-v2-reviewer/config/opencode/opencode.json"), r.stdout)
+        self.assertFalse((home / ".local/share/opencode-v2-reviewer").exists())  # dry run writes nothing
+
+    def test_an_explicit_target_is_used_instead_of_the_default(self):
+        r = self.run_script("--reviewer", "--target", str(self.tmp / "t"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(str(self.tmp / "t" / "opencode.json"), r.stdout)
+
+    def test_rh1_reviewer_out_refuses_a_link_that_appears_after_validation(self):
+        # RED evidence: built in place, `--out` truncated the destination and followed a final-component link, so a link
+        # created after the up-front discovery check was written through (observed on the pre-change script). It now
+        # stages and publishes, so the link is refused at write time and the bytes never reach its target.
+        m = load()
+        live = self.tmp / "outside" / "opencode.json"
+        live.parent.mkdir()
+        before = '{"untouched": true}'
+        live.write_text(before)
+        out = self.tmp / "out-linked"
+        out.mkdir()
+        real = m.reviewer_discovery_offences
+        seen = []
+
+        def blind(target):  # the clean tree passes, then the link appears before the write
+            result = real(target)
+            if not seen:
+                seen.append(True)
+                (out / "opencode.json").symlink_to(live)
+            return result
+
+        with mock.patch.object(m, "reviewer_discovery_offences", blind):
+            code = m.main(["--source", str(self.src), "--reviewer", "--out", str(out)])
+        self.assertEqual(code, 2)
+        self.assertEqual(live.read_text(), before)  # nothing was written through the link
+        self.assertTrue((out / "opencode.json").is_symlink())  # and the link itself was not replaced
+
+    def test_rh1_reviewer_out_writes_the_same_bytes_as_a_direct_build(self):
+        # Positive control: staging+publish must not change the emitted bytes for a normal --out.
+        module = load()
+        direct = self.tmp / "direct"
+        module.build_reviewer(self.src, direct)
+        staged = self.tmp / "staged"
+        r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(self.src), "--reviewer", "--out", str(staged)],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((staged / "opencode.json").read_bytes(), (direct / "opencode.json").read_bytes())
+        self.assertEqual({p.relative_to(staged).as_posix() for p in staged.rglob("*") if p.is_file()},
+                         {"opencode.json"})
+
+    def test_poison_main_leaves_no_usable_tree(self):
+        src = reviewer_source(self.tmp / "poison", mutate=lambda c: c["agent"]["asi-review-refuter"].update(model="x/y"))
+        out = self.tmp / "poison-out"
+        r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(src), "--reviewer", "--out", str(out)],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("[derive-v2] refused:", r.stderr)
+        self.assertEqual([p for p in out.rglob("*") if p.is_file()], [])
+
+
+class ReviewerOverlap(unittest.TestCase):
+    """--out and --target are guarded against the main V2 root and the V1 roots, prefix-aware and symlink-aware."""
+
+    def setUp(self):
+        self.m = load()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.src = reviewer_source(self.tmp)
+        self.main = self.tmp / "main"
+        self.main.mkdir()
+        self.v1 = self.tmp / "v1"
+        self.v1.mkdir()
+        self.m.DEFAULT_ROOT = self.main
+        self.m.V1_ROOTS = (self.v1,)
+
+    def run_main(self, *extra):
+        return self.m.main(["--source", str(self.src), "--reviewer", *extra])
+
+    def test_equal_child_and_parent_overlaps_refuse(self):
+        for candidate in (self.main, self.main / "child", self.main.parent):
+            self.assertEqual(self.run_main("--out", str(candidate)), 2, candidate)
+
+    def test_a_v1_overlap_refuses(self):
+        self.assertEqual(self.run_main("--target", str(self.v1 / "nested")), 2)
+        self.assertEqual(self.run_main("--out", str(self.v1)), 2)
+
+    def test_a_symlink_does_not_bypass_the_overlap_guard(self):
+        link = self.tmp / "link"
+        link.symlink_to(self.main)
+        self.assertEqual(self.run_main("--out", str(link / "bypass")), 2)
+
+    def test_a_sibling_is_accepted(self):
+        out = self.tmp / "sibling"
+        self.assertEqual(self.run_main("--out", str(out)), 0)
+        self.assertTrue((out / "opencode.json").is_file())
+
+
+def main_source(root):
+    """A tempfile canonical config small enough for a whole main-mode derive (and a reviewer derive)."""
+    src = Path(root) / "gc"
+    (src / "skills").mkdir(parents=True)
+    (src / "opencode.json").write_text(json.dumps({"plugin": ["a@1.0.0"], "permission": {}, "agent": {}}))
+    for name in ("work-unit-commits", "chained-pr"):
+        skill = src / "skills" / name
+        skill.mkdir()
+        (skill / "SKILL.md").write_text(name)
+    (src / "cli.json").write_text('{"plugins": []}')
+    for name in ("AGENTS.md", "systematic.jsonc", "rate-limit-fallback.json"):
+        (src / name).write_text(name)
+    return src
+
+
+class MainOverlapGuard(unittest.TestCase):
+    """The MAIN branch accepts its own derived root, yet refuses any overlap with a V1 root or the reviewer root."""
+
+    def setUp(self):
+        self.m = load()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.home = self.tmp / "home"
+        self.src = main_source(self.tmp)
+        self.sandbox = self.tmp / "sb"
+        (self.sandbox / "opencode/plugins/lib").mkdir(parents=True)
+
+    def run_main(self, *extra):
+        return subprocess.run([sys.executable, str(SCRIPT), "--source", str(self.src),
+                               "--sandbox-repo", str(self.sandbox), *extra],
+                              capture_output=True, text=True, env={**os.environ, "HOME": str(self.home)})
+
+    def test_the_main_branch_accepts_its_own_default_target(self):
+        target = self.home / ".local/share/opencode-v2/config/opencode"
+        r = self.run_main("--target", str(target))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(str(target), r.stdout)  # it planned the write
+        self.assertFalse(target.exists())  # dry run writes nothing
+
+    def test_a_target_or_out_inside_the_reviewer_root_refuses_and_writes_nothing(self):
+        reviewer = self.home / ".local/share/opencode-v2-reviewer"
+        for flag in ("--target", "--out"):
+            candidate = reviewer / "config/opencode" / "nested"
+            r = self.run_main(flag, str(candidate))
+            self.assertEqual(r.returncode, 2, flag + r.stdout + r.stderr)
+            self.assertIn("overlap", r.stderr)
+            self.assertFalse(candidate.exists(), flag)
+        self.assertEqual([p for p in reviewer.rglob("*") if p.is_file()], [])  # nothing appeared under the root
+
+    def test_a_v1_root_is_still_refused(self):
+        r = self.run_main("--target", str(self.home / ".config/opencode"))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("overlap", r.stderr)
+
+    def test_the_guarded_roots_are_not_nested_either_way(self):
+        # Control for the two rules above: if a guard root nested under another, one of the refusals would be
+        # unavoidable for a legitimate sibling target.
+        roots = (*self.m.V1_ROOTS, self.m.REVIEWER_ROOT)
+        for index, first in enumerate(roots):
+            for second in roots[index + 1:]:
+                self.assertNotEqual(first, second)
+                self.assertNotIn(second, first.parents)
+                self.assertNotIn(first, second.parents)
+
+
+class ProtectedConfigFileLinks(unittest.TestCase):
+    """A `<path>/opencode.json` link can reach a protected root even while the link itself dangles."""
+
+    def setUp(self):
+        self.m = load()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.src = reviewer_source(self.tmp)
+        self.main = self.tmp / "main"
+        self.main.mkdir()
+        self.v1 = self.tmp / "v1"
+        self.v1.mkdir()
+        self.m.DEFAULT_ROOT = self.main
+        self.m.V1_ROOTS = (self.v1,)
+
+    def test_a_dangling_output_config_symlink_into_a_protected_root_refuses(self):
+        out = self.tmp / "out"
+        out.mkdir()
+        guarded = self.main / "sub" / "opencode.json"  # absent, so the link dangles
+        (out / "opencode.json").symlink_to(guarded)
+        self.assertEqual(self.m.main(["--source", str(self.src), "--reviewer", "--out", str(out)]), 2)
+        self.assertFalse(guarded.exists())  # nothing was written through the link
+        self.assertTrue((out / "opencode.json").is_symlink())  # and the link itself was not replaced
+
+    def test_protected_overlap_follows_a_config_file_link(self):
+        out = self.tmp / "out2"
+        out.mkdir()
+        (out / "opencode.json").symlink_to(self.main / "opencode.json")
+        self.assertIsNotNone(self.m.protected_overlap(out))
+        self.assertIsNone(self.m.protected_overlap(self.tmp / "free"))
+
+    def test_a_dangling_discovery_symlink_is_an_offence(self):
+        out = self.tmp / "out3"
+        out.mkdir()
+        (out / "plugins").symlink_to(self.tmp / "gone")
+        self.assertTrue((out / "plugins").is_symlink())
+        self.assertFalse((out / "plugins").exists())
+        self.assertIn(str(out / "plugins"), self.m.reviewer_discovery_offences(out))
+
+    def test_a_dangling_sibling_config_symlink_is_an_offence(self):
+        out = self.tmp / "root3" / "config/opencode"
+        out.mkdir(parents=True)
+        (out.parent / "opencode.json").symlink_to(self.tmp / "gone")
+        self.assertIn(str(out.parent / "opencode.json"), self.m.reviewer_discovery_offences(out))
+
+    def test_a_dangling_existing_output_symlink_is_an_offence(self):
+        out = self.tmp / "out4"
+        out.mkdir()
+        (out / "opencode.json").symlink_to(self.tmp / "gone")
+        self.assertIn(str(out / "opencode.json"), self.m.reviewer_discovery_offences(out))
+
+    def test_sync_refuses_to_write_through_a_target_symlink(self):
+        # `sync` decides replace-vs-write by sniffing the destination, so it must refuse a link before that sniff:
+        # a live link would be overwritten through, and a dangling one created at its target.
+        cases = ((True, "live"), (False, "dangling"))
+        for link_is_live, label in cases:
+            staging = self.tmp / f"stage-{label}"
+            staging.mkdir()
+            (staging / "opencode.json").write_text('{"derived": true}')
+            target = self.tmp / f"target-{label}"
+            target.mkdir()
+            outside = self.tmp / f"outside-{label}" / "opencode.json"
+            outside.parent.mkdir()
+            before = None
+            if link_is_live:
+                before = '{"outside": "untouched"}'
+                outside.write_text(before)
+            (target / "opencode.json").symlink_to(outside)
+            with self.assertRaises(self.m.DeriveError) as caught:
+                self.m.sync(staging, target, apply=True)
+            self.assertIn(str(target / "opencode.json"), str(caught.exception))
+            self.assertTrue((target / "opencode.json").is_symlink())  # the link was not replaced
+            if link_is_live:
+                self.assertEqual(outside.read_text(), before, label)  # nothing was written through
+            else:
+                self.assertFalse(outside.exists(), label)  # the dangling target was not created
+
+    def test_a_symlinked_target_directory_is_an_offence(self):
+        real = self.tmp / "real"
+        real.mkdir()
+        link = self.tmp / "link-target"
+        link.symlink_to(real)
+        self.assertIn(str(link), self.m.reviewer_discovery_offences(link))
+
+    def test_a_live_output_symlink_to_a_reviewer_shaped_config_is_an_offence(self):
+        # A LIVE link resolves to a file the content check would accept, but a write through it lands outside the root.
+        live = self.tmp / "elsewhere" / "opencode.json"
+        live.parent.mkdir()
+        live.write_text(json.dumps({"agent": {name: {} for name in REVIEWER_IDS}, "plugins": [], "mcp": {}}))
+        out = self.tmp / "out-live"
+        out.mkdir()
+        (out / "opencode.json").symlink_to(live)
+        self.assertTrue((out / "opencode.json").is_file())  # control: the link resolves, so is_file() alone would pass
+        self.assertIn(str(out / "opencode.json"), self.m.reviewer_discovery_offences(out))
+
+    def test_a_live_output_symlink_to_a_reviewer_shaped_config_refuses_and_writes_nothing_through(self):
+        live = self.tmp / "outside" / "opencode.json"
+        live.parent.mkdir()
+        before = json.dumps({"agent": {name: {} for name in REVIEWER_IDS}, "plugins": [], "mcp": {}})
+        live.write_text(before)
+        out = self.tmp / "out-live-cli"
+        out.mkdir()
+        (out / "opencode.json").symlink_to(live)
+        self.assertEqual(self.m.main(["--source", str(self.src), "--reviewer", "--out", str(out)]), 2)
+        self.assertEqual(live.read_text(), before)  # nothing was written through the link
+        self.assertTrue((out / "opencode.json").is_symlink())  # and the link itself was not replaced
+        self.assertEqual((out / "opencode.json").resolve(), live.resolve())
+
+
+class MainReviewerReadDenies(unittest.TestCase):
+    """The main config denies the reviewer root on read and on every non-path key that could reach it."""
+
+    KEYS = ("glob", "list", "aft_zoom", "aft_outline", "ast_grep_search",
+            "codegraph_codegraph_explore", "external_directory")
+
+    def setUp(self):
+        self.m = load()
+        self.denies = list(self.m.REVIEWER_DENY_PATTERNS)
+
+    GLOBAL_EXPLICIT = KEYS
+
+    def config(self):
+        # Every path key the projection now handles is stated EXPLICITLY. derive no longer synthesizes a bare wildcard
+        # allow for an absent key (M4), so a fixture that omitted `list` would no longer exercise a real "allow
+        # widened" rule there; state all of them so each assertion still describes what the pass does.
+        agents = {"a": {"permission": {"read": "allow"}}}
+        for index, key in enumerate(self.KEYS):
+            agents[f"a{index}"] = {"permission": {key: "allow"}}
+        agents["orchestrator"] = {"permission": {"grep": "allow"}}
+        return {"permission": {"read": {"*": "allow", "**/.env": "deny"}, "grep": "deny",
+                               **{key: "allow" for key in self.GLOBAL_EXPLICIT}},
+                "agent": agents}
+
+    def test_the_read_map_gets_both_path_forms_last(self):
+        config = self.config()
+        notes = self.m.apply_v2_reviewer_read_denies(config)
+        read = config["permission"]["read"]
+        self.assertEqual(read["**/.env"], "deny")
+        self.assertEqual(list(read)[-len(self.denies):], self.denies)
+        self.assertTrue(any(pattern.startswith("~/") for pattern in self.denies))
+        self.assertTrue(any(pattern.startswith("/") for pattern in self.denies))
+        self.assertTrue(notes)
+
+    def test_each_formerly_allow_agent_gets_denies_last(self):
+        config = self.config()
+        self.m.apply_v2_reviewer_read_denies(config)
+        read = config["agent"]["a"]["permission"]["read"]
+        self.assertEqual(list(read)[-len(self.denies):], self.denies)
+        for index, key in enumerate(self.KEYS):
+            rule = config["agent"][f"a{index}"]["permission"][key]
+            self.assertEqual(rule["*"], "allow", key)
+            self.assertEqual(list(rule)[-len(self.denies):], self.denies, key)
+
+    def test_each_global_scalar_key_becomes_a_wildcard_allow_map_with_denies_last(self):
+        config = self.config()
+        self.m.apply_v2_reviewer_read_denies(config)
+        for key in self.KEYS:
+            rule = config["permission"][key]
+            self.assertEqual(rule["*"], "allow", key)
+            self.assertEqual(list(rule)[-len(self.denies):], self.denies, key)
+
+    def test_the_count_matches_the_enumerated_agent_overrides(self):
+        config = self.config()
+        notes = self.m.apply_v2_reviewer_read_denies(config)
+        # read + one per key + the checker-mandated orchestrator grep allow
+        self.assertIn(f"{len(self.KEYS) + 2} agent override(s)", notes[0])
+
+    def test_a_scalar_ask_is_widened_to_a_wildcard_allow_map_with_denies_last(self):
+        # V2's documented precedence is the last matching rule, so a scalar "ask" has to become a map whose
+        # wildcard keeps the ask and whose tail carries the reviewer denies; dropping the scalar would silently
+        # turn an ask into an allow.
+        config = {"permission": {"glob": "ask"}, "agent": {"a": {"permission": {"glob": "ask"}}}}
+        self.m.apply_v2_reviewer_read_denies(config)
+        for rule in (config["permission"]["glob"], config["agent"]["a"]["permission"]["glob"]):
+            self.assertEqual(rule["*"], "ask")
+            self.assertEqual(list(rule)[-len(self.denies):], self.denies)
+
+    def test_the_deny_last_helper_widens_every_scalar_effect(self):
+        for effect in ("allow", "ask"):
+            rule = self.m._deny_last(effect, {"p": "deny"})
+            self.assertEqual(rule, {"*": effect, "p": "deny"}, effect)
+        self.assertIsNone(self.m._deny_last(None, {"p": "deny"}))  # nothing to widen: the caller keeps the key alone
+
+    def test_grep_stays_deny_and_the_orchestrator_allow_is_preserved(self):
+        config = self.config()
+        notes = self.m.apply_v2_reviewer_read_denies(config)
+        self.assertEqual(config["permission"]["grep"], "deny")
+        self.assertEqual(config["agent"]["orchestrator"]["permission"]["grep"], "allow")
+        self.assertIn("R1", notes[0])
+
+    def test_it_is_deterministic_and_idempotent(self):
+        config = self.config()
+        first = self.m.apply_v2_reviewer_read_denies(config)
+        before = json.loads(json.dumps(config))
+        second = self.m.apply_v2_reviewer_read_denies(config)
+        self.assertEqual(config, before)
+        self.assertEqual(second, first)
+
+    def test_a_config_without_a_permission_map_is_left_alone(self):
+        config = {"agent": {"a": {"permission": {"read": "allow"}}}}
+        self.assertEqual(self.m.apply_v2_reviewer_read_denies(config), [])
+        self.assertEqual(config["agent"]["a"]["permission"]["read"], "allow")
+
+
+class MainProjectionOnCanonical(unittest.TestCase):
+    """The real global-config/ gets the reviewer denies without needing the external sandbox checkout."""
+
+    def test_the_canonical_main_projection_denies_the_reviewer_root_last(self):
+        m = load()
+        tmp = Path(tempfile.mkdtemp())
+        src = tmp / "gc"
+        shutil.copytree(REPO / "global-config", src)  # same agents/permissions as canonical
+        config = json.loads((src / "opencode.json").read_text())
+        config["plugin"] = ["@fro.bot/systematic@3.31.4"]  # the fork/vendor path is not under test here
+        (src / "opencode.json").write_text(json.dumps(config))
+        (tmp / "sb/opencode/plugins/lib").mkdir(parents=True)  # empty tool table: no external checkout needed
+        live = tmp / "live"
+        for name in ("work-unit-commits", "chained-pr"):
+            (live / "skills" / name).mkdir(parents=True)
+            (live / "skills" / name / "SKILL.md").write_text(name)
+        out = tmp / "out"
+        m.build(src, tmp / "sb", out, tmp / "target", live_root=live)
+        got = json.loads((out / "opencode.json").read_text())
+        denies = list(m.REVIEWER_DENY_PATTERNS)
+        self.assertEqual(list(got["permission"]["read"])[-len(denies):], denies)
+        self.assertEqual(got["permission"]["grep"], "deny")  # checker invariant survives
+        self.assertEqual(got["agent"]["gentle-orchestrator"]["permission"]["grep"], "allow")  # R1 preserved
+        for key in ("glob", "list", "aft_zoom", "aft_outline", "ast_grep_search",
+                    "codegraph_codegraph_explore", "external_directory"):
+            self.assertEqual(list(got["permission"][key])[-len(denies):], denies, key)
+        for name, agent in got["agent"].items():
+            read = (agent.get("permission") or {}).get("read")
+            self.assertNotEqual(read, "allow", name)
+            if isinstance(read, dict):
+                self.assertEqual(list(read)[-len(denies):], denies, name)
+
+
+PINNED_HOME = "/home/pinned"
+# A fixed, valid main-mode source: the plugin pin exercises the V2 rewrite, and the permission map is already deny-shaped so the
+# pinned bytes stay small while `read` still exercises the deny-last insertion.
+PINNED_SOURCE_CONFIG = {
+    "plugin": ["a@1.0.0"],
+    "permission": {"read": {"*": "allow"}, "grep": "deny", "glob": "deny", "list": "deny",
+                   "aft_zoom": "deny", "aft_outline": "deny", "ast_grep_search": "deny",
+                   "codegraph_codegraph_explore": "deny", "external_directory": "deny"},
+    "agent": {},
+}
+PINNED_MAIN_OUTPUT = """\
+{
+  "plugins": [
+    "a@~1.0.0"
+  ],
+  "permission": {
+    "read": {
+      "*": "allow",
+      "~/.local/share/opencode-v2-reviewer/**": "deny",
+      "~/.local/share/opencode-v2-reviewer/secrets/**": "deny",
+      "/home/pinned/.local/share/opencode-v2-reviewer/**": "deny",
+      "/home/pinned/.local/share/opencode-v2-reviewer/secrets/**": "deny"
+    },
+    "grep": "deny",
+    "glob": "deny",
+    "list": "deny",
+    "aft_zoom": "deny",
+    "aft_outline": "deny",
+    "ast_grep_search": "deny",
+    "codegraph_codegraph_explore": "deny",
+    "external_directory": "deny"
+  },
+  "agent": {}
+}
+"""
+
+
+class MainModeContract(unittest.TestCase):
+    """R-M5: every guard runs before the run's first write. R-M6: the main-mode emitted bytes are pinned.
+
+    The two rules do not conflict: R-M6 pins what a VALID input emits, while `test_h1_main_build_refuses_a_symlinked_staging_root`
+    fixes a DEFECT path (`build` refusing a redirecting staging root before it writes through it). Both tests stay."""
+
+    def setUp(self):
+        self.m = load()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.home = self.tmp / "home"
+        self.sandbox = self.tmp / "sb"
+        (self.sandbox / "opencode/plugins/lib").mkdir(parents=True)
+
+    def run_main(self, source, target, home, *extra):
+        return subprocess.run([sys.executable, str(SCRIPT), "--source", str(source),
+                               "--sandbox-repo", str(self.sandbox), "--target", str(target), *extra],
+                              capture_output=True, text=True, env={**os.environ, "HOME": str(home)})
+
+    def test_m5_an_unsafe_systematic_home_refuses_before_the_primary_tree_is_written(self):
+        src = main_source(self.tmp)
+        for shape in ("absent", "unchanged"):
+            with self.subTest(shape=shape):
+                root = self.tmp / shape
+                target = root / "config" / "opencode"
+                outside = root / "outside"
+                outside.mkdir(parents=True)
+                # The Systematic overlay is published at <target parent>/home; a link there redirects that write.
+                home_link = target.parent / "home"
+                home_link.parent.mkdir(parents=True, exist_ok=True)
+                home_link.symlink_to(outside)
+                before = None
+                if shape == "unchanged":
+                    target.mkdir()
+                    (target / "opencode.json").write_text('{"live": true}')
+                    before = (target / "opencode.json").read_bytes()
+                r = self.run_main(src, target, self.home, "--apply")
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("refused", r.stderr)
+                self.assertIn(str(home_link), r.stderr)
+                self.assertEqual([p for p in outside.rglob("*") if p.is_file()], [])  # nothing written through the link
+                if before is None:
+                    self.assertFalse(target.exists())  # no partial primary tree was written before the refusal
+                else:
+                    self.assertEqual((target / "opencode.json").read_bytes(), before)  # unchanged, not re-published
+                    self.assertEqual(sorted(p.name for p in target.iterdir()), ["opencode.json"])  # and no .bak either
+
+    def test_m5_a_file_reference_materialised_overlay_is_gated_on_staged_content(self):
+        # The overlay test must read STAGING, not the source: `resolve_file_refs` materialises `{file:...}` targets from
+        # the live V1 root, so a source without systematic.jsonc can still publish one. Gating on the source would let
+        # that overlay reach a COMPUTED destination inside a V1 root.
+        src = main_source(self.tmp)
+        (src / "systematic.jsonc").unlink()  # the source does NOT carry the overlay
+        config = json.loads((src / "opencode.json").read_text())
+        config["agent"] = {"probe": {"mode": "subagent", "prompt": "{file:./systematic.jsonc}"}}
+        (src / "opencode.json").write_text(json.dumps(config))
+        live = self.home / ".config" / "opencode"  # the live V1 root, and the COMPUTED overlay destination
+        live.mkdir(parents=True)
+        (live / "systematic.jsonc").write_text('{"live": true}')
+        target = self.tmp / "opencode"  # target.parent/home IS self.home, so the overlay lands in the V1 root
+        self.assertEqual(target.parent / "home" / ".config/opencode/systematic.jsonc", live / "systematic.jsonc")
+        r = self.run_main(src, target, self.home, "--apply")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("refused", r.stderr)
+        self.assertIn(str(live / "systematic.jsonc"), r.stderr)  # the refusal names the computed destination
+        self.assertEqual((live / "systematic.jsonc").read_text(), '{"live": true}')  # not overwritten by the copy
+        self.assertEqual(sorted(p.name for p in live.iterdir()), ["systematic.jsonc"])  # nothing else published there
+        self.assertFalse(target.exists())  # and no primary tree was written
+
+    def test_the_computed_systematic_home_is_guarded_against_a_v1_root(self):
+        # Observed geometry (no symlink anywhere): the overlay is published at <target parent>/home/.config/opencode, so a
+        # target that is a SIBLING of $HOME (here $HOME is named "home") makes that computed path $HOME/.config/opencode/...
+        # - a V1 root. The named --target is innocent, which is why the named-target overlap guard does not see it.
+        src = main_source(self.tmp)
+        target = self.tmp / "opencode"
+        computed = self.home / ".config/opencode/systematic.jsonc"
+        self.assertEqual(computed, target.parent / "home" / ".config/opencode/systematic.jsonc")
+        self.assertFalse(target.is_symlink() or self.home.is_symlink())  # the guard, not a link check, must catch this
+        self.assertIsNone(self.m.protected_overlap(str(target), roots=(self.home / ".config/opencode", self.home / ".opencode",
+                                                                        self.m.REVIEWER_ROOT)))  # innocent by name
+        r = self.run_main(src, target, self.home, "--apply")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("refused", r.stderr)
+        self.assertIn(str(computed), r.stderr)  # the refusal names the COMPUTED path
+        self.assertEqual([p for p in self.home.rglob("*") if p.is_file()], [])  # nothing reached the V1 root
+        self.assertFalse(target.exists())  # and the refusal came before the primary tree was written
+
+    def test_rm6_a_home_ending_target_collides_with_the_computed_overlay_and_refuses(self):
+        # Observed geometry, no symlink: `--target <X>/home` makes the computed Systematic HOME destination
+        # `<X>/home/.config/opencode/systematic.jsonc` - a path INSIDE the primary tree. A nested `{file:...}` ref
+        # materialises that same relative path into the primary staging tree, so two plans would publish different bytes
+        # at one destination (and the second write would invent a backup after the first had been published).
+        env_home = self.tmp / "env-home"  # named apart: the target itself must be allowed to end in `home`
+        src = main_source(self.tmp)
+        config = json.loads((src / "opencode.json").read_text())
+        config["agent"] = {"probe": {"mode": "subagent", "prompt": "{file:./.config/opencode/systematic.jsonc}"}}
+        (src / "opencode.json").write_text(json.dumps(config))
+        live = env_home / ".config/opencode/.config/opencode/systematic.jsonc"  # the live V1 copy the ref resolves to
+        live.parent.mkdir(parents=True)
+        live.write_text('{"live": true}')
+        target = self.tmp / "home"
+        overlay = target / ".config/opencode/systematic.jsonc"
+        self.assertEqual(overlay, target.parent / "home" / ".config/opencode/systematic.jsonc")  # the collision
+        r = self.run_main(src, target, env_home, "--apply")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("refused", r.stderr)
+        self.assertIn(str(overlay), r.stderr)  # the refusal names the path both plans claim
+        self.assertEqual(live.read_text(), '{"live": true}')  # never written through or overwritten
+        self.assertFalse(target.exists())  # and nothing was published anywhere in either tree
+        self.assertEqual([p for p in self.tmp.rglob("*.bak-*")], [])
+
+    def test_m6_main_mode_emits_the_pinned_bytes_for_a_fixed_fixture(self):
+        src = main_source(self.tmp)
+        (src / "opencode.json").write_text(json.dumps(PINNED_SOURCE_CONFIG))
+        target = self.tmp / "pinned" / "config" / "opencode"
+        r = self.run_main(src, target, PINNED_HOME, "--apply")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((target / "opencode.json").read_bytes(), PINNED_MAIN_OUTPUT.encode("utf-8"))
 
 
 if __name__ == "__main__":

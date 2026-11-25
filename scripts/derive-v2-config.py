@@ -14,12 +14,32 @@ V2 fragment (global allow/ask) would weaken that. Instead the V2 rule "a tool wi
 every tool of the sandbox tool table needs an explicit rule, and an agent that allows an approval tool is reported.
 
 --out writes a staging tree. --target compares against a live V2 root and, with --apply, copies it in: a differing file gets
-a timestamped .bak first, nothing is deleted, and the V1 config directories are refused. Without --apply it only reports.
+a timestamped .bak first and nothing is deleted. --out/--target may not overlap a V1 config root or the reviewer root,
+in either direction and symlinks included; a main run still accepts its own derived root. Without --apply it only reports.
+
+Publication model (one preflight, then publish). A run first derives the WHOLE content into staging - never into a
+destination - and only then publishes. `publish()` builds one plan across every destination tree of that run (the primary
+root, the computed Systematic HOME, and the legacy --out subtree): each destination and each of its `<name>.bak-<stamp>`
+backup paths is validated there for protected-root overlap, symlinks anywhere on the path, non-file destinations and
+hardlinked inodes, and the whole plan shares ONE stamp. Every destination and every planned backup must be claimed by
+exactly ONE plan of the run: a repeated destination, or a destination that is another plan's backup, is refused there too
+(a `--target` ending in `home` makes the computed Systematic HOME destination a path inside the primary tree), and the
+frozen plan - never the publish step - names each backup. A refusal anywhere in that plan is raised before the first byte
+is published in any tree, so a later overlay-or-backup refusal can never leave an earlier tree updated. Each file is then
+staged inside its own destination parent (`os.replace` needs the same filesystem, so there is no shared temp dir across
+trees) and installed by one atomic replace that preserves the replaced file's mode; each directory this run creates takes
+its staging counterpart's mode once every file is in place, installed through a descriptor bound to the inode recorded at
+its `mkdir` (a directory swapped at the same path is refused, never chmod'd) - a directory that already existed is NEVER
+chmod'd, in either tree (the round-7 `copytree`-fidelity rule is superseded: a deliberately restricted destination must not
+be loosened) - and a fresh reviewer file is written 0600.
 """
 import argparse
+import hashlib
 import json
+import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 from datetime import datetime
@@ -56,6 +76,124 @@ class DeriveError(Exception):
 # 0.63.5 fixes that (cortexkit/aft#1245) and starts under the profile (checked 2026-11-01; 0.63.4 fails the same probe).
 # 0.66.0 checked 2026-11-18 under nono with a copy of the V2 profile (aft_outline, aft_inspect outside the project); 0.64 rebuilds the index store and 0.66 the call graph once; per the release notes (untested) the pre-0.64 index folders stay until `aft cache prune-legacy`, so a rollback to 0.63.5 reuses them (docs/upgrades/opencode-v2-operations.md rollback row).
 V2_PLUGIN_VERSIONS = {"@cortexkit/aft-opencode": "0.66.0"}
+
+# Reviewer projection (Q178): a separate config root carrying ONLY the six provider-materialized review identities.
+# The path the reviewer service is expected to read; the runtime honours either the tilde or the absolute form, unverified (R5).
+REVIEWER_ROOT = HOME / ".local" / "share" / "opencode-v2-reviewer"
+REVIEWER_TARGET = REVIEWER_ROOT / "config" / "opencode"
+REVIEWER_IDENTITIES = (
+    "asi-review-risk",
+    "asi-review-resilience",
+    "asi-review-readability",
+    "asi-review-reliability",
+    "asi-review-refuter",
+    "asi-review-validator",
+)
+# Deny the reviewer root itself and its secrets tree in both forms the runtime may resolve (R5).
+REVIEWER_DENY_PATTERNS = tuple(dict.fromkeys(
+    pattern
+    for base in ("~/.local/share/opencode-v2-reviewer", str(REVIEWER_ROOT))
+    for pattern in (f"{base}/**", f"{base}/secrets/**")
+))
+# Tool keys whose rule shape is a path map, so a reviewer-root path can be denied last. `grep` is handled separately:
+# the static checker mandates a global `deny` string and the orchestrator `allow` (R1, verify/checkers/v2-runtime-config.py:38-43).
+REVIEWER_DENY_KEYS = (
+    "grep",
+    "glob",
+    "list",
+    "aft_zoom",
+    "aft_outline",
+    "ast_grep_search",
+    "codegraph_codegraph_explore",
+    "external_directory",
+)
+# Credential-named fields (normalized: lowercase, `_`/`-` stripped) that may only hold an `{env:...}`/`{file:...}` reference.
+CREDENTIAL_FIELDS = {"apikey", "token", "secret", "password", "authorization", "credentials"}
+REVIEWER_DISCOVERY = ("plugins", "mcp", "prompts", "skills")
+# The only backup names a previous `sync` run leaves beside a reviewer config. The reviewer target dir must hold nothing else
+# reviewer-shaped, so its allowlist is exactly the projection itself plus these stamps (r"^opencode\.json\.bak-\d{8}T\d{6}\.\d+$").
+REVIEWER_BACKUP_NAME = re.compile(r"^opencode\.json\.bak-\d{8}T\d{6}\.\d+$")
+# Agent fields a reviewer identity may carry into the projection. Anything else in the canonical entry is dropped and counted,
+# so a canonical field V2 would honour cannot reach the reviewer root unreviewed.
+REVIEWER_AGENT_FIELDS = ("description", "model", "variant", "prompt", "tools", "permission", "mode")
+# Flags that would enable an identity in the reviewer root even with every tool denied.
+REVIEWER_ENABLE_FLAGS = ("disable", "disabled", "enabled")
+# Unique marker for an absent agent `variant`. A literal string would collide with a canonical identity that really carries
+# that variant; the diagnostic still renders "<missing>" through _render_variant().
+_MISSING = object()
+
+
+def _linked_ancestor(path):
+    """-> the first symlink encountered on `path` itself or any EXISTING parent, or None.
+
+    `lstat` is used throughout: `resolve()` would follow the link, and `exists()` reads a dangling link as absent, so a
+    write through either would land where the link points. A link anywhere on the path is therefore reported by name
+    before any content sniff or write."""
+    current = Path(path)
+    parts = [current, *current.parents]
+    for candidate in parts:
+        try:
+            if stat.S_ISLNK(candidate.lstat().st_mode):
+                return candidate
+        except OSError:
+            continue  # absent ancestor: nothing to follow (the OS stops at the first missing component)
+    return None
+
+
+def _unsafe_destination_reason(path):
+    """-> why writing to `path` is not provably a plain file write at that exact location, or None.
+
+    A symlink on the path (self or any existing parent) would redirect the write; a destination that exists and is not a
+    regular file (directory, device, fifo, socket) is not a file write; and `st_nlink > 1` means the inode is shared, so an
+    in-place write would also mutate a hardlinked alias elsewhere."""
+    linked = _linked_ancestor(path)
+    if linked is not None:
+        return (f"refusing to write through a symlink at {linked} "
+                "(the projection owns real files at real paths)")
+    destination = Path(path)
+    try:
+        info = destination.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as err:
+        return f"cannot stat the destination {destination}: {err}"
+    if not stat.S_ISREG(info.st_mode):
+        return f"refusing to write to {destination}: it exists and is not a regular file"
+    if info.st_nlink > 1:
+        return (f"refusing to write to {destination}: the file is hardlinked "
+                f"({info.st_nlink} links), so a write would also mutate another path")
+    return None
+
+
+def refuse_unsafe_destination(path):
+    """Raise unless writing to `path` is provably a plain file write at that exact location (see _unsafe_destination_reason)."""
+    reason = _unsafe_destination_reason(path)
+    if reason is not None:
+        raise DeriveError(reason)
+
+
+def _unsafe_root_reason(staging):
+    """-> why the staging/out ROOT is not a real directory (or absent), or None. A link or a non-directory is refused."""
+    linked = _linked_ancestor(staging)
+    if linked is not None:
+        return f"refusing to stage into {staging}: {linked} is a symlink (the projection owns real directories)"
+    root = Path(staging)
+    try:
+        info = root.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as err:
+        return f"cannot stat the staging root {root}: {err}"
+    if not stat.S_ISDIR(info.st_mode):
+        return f"refusing to stage into {root}: it exists and is not a directory"
+    return None
+
+
+def _refuse_unsafe_root(staging):
+    """Raise unless the staging/out ROOT is a real directory or absent (see _unsafe_root_reason)."""
+    reason = _unsafe_root_reason(staging)
+    if reason is not None:
+        raise DeriveError(reason)
 
 
 def derive_plugins(plugins, fork_dir=None, fork_ref=None):
@@ -306,6 +444,75 @@ def apply_v2_secret_read_policy(config):
     return [f"secret-file read denies re-applied after the agent-level read rule for {len(fixed)} agent(s): {', '.join(sorted(fixed))}"] if fixed else []
 
 
+def _deny_last(rule, denies):
+    """Return `rule` with the reviewer denies appended last.
+
+    V2 applies the last matching rule, so a bare scalar effect ("allow", "ask") is widened to a wildcard map first:
+    appended after a scalar, a deny entry would be ignored, and dropping the scalar instead would silently flip an
+    `ask` to whatever the next rule says. -> None when there is no rule to widen (the caller keeps the key alone)."""
+    if isinstance(rule, str):
+        rule = {"*": rule}
+    elif not isinstance(rule, dict):
+        return None
+    updated = {key: effect for key, effect in rule.items() if key not in denies}
+    updated.update(denies)  # last, so an agent-level allow cannot override them (V2 last matching rule)
+    return updated
+
+
+def apply_v2_reviewer_read_denies(config):
+    """Deny the reviewer config root for the main agents on read and on every path-taking tool key.
+    An agent-level `read: allow` (16 agents) or a global `glob`/`aft_*` allow would otherwise let a main agent read the
+    reviewer root. Every rule ends with the denies; `grep` is left to apply_v2_grep_policy because the checker mandates a
+    global `deny` string and the orchestrator `allow`, which keeps that content-read channel OPEN as R1.
+
+    A key with NO global rule gets the denies ONLY. It must never be synthesized as `{"*": "allow", ...denies}`: that
+    invented a wildcard allow the canonical config never expressed, so the derived root granted a capability opencode.json
+    does not. A rule that IS present keeps its meaning (a scalar is widened to `{"*": effect}` by `_deny_last`)."""
+    permission = config.get("permission")
+    if not isinstance(permission, dict):
+        return []
+    denies = {pattern: "deny" for pattern in REVIEWER_DENY_PATTERNS}
+    if "read" in permission and permission["read"] != "deny":
+        updated = _deny_last(permission["read"], denies)
+        if updated is not None:
+            permission["read"] = updated
+    for key in REVIEWER_DENY_KEYS:
+        if key == "grep" or permission.get(key) == "deny":
+            continue
+        if key in permission:  # a real rule: keep it, deny last
+            updated = _deny_last(permission[key], denies)
+            if updated is not None:
+                permission[key] = updated
+        else:  # nothing to widen: deny-only, never an invented wildcard allow
+            permission[key] = dict(denies)
+    enumerated = []
+    for name, agent in (config.get("agent") or {}).items():
+        if not isinstance(agent, dict) or not isinstance(agent.get("permission"), dict):
+            continue
+        rules = agent["permission"]
+        for key in ("read",) + tuple(k for k in REVIEWER_DENY_KEYS if k != "grep"):
+            if key not in rules or rules[key] == "deny":
+                continue
+            updated = _deny_last(rules[key], denies)
+            if updated is not None:
+                rules[key] = updated
+            enumerated.append((name, key))
+        if "grep" in rules and rules["grep"] == "allow":
+            enumerated.append((name, "grep (preserved: checker-mandated, R1)"))
+    incomplete = []
+    for name, key in enumerated:
+        if key.startswith("grep"):
+            continue
+        value = config["agent"][name]["permission"][key]
+        if not isinstance(value, dict) or list(value)[-len(denies):] != list(denies):
+            incomplete.append(f"{name}.{key}")
+    if incomplete:
+        raise DeriveError("reviewer deny-last enumeration incomplete: " + ", ".join(incomplete))
+    return [f"reviewer-root read denies: {len(denies)} path patterns on read and {len(REVIEWER_DENY_KEYS) - 1} tool keys; "
+            f"{len(enumerated)} agent override(s) enumerated and re-denied last; grep stays checker-mandated "
+            f"(global deny, orchestrator allow) so that content-read channel is R1 OPEN, not path-scoped"]
+
+
 # Mirrors global-config/plugins/astra-sol-upgrade.ts (tests/test_derive_v2_config.py pins the two together).
 ASTRA_SOL_MODEL = "openai/gpt-6.2-sol"
 ASTRA_MODEL = "openai/gpt-6.2-astra"
@@ -406,6 +613,10 @@ def dump(value):
 
 def build(source_dir, sandbox_repo, staging, root_path, live_root=None):
     source_dir, staging = Path(source_dir), Path(staging)
+    # H1: the staging root and its opencode.json are checked BEFORE the source config is read, so a symlinked staging tree (or a
+    # linked opencode.json inside it) cannot redirect any part of the projection, and a refusal leaves nothing half-built.
+    _refuse_unsafe_root(staging)
+    refuse_unsafe_destination(staging / "opencode.json")
     source = json.loads((source_dir / "opencode.json").read_text(encoding="utf-8"))
     fork_src = None
     for spec in source.get("plugin") or []:
@@ -421,6 +632,7 @@ def build(source_dir, sandbox_repo, staging, root_path, live_root=None):
     notes += expose_mcp_directly(config)
     notes += mirror_agent_access(config)
     notes += apply_v2_grep_policy(config)
+    notes += apply_v2_reviewer_read_denies(config)
     notes += apply_v2_secret_read_policy(config)
     notes += add_v2_astra_aliases(config)
     notes += drop_v2_unsupported(config)
@@ -439,79 +651,725 @@ def build(source_dir, sandbox_repo, staging, root_path, live_root=None):
     return notes, warnings, len(tools)
 
 
+def protected_overlap(path, roots=None):
+    """-> refusal text when `path` is, contains, or sits inside a protected config root (symlink-aware).
+
+    The candidate itself and its `opencode.json` are both resolved with `strict=False`, so a link that dangles still
+    reports where a write would land; a write through it must never reach a protected root."""
+    candidate = Path(path).resolve()
+    reached = [candidate, (candidate / "opencode.json").resolve()]
+    for root in (DEFAULT_ROOT, *V1_ROOTS) if roots is None else roots:
+        protected = Path(root).resolve()
+        for item in reached:
+            if item == protected or protected in item.parents:
+                return (f"{item} overlaps the protected config root {protected}; "
+                        "the reviewer and main/V1 roots must not be nested or equal")
+        if candidate in protected.parents:
+            return (f"{candidate} overlaps the protected config root {protected}; "
+                    "the reviewer and main/V1 roots must not be nested or equal")
+    return None
+
+
+def _scan_credentials(value, path):
+    """Refuse a literal in a credential-named field of the EMITTED provider blocks. `{env:...}`/`{file:...}` stay verbatim."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            normalized = str(key).lower().replace("_", "").replace("-", "")
+            if normalized in CREDENTIAL_FIELDS and isinstance(item, str) and item:
+                if not re.fullmatch(r"\{env:[^}]+\}|\{file:[^}]+\}", item):
+                    raise DeriveError(f"credential-looking literal in the reviewer provider block at {path}.{key}: "
+                                      "only {env:...} references may be emitted")
+            _scan_credentials(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            _scan_credentials(item, f"{path}[{index}]")
+
+
+def reviewer_discovery_offences(target):
+    """Pre-existing discovery entries the projection never writes would be silently merged by the runtime.
+
+    A symlink counts even when it dangles AND even when it resolves: `.exists()`/`.is_file()` follow it, so a dangling link
+    reads as "absent" while a live one reads as the file it points at — and a write follows both. The link is therefore
+    checked before any content sniff, so a live link is never accepted because its target happens to look reviewer-shaped.
+
+    The target DIRECTORY is allowlisted rather than merely swept for known names: the only entries the projection may find
+    there are its own `opencode.json` and the timestamped backups `sync` leaves beside it. Any other name — a stray file, a
+    directory, a symlink — is refused by name, so a discovery entry the runtime would merge cannot hide under a name this
+    check never lists."""
+    target = Path(target)
+    bases = [target, target.parent]
+    if target == REVIEWER_ROOT or REVIEWER_ROOT in target.parents:
+        bases.append(REVIEWER_ROOT / ".config" / "opencode")  # a reviewer HOME may also discover this dir
+    offences = []
+    if target.is_symlink():
+        offences.append(str(target))
+    for base in dict.fromkeys(bases):
+        for name in REVIEWER_DISCOVERY:
+            entry = Path(base) / name
+            if entry.exists() or entry.is_symlink():
+                offences.append(str(entry))
+    if target.is_dir() and not target.is_symlink():
+        for entry in sorted(target.iterdir()):
+            if entry.name == "opencode.json":
+                continue  # the projection's own file: checked below (a link is refused, a shaped file is accepted)
+            if (REVIEWER_BACKUP_NAME.match(entry.name) and not entry.is_symlink() and entry.is_file()):
+                continue  # a timestamped backup `sync` wrote on a previous apply
+            offences.append(str(entry))
+    sibling = target.parent / "opencode.json"
+    if sibling.is_file() or sibling.is_symlink():
+        offences.append(str(sibling))
+    existing = target / "opencode.json"
+    if existing.is_symlink():  # a link is what a write would follow, live or dangling: refuse before any content check
+        offences.append(str(existing))
+    elif existing.is_file():  # a previous reviewer output is fine; any other config is not
+        try:
+            data = json.loads(existing.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = None
+        if not (isinstance(data, dict) and set(data.get("agent") or {}) == set(REVIEWER_IDENTITIES)
+                and data.get("plugins") == [] and data.get("mcp") == {}):
+            offences.append(str(existing))
+    return list(dict.fromkeys(offences))
+
+
+def _render_variant(variant):
+    """Diagnostic text for a signature variant: an absent one still reads "<missing>", a literal one is shown as data."""
+    return "<missing>" if variant is _MISSING else repr(variant)
+
+
+def _render_prompt(prompt):
+    """Diagnostic text for a signature prompt: never the text itself, only presence plus length and digest.
+
+    A reviewer prompt is agent-authored content that can be long or sensitive, and this detail is printed to stderr on a
+    refused run, so it is reported by fingerprint rather than quoted back."""
+    if prompt is None:
+        return "<absent>"
+    text = prompt if isinstance(prompt, str) else json.dumps(prompt, sort_keys=True, ensure_ascii=False)
+    return f"<present len={len(text)} sha256={hashlib.sha256(text.encode('utf-8')).hexdigest()}>"
+
+
+def _reviewer_model_ref(model, name):
+    """-> (provider_id, model_id) for a reviewer identity's `model`, refusing every shape that cannot name one model.
+
+    Accepted: a non-empty "provider/model" string, or an object carrying non-empty provider and model ids. A bare string
+    without a provider, an empty string, an empty id, or a non-string/non-object is refused by identity, because the
+    projection cannot derive which provider entry to emit and would otherwise silently widen to a partial projection."""
+    if isinstance(model, str):
+        if not model.strip():
+            raise DeriveError(f"reviewer identity {name}: model is an empty string, so no provider/model is named")
+        provider_id, _, model_id = model.partition("/")
+        if not provider_id or not model_id:
+            raise DeriveError(f"reviewer identity {name}: model {model!r} is not a provider/model reference")
+        return provider_id, model_id
+    if isinstance(model, dict):
+        provider_id = model.get("providerID") or model.get("providerId")
+        model_id = model.get("modelID") or model.get("modelId") or model.get("id")
+        if not (isinstance(provider_id, str) and provider_id.strip()
+                and isinstance(model_id, str) and model_id.strip()):
+            raise DeriveError(f"reviewer identity {name}: model object {model!r} does not carry a non-empty provider "
+                              "and model id")
+        return provider_id, model_id
+    raise DeriveError(f"reviewer identity {name}: model {model!r} is neither a provider/model string nor a model object")
+
+
+def _reviewer_agent_entry(name, agent):
+    """-> the allowlisted reviewer entry (a deep copy) plus the names of the canonical fields that were dropped.
+
+    The reviewer root is a deny-only projection, so a canonical field the projection does not review must not travel into
+    it: only REVIEWER_AGENT_FIELDS survive, and the dropped names are reported so a new canonical field is visible rather
+    than silently honoured."""
+    entry = {field: json.loads(json.dumps(agent[field])) for field in REVIEWER_AGENT_FIELDS if field in agent}
+    dropped = sorted(field for field in agent if field not in REVIEWER_AGENT_FIELDS)
+    mode = entry.get("mode")
+    if mode != "subagent":
+        # A primary/absent mode would make the identity selectable in the reviewer root, which is not the review relay role.
+        raise DeriveError(f"reviewer identity {name}: mode is {mode!r}, so the projection refuses it (a reviewer identity "
+                          "must be mode 'subagent')")
+    for flag in REVIEWER_ENABLE_FLAGS:
+        if flag not in agent:
+            continue
+        # `disable`/`disabled` disable when truthy; `enabled` disables when its value is False.
+        disabling = (agent[flag] is False) if flag == "enabled" else bool(agent[flag])
+        if disabling:
+            raise DeriveError(f"reviewer identity {name}: {flag}={agent[flag]!r} would disable it in the reviewer root; "
+                              "the projection refuses a disabled identity by name and flag")
+    return entry, dropped
+
+
+def build_reviewer(source_dir, staging, target=None):
+    """Derive ONLY the six asi-review-* identities and the provider/model entries they reference into a reviewer root.
+    Deliberately not build(): no plugin fork/vendor, no COPY_FILES/COPY_DIRS, no fallback/Astra aliases, no MCP, no skills.
+    Every refusal runs before the first write, so a poisoned canonical config leaves no tree."""
+    source_dir, staging = Path(source_dir), Path(staging)
+    target = Path(target or staging)
+    source = json.loads((source_dir / "opencode.json").read_text(encoding="utf-8"))
+    agents = source.get("agent")
+    if not isinstance(agents, dict):
+        raise DeriveError("canonical config has no agent map")
+    present = {name for name in agents if name.startswith("asi-review-")}
+    missing, extra = sorted(set(REVIEWER_IDENTITIES) - present), sorted(present - set(REVIEWER_IDENTITIES))
+    if missing or extra:
+        raise DeriveError("reviewer identity set does not match the six asi-review-* identities"
+                          + (f"; missing: {', '.join(missing)}" if missing else "")
+                          + (f"; extra: {', '.join(extra)}" if extra else ""))
+    picked = {name: agents[name] for name in REVIEWER_IDENTITIES}
+    signatures = {}
+    for name, agent in picked.items():
+        if not isinstance(agent, dict):
+            raise DeriveError(f"reviewer identity {name} is not an object")
+        # A unique sentinel, not the display string "<missing>": a canonical identity may literally carry that variant, and
+        # comparing it to an absent one as text would call them equal and accept a projection that is not the same shape.
+        variant = agent["variant"] if "variant" in agent else _MISSING
+        signatures[name] = (agent.get("model"), variant, agent.get("prompt"))
+    first = signatures[REVIEWER_IDENTITIES[0]]
+    if any(signature != first for signature in signatures.values()):
+        detail = "; ".join(f"{name}: model={sig[0]!r} variant={_render_variant(sig[1])} prompt={_render_prompt(sig[2])}"
+                           for name, sig in signatures.items())
+        raise DeriveError("reviewer identities differ in model/variant/prompt; reconcile the canonical definitions "
+                          f"(this unit does not pin a model or edit them): {detail}")
+    providers = source.get("provider") or {}
+    if not isinstance(providers, dict):
+        raise DeriveError("canonical config provider map is not an object, so no model reference can be resolved")
+    refs = []
+    for name in REVIEWER_IDENTITIES:
+        provider_id, model_id = _reviewer_model_ref(picked[name].get("model"), name)
+        provider = providers.get(provider_id)
+        if not isinstance(provider, dict):
+            raise DeriveError(f"reviewer model {picked[name].get('model')!r} ({name}): provider {provider_id!r} is not a "
+                              "provider object in the canonical provider map")
+        models = provider.get("models")
+        if not isinstance(models, dict):
+            raise DeriveError(f"reviewer model {picked[name].get('model')!r} ({name}): provider {provider_id!r} has no "
+                              "models object in the canonical provider map")
+        model_entry = models.get(model_id)
+        if not isinstance(model_entry, dict):
+            raise DeriveError(f"reviewer model {picked[name].get('model')!r} ({name}) is not defined in the canonical "
+                              "provider map")
+        if (provider_id, model_id) not in refs:
+            refs.append((provider_id, model_id))
+    for name in REVIEWER_IDENTITIES:
+        prompt = picked[name].get("prompt")
+        if isinstance(prompt, str) and "{file:" in prompt:
+            raise DeriveError(f"reviewer prompt for {name} carries a {{file:...}} reference; the reviewer root copies no files")
+    emitted_providers = {}
+    for provider_id, model_id in refs:
+        provider = providers[provider_id]
+        entry = emitted_providers.setdefault(
+            provider_id, {key: json.loads(json.dumps(value)) for key, value in provider.items() if key != "models"})
+        entry.setdefault("models", {})[model_id] = json.loads(json.dumps(provider["models"][model_id]))
+    for provider_id, entry in emitted_providers.items():
+        _scan_credentials(entry, f"provider.{provider_id}")
+    union = set((source.get("permission") or {}).keys())
+    for agent in agents.values():
+        if isinstance(agent, dict) and isinstance(agent.get("permission"), dict):
+            union |= set(agent["permission"])
+    # Deny-only by construction: the reviewer agents carry no rule copied from canonical, so an inherited `allow` or
+    # `ask` cannot survive into a root that must never grant anything. `task` is denied in map form as well.
+    union.add("task")
+    deny_keys = sorted(union)
+    emitted_agents = {}
+    dropped_fields = {}
+    for name in REVIEWER_IDENTITIES:
+        entry, dropped = _reviewer_agent_entry(name, picked[name])
+        if dropped:
+            dropped_fields[name] = dropped
+        entry["tools"] = {"*": False, "task": False}
+        entry["permission"] = {key: ({"*": "deny"} if key == "task" else "deny") for key in deny_keys}
+        emitted_agents[name] = entry
+    config = {"$schema": source.get("$schema", "https://opencode.ai/config.json"),
+              "agent": emitted_agents, "provider": emitted_providers,
+              "permission": {key: "deny" for key in deny_keys},
+              "plugins": [], "mcp": {}, "share": "disabled", "compaction": {"auto": False}}
+    text = dump(config)
+    if "{file:" in text:  # refuse-all: nothing is copied into the reviewer root, so a file reference cannot resolve
+        raise DeriveError("{file:...} reference in the reviewer projection; the reviewer root copies no files, so it cannot resolve from the canonical source dir")
+    # H1: the staging root and the file about to be written are both checked BEFORE any other inspection, so a symlinked
+    # root (or a linked opencode.json) is diagnosed as the redirect it is rather than as a stale discovery entry.
+    _refuse_unsafe_root(staging)
+    refuse_unsafe_destination(staging / "opencode.json")
+    offences = reviewer_discovery_offences(target)
+    if offences:
+        raise DeriveError("unexpected pre-existing config discovery entries in the reviewer root (remove them; "
+                          "the projection owns only opencode.json): " + ", ".join(offences))
+    staging.mkdir(parents=True, exist_ok=True)
+    (staging / "opencode.json").write_text(text, encoding="utf-8")
+    notes = [f"reviewer projection: {len(emitted_agents)} asi-review-* identities and {len(refs)} referenced model(s); "
+             "only opencode.json (no plugins, mcp, prompts, skills or vendor files)"]
+    if dropped_fields:
+        count = sum(len(fields) for fields in dropped_fields.values())
+        detail = ", ".join(f"{name}: {', '.join(fields)}" for name, fields in sorted(dropped_fields.items()))
+        notes.append(f"reviewer projection: dropped {count} canonical agent field(s) outside the allowlist "
+                     f"({', '.join(REVIEWER_AGENT_FIELDS)}) ({detail})")
+    return notes
+
+
 def files(root):
     return sorted(p.relative_to(root) for p in Path(root).rglob("*") if p.is_file())
 
 
-def sync(staging, target, apply):
-    stamp = datetime.now().strftime("%Y%m%dT%H%M%S.%f")
-    for rel in files(staging):
-        src, dest = Path(staging) / rel, Path(target) / rel
-        if dest.is_file() and dest.read_bytes() == src.read_bytes():
-            continue
-        action = "replace" if dest.is_file() else "write"
+def _staged_dirs(root):
+    """-> every SUBdirectory of `root` (a link is not one), relative to it, sorted so a parent precedes its children."""
+    return sorted(p.relative_to(root) for p in Path(root).rglob("*") if p.is_dir() and not p.is_symlink())
+
+
+def _destination_kind(path):
+    """-> "file", "absent" or "other" for `path`, decided by `lstat` so a link is never followed.
+
+    `Path.is_file()` follows a symlink and answers False for a dangling one, so it cannot tell an ordinary missing file
+    from a link that would redirect the write."""
+    try:
+        info = Path(path).lstat()
+    except FileNotFoundError:
+        return "absent"
+    except OSError:
+        return "other"
+    return "file" if stat.S_ISREG(info.st_mode) else "other"
+
+
+def _staging_dir_mode(directory, staging_root, target_root):
+    """-> the mode a directory this run creates takes: its STAGING counterpart's, or 0700 (owner-only) when there is none."""
+    try:
+        rel = Path(directory).relative_to(Path(target_root))
+    except ValueError:
+        return 0o700  # above the target root: no staged directory to mirror
+    try:
+        info = (Path(staging_root) / rel).lstat()
+    except OSError:
+        return 0o700
+    return stat.S_IMODE(info.st_mode) if stat.S_ISDIR(info.st_mode) else 0o700
+
+
+def _dir_identity(directory, mode):
+    """-> (directory, (st_dev, st_ino), mode), recorded IMMEDIATELY after this run created that directory.
+
+    The path alone is not the directory: between its `mkdir` and the final mode pass the path can be renamed aside and a
+    fresh directory put in its place, and a path-based `chmod` would hand the staged mode to that substitute. The inode is
+    therefore captured here, at creation, and the finalisation is bound to it."""
+    info = Path(directory).lstat()
+    return (directory, (info.st_dev, info.st_ino), mode)
+
+
+def _finalise_dir(record):
+    """Install the recorded mode on the directory this run created, through a descriptor bound to that inode.
+
+    The directory is opened with O_DIRECTORY|O_NOFOLLOW and the open descriptor is `fstat`-checked against the recorded
+    (st_dev, st_ino). A path that now names a link (`ELOOP`), has vanished (`ENOENT`) or holds another inode is a refusal
+    and is NEVER chmod'd: the mode belongs to the directory this run made. The descriptor is closed on every path,
+    refusals included."""
+    directory, identity, mode = record
+    try:
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as err:
+        raise DeriveError(f"refusing to set the mode of {directory}: it is not the directory this run created "
+                          f"({err.strerror or err})") from err
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISDIR(info.st_mode) or (info.st_dev, info.st_ino) != identity:
+            raise DeriveError(f"refusing to set the mode of {directory}: the path now names a different inode, "
+                              "so it is not the directory this run created")
+        os.fchmod(fd, mode)
+    finally:
+        os.close(fd)
+
+
+def _create_missing_parent_dirs(dest_parent, staging_root, target_root):
+    """Create the ancestors of `dest_parent` this run has to create, OWNER-WRITABLE, and return their final modes.
+
+    `files()` yields files only, so the target's directory structure arrives through these `mkdir` calls alone: a plain
+    `mkdir(parents=True)` installs 0755 under umask 022 even where the staged tree keeps 0700. Only MISSING directories are
+    created - an existing one keeps its own mode and is never chmod'd - and a directory without a staged counterpart is
+    created owner-only rather than world-readable. Each created directory stays owner-writable for now: a staged 0555 mode
+    must not block the files still to be written into it, so `publish` installs the staged modes afterwards, deepest-first.
+    -> [(directory, (st_dev, st_ino), final_mode)] identity records, captured at each `mkdir`, for this run to finalise
+    once every file is in place."""
+    if staging_root is None or target_root is None:
+        Path(dest_parent).mkdir(parents=True, exist_ok=True)
+        return []
+    missing, current = [], Path(dest_parent)
+    while True:
+        try:
+            current.lstat()
+            break
+        except FileNotFoundError:
+            missing.append(current)
+        if current.parent == current:
+            break
+        current = current.parent
+    created = []
+    for directory in reversed(missing):
+        mode = _staging_dir_mode(directory, staging_root, target_root)
+        directory.mkdir(mode=0o700)  # owner-writable until `publish` installs `mode`
+        created.append(_dir_identity(directory, mode))  # bound to this inode, never to the path alone
+    return created
+
+
+def _unsafe_staged_dir_reason(path):
+    """-> why `path` cannot receive a staged directory, or None. Absent and a real directory are the only safe states.
+
+    A link is refused rather than replaced: installing a directory over it would have to delete, and `publish` never
+    deletes. A non-directory is refused because the staged tree needs a directory there, not a file to overwrite."""
+    linked = _linked_ancestor(path)
+    if linked is not None:
+        return (f"refusing to write through a symlink at {linked} "
+                "(the projection owns real files at real paths)")
+    try:
+        info = Path(path).lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as err:
+        return f"cannot stat the destination {path}: {err}"
+    if not stat.S_ISDIR(info.st_mode):
+        return f"refusing to publish a directory at {path}: it exists and is not a directory"
+    return None
+
+
+def _publish_file(src, dest, fresh_mode=None, backup=None, staging_root=None, target_root=None):
+    """Publish `src` at `dest` with one atomic `os.replace`, staging inside the already-validated target parent.
+
+    `publish` validates every destination before the first write, but a link can appear between that pass and this write,
+    and a `copy2` truncates its destination in place. Both are closed here: the destination is re-validated next to the
+    write (lstat-grade, so a link is refused rather than followed), the new bytes and the backup are staged in a temp
+    directory on the SAME filesystem as the destination, and each is published by a single `os.replace` - which swaps the
+    directory entry, so a link that appeared anyway is replaced instead of written through, and a reader never sees a
+    partial file.
+
+    The backup is FROZEN-PLAN-AUTHORITATIVE: `backup` is the path `publish` planned with the run's one stamp, and `None`
+    means the plan decided this destination gets NO backup. Nothing here derives a backup name or runs a backup safety
+    check of its own - either would name or touch a path the preflight never saw, after another tree had been written.
+
+    The installed MODE is not the staged file's own: `os.replace` would otherwise install whatever `copy2` gave the temp
+    file (0644 under umask 022), silently loosening a destination the operator had kept at 0600. So a replaced file keeps
+    its destination mode, and a file written where nothing existed takes `fresh_mode` (the reviewer root passes 0600,
+    since a config root is secret-adjacent) or, when that is None, the staged file's own mode. Parent directories this run
+    creates take their staging counterparts' modes (see _create_missing_parent_dirs); existing ones are left untouched.
+    -> the (directory, (st_dev, st_ino), final_mode) records created here, for `publish` to finalise once every file is in
+    place.
+    """
+    # Validate BEFORE creating anything: `mkdir(parents=True)` would itself follow a link on any existing ancestor.
+    refuse_unsafe_destination(dest)
+    created = _create_missing_parent_dirs(dest.parent, staging_root, target_root)
+    # Re-check NOW, after the mkdir: a parent created just above, or a link that appeared between the two calls, must be
+    # refused here instead of being followed by the rename.
+    refuse_unsafe_destination(dest)
+    kind = _destination_kind(dest)  # lstat-grade: a link is "other", so its mode is never read through
+    if kind == "file":
+        mode = stat.S_IMODE(dest.lstat().st_mode)
+    elif fresh_mode is not None:
+        mode = fresh_mode
+    else:
+        mode = stat.S_IMODE(Path(src).lstat().st_mode)
+    work = Path(tempfile.mkdtemp(prefix=".derive-v2-", dir=str(dest.parent)))
+    try:
+        staged_new = work / "new"
+        shutil.copy2(src, staged_new)
+        os.chmod(staged_new, mode)
+        # The legacy file is backed up first and published atomically too: it is never written through a link and never
+        # lost if the process stops between the backup and the new file. A destination that vanished since the plan has
+        # nothing to preserve, so no backup is staged for it.
+        if backup is not None and kind == "file":
+            staged_backup = work / "old"
+            shutil.copy2(dest, staged_backup)
+            os.replace(staged_backup, backup)
+        os.replace(staged_new, dest)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return created
+
+
+def _claim_path(path):
+    """-> `path` normalised (absolute, `.`/`..` collapsed) for path-COMPONENT comparison, never following a link.
+
+    `abspath` collapses `.`/`..` lexically and leaves a link visible as itself; the per-destination preflight has already
+    refused every link on the path, so this only normalises the same location for comparison."""
+    return Path(os.path.abspath(str(path)))
+
+
+def _overlapping_publish_paths(planned):
+    """-> refusal text when two plans of ONE run claim the same path or one claim contains the other, or None.
+
+    Two plans can name one path with no symlink anywhere: a `--target` ending in `home` makes the computed Systematic
+    HOME destination equal to the primary tree's own `<target>/.config/opencode/systematic.jsonc`, and one tree's
+    destination can be another's planned backup. This preflight is the last point at which nothing has been written: at
+    publish time the first entry would already have created the path and the second would replace it.
+
+    An ANCESTOR/DESCENDANT relation between two claims is refused as well, across every pairing of destination and
+    backup: a file at `<root>/x` leaves the plan for `<root>/x/y` without a directory to create, and the other write
+    order lands `os.replace` on a directory. The test is `Path.parents` membership, so `<root>/foo` and `<root>/foobar`
+    are siblings, not an overlap."""
+    claims, refusals = [], []
+    for src, dest, _staging, _target, _kind, backup in planned:
+        for path, role in ((dest, "destination"), (backup, "backup")):
+            if path is None:
+                continue
+            claim = f"the {role} staged from {src}"
+            normalized = _claim_path(path)
+            earlier = next((entry for entry in claims if entry[0] == normalized), None)
+            if earlier is not None:
+                refusals.append(f"{path} is claimed twice: {earlier[2]} and {claim}")
+                continue
+            for other_normalized, other_path, other_claim in claims:
+                if normalized in other_normalized.parents or other_normalized in normalized.parents:
+                    refusals.append(f"{path} ({claim}) and {other_path} ({other_claim}) overlap: one is a path "
+                                    "component of the other, so publishing it leaves the other without a directory "
+                                    "to land in")
+            claims.append((normalized, path, claim))
+    return "; ".join(refusals) or None
+
+
+def publish(pairs, apply, stamp=None, fresh_mode=None, mirror_dirs=False):
+    """Plan EVERY destination of the run in one preflight, then publish it: one stamp, one refusal point.
+
+    `pairs` is [(staging_root, target_root)] for every tree the run publishes into (the primary V2 root, the computed
+    Systematic HOME, and the legacy --out subtree). Each destination and, for a file that will be replaced, its
+    `<name>.bak-<stamp>` backup is validated HERE, across all trees and with the single stamp the whole run uses, before
+    the first byte is published anywhere. Validating per tree would let a refusal in a later tree (an overlay or a backup
+    path) arrive after an earlier tree had already been updated; this is the ordering the run promises instead.
+
+    ONE PATH, ONE PLAN: every destination and every planned backup is claimed by exactly one plan of the run, so a
+    destination repeated across trees, a destination that is another plan's backup, and a backup that is another plan's
+    destination are all refused here, naming both paths and sources; so is a claim that CONTAINS another claim or sits
+    inside it (see `_overlapping_publish_paths`).
+
+    `mirror_dirs` is the LEGACY --out POLICY, scoped to that publication: its staged SUBdirectories are created if absent,
+    empty ones included, and take their staged mode - but ONLY when this run creates them. A destination directory that
+    already existed keeps its own mode and is never chmod'd: the round-7 `copystat`/`copytree`-fidelity rule is superseded
+    because it loosened a deliberately restricted directory. `--target` never had that semantics - it has always been this
+    file-only sync - so it stays at `mirror_dirs=False` and is unchanged. A link or a non-directory in a directory's place
+    is refused, never written through or deleted. The staged ROOT is not mirrored: its mode is `mkdtemp`'s 0700, a
+    staging artifact rather than a source mode, so an existing `--out` root keeps its own mode.
+
+    Validation is `_unsafe_destination_reason` in lstat grade (`_destination_kind` gives the same lstat-based verdict), so a
+    link anywhere on the path, a non-file destination and a hardlinked inode are all refused rather than written through.
+    Nothing is deleted: a destination the staging tree does not carry is left alone. Each publish is executed by
+    `_publish_file`, which stages inside its own destination parent because `os.replace` requires the same filesystem -
+    one shared temp dir would break across trees or mounts - and which takes its backup path FROZEN from this plan.
+    """
+    stamp = stamp or datetime.now().strftime("%Y%m%dT%H%M%S.%f")
+    planned, refusals, directories = [], [], []
+    for staging, target in pairs:
+        for rel in files(staging):
+            src, dest = Path(staging) / rel, Path(target) / rel
+            reason = _unsafe_destination_reason(dest)
+            if reason is not None:
+                refusals.append(reason)
+                continue
+            kind = _destination_kind(dest)  # lstat-grade: a link is "other", so it is replaced not followed
+            backup = None
+            if kind == "file":  # only a replaced file gets a backup beside it, and only the PLAN may name it
+                backup = dest.with_name(dest.name + ".bak-" + stamp)
+                backup_reason = _unsafe_destination_reason(backup)
+                if backup_reason is not None:
+                    refusals.append(backup_reason)
+                    continue
+            planned.append((src, dest, Path(staging), Path(target), kind, backup))
+        if mirror_dirs:
+            # Same tree only, so these cannot collide with a file claim: one path is a file or a directory in a tree,
+            # never both. A refusal here precedes every write, like the file refusals above.
+            for rel in _staged_dirs(staging):
+                directory = Path(target) / rel
+                reason = _unsafe_staged_dir_reason(directory)
+                if reason is not None:
+                    refusals.append(reason)
+                    continue
+                directories.append((directory, None, stat.S_IMODE((Path(staging) / rel).lstat().st_mode)))
+    if refusals:
+        raise DeriveError("refusing to write into the target tree: " + "; ".join(refusals))
+    overlap = _overlapping_publish_paths(planned)
+    if overlap:
+        raise DeriveError("refusing to publish: " + overlap)
+    pending_dirs = []  # (directory, (st_dev, st_ino), staged mode) created by this run; identity captured at its mkdir
+    if apply:
+        # Every refusal is behind us. Directories first, OWNER-WRITABLE and NOT yet at their staged mode: a staged
+        # directory may be read-only (0555) and the files below must still be writable into it, so each staged mode is
+        # installed in one last pass, deepest-first. Only directories this run CREATES are finalised; one that already
+        # existed keeps its own mode whatever it is (see the docstring above).
+        for staging, target in pairs:
+            pending_dirs += _create_missing_parent_dirs(Path(target), Path(staging), Path(target))
+        for directory, _planned, mode in directories:
+            reason = _unsafe_staged_dir_reason(directory)  # lstat-grade: re-checked next to the write
+            if reason is not None:
+                raise DeriveError(reason)
+            if not os.path.lexists(directory):  # existence decided BEFORE the mkdir: never chmod another run's directory
+                directory.mkdir(mode=0o700)
+                pending_dirs.append(_dir_identity(directory, mode))
+    entries = []
+    for entry in planned:
+        src, dest, _staging, _target, kind, _backup = entry
+        if kind == "file" and dest.read_bytes() == src.read_bytes():
+            continue  # identical bytes: no write, and so no backup either
+        entries.append(entry)
+    for src, dest, staging, target, kind, backup in entries:
+        action = "replace" if kind == "file" else "write"
         print(f"[derive-v2] {'would ' if not apply else ''}{action} {dest}")
         if apply:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            if dest.is_file():
-                shutil.copy2(dest, dest.with_name(dest.name + ".bak-" + stamp))
-            shutil.copy2(src, dest)
+            pending_dirs += _publish_file(src, dest, fresh_mode=fresh_mode, backup=backup,
+                                          staging_root=staging, target_root=target)
+    if apply:
+        # Only now: every directory this run CREATED takes its staged mode, DEEPEST-FIRST (children before parents) so a
+        # directory its own mode leaves read-only has already received its files and its own finalisation. The mode is
+        # installed through a descriptor bound to the inode recorded at creation (`_finalise_dir`), never by path.
+        for record in sorted(pending_dirs, key=lambda item: len(Path(item[0]).parts), reverse=True):
+            _finalise_dir(record)
     if not apply:
         print("[derive-v2] dry-run - nothing was written. Re-run with --apply to write.")
 
 
-def sync_systematic_home(staging, target, apply):
-    """Systematic reads its user config from $HOME/.config/opencode, whatever XDG_CONFIG_HOME says, and the V2 sandbox does not
-    grant the V1 tree. The V2 launcher therefore runs the server with HOME=<config root>/home; put the overlay there."""
+def sync(staging, target, apply):
+    """Publish one staging tree into one target (a single-tree `publish`, kept as the tests' entry point)."""
+    return publish([(staging, target)], apply)
+
+
+SYSTEMATIC_HOME_REL = Path(".config") / "opencode" / "systematic.jsonc"
+
+
+def systematic_home_dest(target):
+    """-> the file the Systematic overlay is published at inside the server HOME (`HOME=<target parent>/home`)."""
+    return Path(target).parent / "home" / SYSTEMATIC_HOME_REL
+
+
+def refuse_unsafe_systematic_home(staged_overlay, target):
+    """Validate the Systematic HOME destination BEFORE the run's first write, on the STAGED content.
+
+    `main` publishes the V2 root and the overlay in ONE preflight, so a refusal raised while planning the overlay would
+    arrive after the primary plan was accepted: the command would report failure while the run had written. The overlay's
+    destinations are therefore planned here, ahead of every write, and a refusal leaves the primary tree absent/unchanged.
+
+    The test is the STAGED tree, never the source: `resolve_file_refs` can materialise systematic.jsonc into staging from
+    the live V1 root even when global-config/ does not carry it, so gating on the source would miss exactly the overlay
+    that does get published. `staged_overlay` is the staged `systematic.jsonc` path (or None when staging has none).
+
+    The server HOME root is checked too: the publish would `mkdir` it, so a `home` that exists as a non-directory (or a
+    link) fails there - the same partial-write shape, refused here instead."""
+    if staged_overlay is None:
+        return
+    home_root = Path(target).parent / "home"
+    overlay = systematic_home_dest(target)
+    # These two paths are COMPUTED from --target, never named by the user, so the overlap guard that `main` applies to
+    # the named --target/--out does not cover them. A `--target <X>/opencode` whose `<X>/home` IS $HOME (or sits inside a
+    # V1/reviewer/derived root) would otherwise publish the overlay into a protected config root - no symlink required.
+    # The overlay FILE is checked first because it is the actual write; the HOME ROOT is checked too because the publish
+    # creates it, so a protected `home` is the same partial-write shape.
+    for computed in (overlay, home_root):
+        overlap = protected_overlap(computed, roots=(*V1_ROOTS, REVIEWER_ROOT, DEFAULT_ROOT))
+        if overlap:
+            raise DeriveError(f"the Systematic HOME overlay is computed at {computed} (derived from --target, never "
+                              f"user-named): {overlap}")
+    _refuse_unsafe_root(home_root)
+    refuse_unsafe_destination(overlay)
+
+
+def stage_systematic_home(staging, home_staging):
+    """Materialise the STAGED overlay into `home_staging` under the relative path the server HOME needs -> bool.
+
+    Returns False when the staged tree carries no `systematic.jsonc`. The bytes come from STAGING, so a `{file:...}` copy
+    that `resolve_file_refs` materialised is what gets published, not the source's view of it."""
     overlay = Path(staging) / "systematic.jsonc"
     if not overlay.is_file():
-        return
+        return False
+    dest = Path(home_staging) / SYSTEMATIC_HOME_REL
+    dest.parent.mkdir(parents=True)
+    shutil.copy2(overlay, dest)
+    return True
+
+
+def sync_systematic_home(staging, target, apply):
+    """Systematic reads its user config from $HOME/.config/opencode, whatever XDG_CONFIG_HOME says, and the V2 sandbox does not
+    grant the V1 tree. The V2 launcher therefore runs the server with HOME=<config root>/home; put the overlay there.
+
+    Kept as a single-tree entry point for callers that publish only the overlay; `main` does not use it, because the
+    overlay must be planned in the SAME preflight as the primary tree (see `publish`)."""
     with tempfile.TemporaryDirectory() as home_staging:
-        dest = Path(home_staging) / ".config/opencode/systematic.jsonc"
-        dest.parent.mkdir(parents=True)
-        shutil.copy2(overlay, dest)
-        sync(home_staging, target.parent / "home", apply)
+        if not stage_systematic_home(staging, home_staging):
+            return
+        sync(home_staging, Path(target).parent / "home", apply)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--source", required=True)
-    ap.add_argument("--sandbox-repo", required=True)
+    ap.add_argument("--sandbox-repo", help="the agent-sandbox-integration checkout (required unless --reviewer, which needs no tool table)")
     ap.add_argument("--out")
     ap.add_argument("--target")
     ap.add_argument("--apply", action="store_true")
-    ap.add_argument("--root-path", help="final location of the V2 config root, used in the fork's file:// entry (default: the --target, or ~/.local/share/opencode-v2/config/opencode)")
+    ap.add_argument("--reviewer", action="store_true", help="derive only the six asi-review-* identities into the reviewer root (default ~/.local/share/opencode-v2-reviewer/config/opencode)")
+    ap.add_argument("--root-path", help="final location of the V2 config root, used in the fork's file:// entry (default: the --target, or ~/.local/share/opencode-v2/config/opencode); ignored with --reviewer")
     args = ap.parse_args(argv)
+    if args.reviewer:
+        if args.out and args.target:
+            ap.error("give at most one of --out or --target with --reviewer")
+        chosen = args.out or args.target or str(REVIEWER_TARGET)
+        overlap = protected_overlap(chosen)
+        if overlap:
+            print(f"[derive-v2] refused: {overlap}", file=sys.stderr)
+            return 2
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                # R-H1: `--out` stages into a temporary directory and publishes through `publish`/`_publish_file`, exactly
+                # like `--target`. Writing in place would truncate the destination and follow a final-component link, so a
+                # `--out` onto a symlinked opencode.json could write through it; the publish path refuses the link instead.
+                notes = build_reviewer(args.source, tmp, Path(chosen))
+                for line in notes:
+                    print(f"[derive-v2] note: {line}")
+                # A reviewer config root holds review credentials' shape and is secret-adjacent, so a file created where
+                # nothing existed is written 0600 instead of inheriting 0644 from the staging copy under umask 022.
+                publish([(tmp, Path(chosen))], True if args.out else args.apply, fresh_mode=0o600)
+            print(f"[derive-v2] ok: reviewer projection staged in {chosen} (six identities only; no plugins, mcp, prompts or skills)")
+            return 0
+        except DeriveError as err:
+            print(f"[derive-v2] refused: {err}", file=sys.stderr)
+            return 2
+    if not args.sandbox_repo:
+        ap.error("the following arguments are required: --sandbox-repo")
     if bool(args.out) == bool(args.target):
         ap.error("give exactly one of --out or --target")
-    if args.target:
-        target = Path(args.target).resolve()
-        for v1 in V1_ROOTS:
-            if target == v1 or v1 in target.parents:
-                print(f"[derive-v2] refused: {target} is inside the V1 tree", file=sys.stderr)
+    # The main branch writes its OWN root (default or --root-path), so that root is not a protected root here; the V1
+    # trees and the reviewer root are, in either direction, and a link into one of them must not be a way in.
+    for candidate in (args.out, args.target):
+        if candidate:
+            overlap = protected_overlap(candidate, roots=(*V1_ROOTS, REVIEWER_ROOT))
+            if overlap:
+                print(f"[derive-v2] refused: {overlap}", file=sys.stderr)
                 return 2
     try:
         if args.out:
-            notes, warnings, count = build(args.source, args.sandbox_repo, args.out, args.root_path or DEFAULT_ROOT)
-        else:
+            # The legacy --out branch derives into a temporary directory and publishes through the SAME preflight as
+            # --target: the out subtree is a real publication target, so its protected-root overlap and every destination /
+            # backup path are validated before the first byte is written anywhere. Deriving straight into --out would
+            # truncate it in place and write through a link, which is what the staged publish refuses.
+            subtree_overlap = protected_overlap(args.out, roots=(*V1_ROOTS, REVIEWER_ROOT, DEFAULT_ROOT))
+            if subtree_overlap:
+                raise DeriveError(f"the --out staging tree is {args.out}: {subtree_overlap}")
+            _refuse_unsafe_root(args.out)
             with tempfile.TemporaryDirectory() as tmp:
-                notes, warnings, count = build(args.source, args.sandbox_repo, tmp, args.root_path or args.target)
+                notes, warnings, count = build(args.source, args.sandbox_repo, tmp, args.root_path or DEFAULT_ROOT)
                 for line in notes:
                     print(f"[derive-v2] note: {line}")
                 for line in warnings:
                     print(f"[derive-v2] WARNING: {line}")
-                sync(tmp, args.target, args.apply)
-                sync_systematic_home(tmp, Path(args.target), args.apply)
+                publish([(tmp, Path(args.out))], True, mirror_dirs=True)  # copytree-grade directory policy (see publish)
+            print(f"[derive-v2] ok: {count} sandbox tools all have an explicit rule; staged in {args.out}")
             return 0
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as home_staging:
+            # ONE preflight for the whole run: the primary tree and the computed Systematic HOME are planned together,
+            # with one stamp, so a refusal on either (or on any backup path) leaves NO tree written. `build` only ever
+            # writes into this temp staging tree, so the gate below still precedes every destination write.
+            notes, warnings, count = build(args.source, args.sandbox_repo, tmp, args.root_path or args.target)
+            for line in notes:
+                print(f"[derive-v2] note: {line}")
+            for line in warnings:
+                print(f"[derive-v2] WARNING: {line}")
+            # The gate reads the ACTUAL staged set, so a systematic.jsonc that only arrived through `{file:...}`
+            # (materialised by resolve_file_refs) is covered - the source's own contents would not show it.
+            staged_overlay = Path(tmp) / "systematic.jsonc"
+            refuse_unsafe_systematic_home(staged_overlay if staged_overlay.is_file() else None, args.target)
+            pairs = [(tmp, Path(args.target))]
+            if stage_systematic_home(tmp, home_staging):
+                pairs.append((home_staging, Path(args.target).parent / "home"))
+            publish(pairs, args.apply)
+        return 0
     except DeriveError as err:
         print(f"[derive-v2] refused: {err}", file=sys.stderr)
         return 2
-    for line in notes:
-        print(f"[derive-v2] note: {line}")
-    for line in warnings:
-        print(f"[derive-v2] WARNING: {line}")
-    print(f"[derive-v2] ok: {count} sandbox tools all have an explicit rule; staged in {args.out}")
-    return 0
 
 
 if __name__ == "__main__":
