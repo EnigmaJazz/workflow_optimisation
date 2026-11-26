@@ -119,7 +119,7 @@ REVIEWER_AGENT_FIELDS = ("description", "model", "variant", "prompt", "tools", "
 # Flags that would enable an identity in the reviewer root even with every tool denied.
 REVIEWER_ENABLE_FLAGS = ("disable", "disabled", "enabled")
 # Unique marker for an absent agent `variant`. A literal string would collide with a canonical identity that really carries
-# that variant; the diagnostic still renders "<missing>" through _render_variant().
+# that variant, so absence is a sentinel and only the diagnostic renders "<missing>" through _render_variant().
 _MISSING = object()
 
 
@@ -586,6 +586,9 @@ def drop_v2_unsupported(config):
                     del model[flag]
                     dropped["model flags"] += 1
     for agent in (config.get("agent") or {}).values():
+        # Normal-mode only: `build()` calls this, `build_reviewer()` never does. In the reviewer projection an empty
+        # variant is a refusal (see `_reviewer_agent_entry`), not a deletion — the reviewer root must never quietly drop
+        # a shape the canonical config stated.
         if isinstance(agent, dict) and agent.get("variant") == "":
             del agent["variant"]
             dropped["empty agent variants"] += 1
@@ -733,19 +736,80 @@ def reviewer_discovery_offences(target):
 
 
 def _render_variant(variant):
-    """Diagnostic text for a signature variant: an absent one still reads "<missing>", a literal one is shown as data."""
-    return "<missing>" if variant is _MISSING else repr(variant)
+    """Diagnostic text for a variant value: absence and every unusable shape get their own distinct marker.
+
+    Only a real non-empty string is shown as data. The detail this feeds can reach stderr on a refused run, so a
+    wrong-type value is reported by TYPE and never quoted back: None reads "<null>", an empty string reads
+    "<empty-string>", and any other wrong type reads "<type>" (5 -> "<int>", [] -> "<list>"). The markers stay distinct
+    so a diagnostic still says which shape was found without echoing the value that carried it."""
+    if variant is _MISSING:
+        return "<missing>"
+    if isinstance(variant, str):
+        return "<empty-string>" if variant == "" else repr(variant)
+    if variant is None:
+        return "<null>"
+    return f"<{type(variant).__name__}>"
+
+
+def _check_variant(value, owner_label):
+    """Refuse a `variant` that is not a non-empty string, naming the identity and the source that carried it.
+
+    One helper serves both places a reviewer identity can state a variant — the agent-level `variant` and the `variant`
+    a model OBJECT carries — so the two cannot drift into different rules. `owner_label` is the identity plus the
+    canonical field path, so the refusal says which source the operator must reconcile. Only the shape is rendered,
+    never a wrong-type value, because this detail is printed to stderr on a refused run."""
+    if not (isinstance(value, str) and value != ""):
+        raise DeriveError(f"{owner_label}={_render_variant(value)} is not a non-empty string, "
+                          "so the reviewer projection refuses it")
 
 
 def _render_prompt(prompt):
-    """Diagnostic text for a signature prompt: never the text itself, only presence plus length and digest.
+    """Diagnostic text for a prompt: never the text itself, only presence plus length and digest.
 
-    A reviewer prompt is agent-authored content that can be long or sensitive, and this detail is printed to stderr on a
+    A reviewer prompt is agent-authored content that can be long or sensitive, and a diagnostic can reach stderr on a
     refused run, so it is reported by fingerprint rather than quoted back."""
     if prompt is None:
         return "<absent>"
     text = prompt if isinstance(prompt, str) else json.dumps(prompt, sort_keys=True, ensure_ascii=False)
     return f"<present len={len(text)} sha256={hashlib.sha256(text.encode('utf-8')).hexdigest()}>"
+
+
+_MODEL_PROVIDER_KEYS = ("providerID", "providerId")
+_MODEL_ID_KEYS = ("modelID", "modelId", "id")
+
+
+def _render_model_shape(model):
+    """Diagnostic text for a model OBJECT that names no usable ids: each accepted key with the shape it holds.
+
+    A model object may carry a nested `variant` or any other payload, and this detail reaches stderr on a refused run,
+    so the object is never quoted back: only which accepted spellings were looked at and what shape each one holds. An
+    absent key reads "<missing>", an empty string reads "<empty-string>", and a wrong type keeps its marker (a nested
+    dict reads "<dict>", never its contents). A non-empty STRING on an id alias reads "<str>": this function runs only
+    after validation failed, so no id here was validated, and the selection reads aliases in order — a later alias can
+    hold a value the refusal never used, so its text must not be echoed back."""
+    def shapes(keys):
+        def marker(key):
+            if key not in model:
+                return "<missing>"
+            value = model[key]
+            # Only a shape is named: an unvalidated id string is never a value the projection resolved.
+            if isinstance(value, str) and value:
+                return "<str>"
+            return _render_variant(value)
+        return " ".join(f"{key}={marker(key)}" for key in keys)
+    variant = ""
+    if "variant" in model:
+        # A real non-empty variant STRING is the one shape whose value `_render_variant` echoes; this object never
+        # reached variant validation, so only its type is named there. Every other shape has a value-free marker.
+        nested = model["variant"]
+        variant = "; variant=" + ("<str>" if isinstance(nested, str) and nested else _render_variant(nested))
+    return (f"provider keys {'/'.join(_MODEL_PROVIDER_KEYS)}: {shapes(_MODEL_PROVIDER_KEYS)}; "
+            f"model keys {'/'.join(_MODEL_ID_KEYS)}: {shapes(_MODEL_ID_KEYS)}{variant}")
+
+
+def _render_model_ref(provider_id, model_id):
+    """The selected provider/model reference, escaped so an id cannot forge a stderr line or emit a terminal escape."""
+    return repr(f"{provider_id}/{model_id}")
 
 
 def _reviewer_model_ref(model, name):
@@ -759,17 +823,19 @@ def _reviewer_model_ref(model, name):
             raise DeriveError(f"reviewer identity {name}: model is an empty string, so no provider/model is named")
         provider_id, _, model_id = model.partition("/")
         if not provider_id or not model_id:
+            # A validated string is short and operator-reconcilable, so it may be shown; it carries no payload.
             raise DeriveError(f"reviewer identity {name}: model {model!r} is not a provider/model reference")
         return provider_id, model_id
     if isinstance(model, dict):
-        provider_id = model.get("providerID") or model.get("providerId")
-        model_id = model.get("modelID") or model.get("modelId") or model.get("id")
+        provider_id = next((model[key] for key in _MODEL_PROVIDER_KEYS if model.get(key)), None)
+        model_id = next((model[key] for key in _MODEL_ID_KEYS if model.get(key)), None)
         if not (isinstance(provider_id, str) and provider_id.strip()
                 and isinstance(model_id, str) and model_id.strip()):
-            raise DeriveError(f"reviewer identity {name}: model object {model!r} does not carry a non-empty provider "
-                              "and model id")
+            raise DeriveError(f"reviewer identity {name}: model object carries no usable provider and model id "
+                              f"({_render_model_shape(model)}), so the projection cannot name one model")
         return provider_id, model_id
-    raise DeriveError(f"reviewer identity {name}: model {model!r} is neither a provider/model string nor a model object")
+    raise DeriveError(f"reviewer identity {name}: model is a <{type(model).__name__}>, not a provider/model string "
+                      "or a model object")
 
 
 def _reviewer_agent_entry(name, agent):
@@ -780,6 +846,27 @@ def _reviewer_agent_entry(name, agent):
     than silently honoured."""
     entry = {field: json.loads(json.dumps(agent[field])) for field in REVIEWER_AGENT_FIELDS if field in agent}
     dropped = sorted(field for field in agent if field not in REVIEWER_AGENT_FIELDS)
+    # A PRESENT variant must be a non-empty string: V2 has no variant to select otherwise, and normal-mode
+    # `drop_v2_unsupported` deletes an empty one — in this deny-only projection an empty variant is a refusal, not a
+    # deletion. An ABSENT key stays absent (it is simply not in `entry`): no default, null, "" or "<missing>" is invented.
+    # The refusal names only the identity, the field and the rendered shape; `str(agent)`/`str(entry)` may never appear,
+    # because an agent entry carries the prompt, and this detail is printed to stderr on a refused run.
+    if "variant" in agent:
+        _check_variant(agent["variant"], f"reviewer identity {name}: variant")
+    # A model OBJECT may state its own `variant`; it is the same field for the same identity, so it goes through the SAME
+    # helper. Which place V2 honours is unspecified, so two unequal values are refused rather than silently resolved: a
+    # precedence picked here would emit a projection whose selected variant the operator never stated.
+    model = agent.get("model")
+    if isinstance(model, dict) and "variant" in model:
+        _check_variant(model["variant"], f"reviewer identity {name}: model.variant")
+        if "variant" in agent and agent["variant"] != model["variant"]:
+            raise DeriveError(f"reviewer identity {name}: variant conflict - variant={_render_variant(agent['variant'])} "
+                              f"and model.variant={_render_variant(model['variant'])} disagree, so the projection refuses "
+                              "to pick one of the two sources silently")
+        if "variant" in agent:
+            # Equal values state one selection twice: it is emitted once, through the agent-level field the projection
+            # selects, so the reviewer root cannot carry two spellings of the same choice.
+            entry["model"].pop("variant", None)
     mode = entry.get("mode")
     if mode != "subagent":
         # A primary/absent mode would make the identity selectable in the reviewer root, which is not the review relay role.
@@ -813,20 +900,9 @@ def build_reviewer(source_dir, staging, target=None):
                           + (f"; missing: {', '.join(missing)}" if missing else "")
                           + (f"; extra: {', '.join(extra)}" if extra else ""))
     picked = {name: agents[name] for name in REVIEWER_IDENTITIES}
-    signatures = {}
     for name, agent in picked.items():
         if not isinstance(agent, dict):
             raise DeriveError(f"reviewer identity {name} is not an object")
-        # A unique sentinel, not the display string "<missing>": a canonical identity may literally carry that variant, and
-        # comparing it to an absent one as text would call them equal and accept a projection that is not the same shape.
-        variant = agent["variant"] if "variant" in agent else _MISSING
-        signatures[name] = (agent.get("model"), variant, agent.get("prompt"))
-    first = signatures[REVIEWER_IDENTITIES[0]]
-    if any(signature != first for signature in signatures.values()):
-        detail = "; ".join(f"{name}: model={sig[0]!r} variant={_render_variant(sig[1])} prompt={_render_prompt(sig[2])}"
-                           for name, sig in signatures.items())
-        raise DeriveError("reviewer identities differ in model/variant/prompt; reconcile the canonical definitions "
-                          f"(this unit does not pin a model or edit them): {detail}")
     providers = source.get("provider") or {}
     if not isinstance(providers, dict):
         raise DeriveError("canonical config provider map is not an object, so no model reference can be resolved")
@@ -835,16 +911,16 @@ def build_reviewer(source_dir, staging, target=None):
         provider_id, model_id = _reviewer_model_ref(picked[name].get("model"), name)
         provider = providers.get(provider_id)
         if not isinstance(provider, dict):
-            raise DeriveError(f"reviewer model {picked[name].get('model')!r} ({name}): provider {provider_id!r} is not a "
-                              "provider object in the canonical provider map")
+            raise DeriveError(f"reviewer identity {name}: model {_render_model_ref(provider_id, model_id)} names "
+                              f"provider {provider_id!r}, which is not a provider object in the canonical provider map")
         models = provider.get("models")
         if not isinstance(models, dict):
-            raise DeriveError(f"reviewer model {picked[name].get('model')!r} ({name}): provider {provider_id!r} has no "
-                              "models object in the canonical provider map")
+            raise DeriveError(f"reviewer identity {name}: model {_render_model_ref(provider_id, model_id)} names "
+                              f"provider {provider_id!r}, which has no models object in the canonical provider map")
         model_entry = models.get(model_id)
         if not isinstance(model_entry, dict):
-            raise DeriveError(f"reviewer model {picked[name].get('model')!r} ({name}) is not defined in the canonical "
-                              "provider map")
+            raise DeriveError(f"reviewer identity {name}: model {_render_model_ref(provider_id, model_id)} is not "
+                              "defined in the canonical provider map")
         if (provider_id, model_id) not in refs:
             refs.append((provider_id, model_id))
     for name in REVIEWER_IDENTITIES:

@@ -6,7 +6,9 @@ a single-file path; the auto-update fork and V1-only packages dropped) and the f
 Permissions are NOT rewritten (the V1 policy denies the sandbox and host tools globally and grants them per agent; the
 V2 fragment would weaken that), but the V2 rule "a tool with no rule is silently allowed" is enforced as a check.
 """
+import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -16,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -1326,18 +1329,36 @@ class ReviewerBuilder(unittest.TestCase):
             c["agent"]["asi-review-extra"] = dict(c["agent"]["asi-review-risk"])
         self.refuse(mutate, "asi-review-extra")
 
-    def test_unequal_model_refuses_and_names_each_identity_value(self):
+    def test_divergent_models_are_each_resolved_and_emitted(self):
+        # No pin and no equality rule: two identities may name different models, and each is resolved and named by its
+        # own identity. HY4 is a second model in the same provider, so the emitted model set is exactly what was named.
         def mutate(c):
+            c["provider"]["opencode-go"]["models"]["hy4"] = {"name": "HY4"}
             c["agent"]["asi-review-validator"]["model"] = "opencode-go/hy4"
-        self.refuse(mutate, "asi-review-validator", "opencode-go/hy4", "opencode-go/glm-5.3")
+        src = reviewer_source(mutate=mutate)
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        self.m.build_reviewer(src, out)
+        got = json.loads((out / "opencode.json").read_text())
+        self.assertEqual(set(got["provider"]["opencode-go"]["models"]), {"glm-5.3", "hy4"})
+        self.assertEqual(got["agent"]["asi-review-validator"]["model"], "opencode-go/hy4")
+        self.assertEqual(got["agent"]["asi-review-risk"]["model"], REVIEWER_MODEL)
+        self.assertEqual({agent["variant"] for agent in got["agent"].values()}, {"high"})
 
-    def test_a_missing_variant_counts_as_unequal(self):
+    def test_an_absent_variant_stays_absent_and_others_keep_theirs(self):
+        # An absent key is not defaulted, nulled or written as "<missing>": it simply is not emitted for that identity.
         def mutate(c):
             c["agent"]["asi-review-refuter"].pop("variant")
-        self.refuse(mutate, "asi-review-refuter", "variant")
+        src = reviewer_source(mutate=mutate)
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        self.m.build_reviewer(src, out)
+        got = json.loads((out / "opencode.json").read_text())
+        self.assertEqual(set(got["agent"]), set(REVIEWER_IDS))
+        self.assertNotIn("variant", got["agent"]["asi-review-refuter"])
+        self.assertEqual(got["agent"]["asi-review-risk"]["variant"], "high")
 
     def test_all_six_absent_variants_are_equal(self):
-        # Absent-vs-absent must stay equal: the absence marker may not make every identity unique.
+        # An absent variant is a shape each identity may have on its own: all six absent is the ordinary case, and the
+        # projection emits no variant key for any of them rather than inventing one.
         def mutate(c):
             for name in REVIEWER_IDS:
                 c["agent"][name].pop("variant", None)
@@ -1348,15 +1369,26 @@ class ReviewerBuilder(unittest.TestCase):
         self.assertEqual(set(got["agent"]), set(REVIEWER_IDS))
         self.assertNotIn("variant", got["agent"]["asi-review-risk"])
 
-    def test_a_literal_missing_variant_marker_refuses_against_an_absent_one(self):
-        # The literal string "<missing>" is a variant a canonical config can actually hold, so it must not stand in for
-        # an absent variant. Five identities carry the literal marker; one omits `variant`. Absent != literal, so this
-        # must refuse and name both identities — a string sentinel would call all six equal and accept the projection.
+    def test_a_literal_missing_variant_marker_is_preserved_verbatim_not_read_as_absence(self):
+        # "<missing>" is a variant a canonical config can actually hold, and the projection preserves shapes rather
+        # than normalizing them: five identities carry that literal and one omits the key, so the literal must be
+        # emitted for the five and the key must stay absent for the refuter. No value is invented for the absent one,
+        # and the literal is not rewritten to a null/"" substitution.
         def mutate(c):
             for name in REVIEWER_IDS:
                 c["agent"][name]["variant"] = "<missing>"
             c["agent"]["asi-review-refuter"].pop("variant")
-        self.refuse(mutate, "asi-review-risk", "asi-review-refuter", "variant")
+        src = reviewer_source(mutate=mutate)
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        self.m.build_reviewer(src, out)
+        got = json.loads((out / "opencode.json").read_text())
+        self.assertEqual(set(got["agent"]), set(REVIEWER_IDS))
+        for name in REVIEWER_IDS:
+            if name == "asi-review-refuter":
+                self.assertNotIn("variant", got["agent"][name], name)
+            else:
+                self.assertEqual(got["agent"][name]["variant"], "<missing>", name)
+        self.assertNotIn('"<missing>": null', json.dumps(got))
 
     def test_an_unresolvable_model_refuses(self):
         def mutate(c):
@@ -1375,18 +1407,242 @@ class ReviewerBuilder(unittest.TestCase):
                 c["agent"][name]["prompt"] = "Read {file:./prompt.md}"
         self.refuse(mutate, "{file:")
 
-    def test_a_mismatch_never_prints_the_prompt_text(self):
-        # The mismatch detail reaches stderr on a refused run, so a prompt must be reported by identity and fingerprint.
-        secret = "SECRET-PROMPT-" + "x" * 400
-        src = reviewer_source(mutate=lambda c: c["agent"]["asi-review-validator"].update(prompt=secret))
-        with self.assertRaises(self.m.DeriveError) as caught:
-            self.m.build_reviewer(src, self.out)
+    def test_a_refusal_never_prints_the_prompt_or_description_text(self):
+        # The refusal detail reaches stderr on a refused run, so a prompt (agent-authored, possibly long or sensitive)
+        # must be reported by identity and fingerprint, never quoted. A description is free text too and is not part
+        # of the refusal at all. The refusal is a real one: variant=5 is a shape the projection cannot emit.
+        prompt_canary = "SECRET-PROMPT-" + "x" * 400
+        description_canary = "SECRET-DESCRIPTION-" + "y" * 400
+
+        def mutate(c):
+            validator = c["agent"]["asi-review-validator"]
+            validator["prompt"] = prompt_canary
+            validator["description"] = description_canary
+            validator["variant"] = 5
+
+        src = reviewer_source(mutate=mutate)
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            with self.assertRaises(self.m.DeriveError) as caught:
+                self.m.build_reviewer(src, self.out)
         message = str(caught.exception)
-        self.assertNotIn("SECRET-PROMPT", message)  # no prompt text, not even a prefix
-        for needle in ("asi-review-validator", "asi-review-risk", "prompt=", "variant=", REVIEWER_MODEL):
-            self.assertIn(needle, message)  # identities, field names and the model stay readable
-        self.assertRegex(message, r"prompt=<present len=\d+ sha256=[0-9a-f]{64}>")
-        self.assertIn(f"prompt=<present len={len(secret)} ", message)
+        for text in (message, stderr.getvalue()):
+            self.assertNotIn("SECRET-PROMPT", text)  # no prompt text, not even a prefix
+            self.assertNotIn("SECRET-DESCRIPTION", text)  # and no description text either
+        for needle in ("asi-review-validator", "variant", "<int>"):  # identity, field and the shape stay readable
+            self.assertIn(needle, message)
+        self.assertNotIn("5", message)  # the raw wrong-type value is not quoted back
+        self.assertFalse((self.out / "opencode.json").exists())  # refusals happen before any write
+
+    def test_render_prompt_pins_the_exact_presence_length_and_digest(self):
+        # _render_prompt is the diagnostic the old prompt-equality detail relied on and T5 still needs: an exact digest
+        # is pinned so the text is provably reported by fingerprint and by nothing else.
+        text = "Follow only the provider-materialized review prompt."
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        self.assertEqual(self.m._render_prompt(text), f"<present len={len(text)} sha256={digest}>")
+        empty = hashlib.sha256(b"").hexdigest()
+        self.assertEqual(self.m._render_prompt(""), f"<present len=0 sha256={empty}>")
+        self.assertEqual(self.m._render_prompt(None), "<absent>")
+        self.assertNotIn(text, self.m._render_prompt(text))  # the text itself never appears
+
+    def test_render_variant_renders_absence_and_literals_distinctly(self):
+        # Absence, an empty string, null and every wrong type each keep their own marker, and only a real non-empty string
+        # is shown as data. The markers stay DISTINCT so a refusal still says which shape was written, while no wrong-type
+        # value is quoted back (the detail reaches stderr on a refused run).
+        self.assertEqual(self.m._render_variant(self.m._MISSING), "<missing>")
+        self.assertEqual(self.m._render_variant("high"), "'high'")
+        self.assertEqual(self.m._render_variant(""), "<empty-string>")
+        self.assertEqual(self.m._render_variant(None), "<null>")
+        self.assertEqual(self.m._render_variant(5), "<int>")
+        self.assertEqual(self.m._render_variant([]), "<list>")
+        self.assertEqual(self.m._render_variant({}), "<dict>")
+        self.assertEqual(self.m._render_variant(True), "<bool>")
+        shapes = (self.m._MISSING, "high", "", None, 5, [], {}, True)
+        self.assertEqual(len({self.m._render_variant(value) for value in shapes}), len(shapes))  # all eight distinct
+        self.assertNotEqual(self.m._render_variant(self.m._MISSING), self.m._render_variant("<missing>"))
+
+    def test_a_present_variant_that_is_not_a_non_empty_string_refuses_by_identity_and_value(self):
+        # Only a present, non-empty string is a variant V2 can carry. Each other shape is refused by identity, field and
+        # the SHAPE of the value: the type stays readable, and the raw wrong-type value is never quoted back because the
+        # refusal detail reaches stderr on a refused run. Nothing here reaches the entry copy.
+        for value in ("", None, 5, [], True, False, 0, {}):
+            with self.subTest(value=value):
+                def mutate(c, value=value):
+                    c["agent"]["asi-review-validator"]["variant"] = value
+                src = reviewer_source(mutate=mutate)
+                out = Path(tempfile.mkdtemp()) / "reviewer"
+                with self.assertRaises(self.m.DeriveError) as caught:
+                    self.m.build_reviewer(src, out)
+                message = str(caught.exception)
+                self.assertIn("asi-review-validator", message)
+                self.assertIn("variant", message)
+                marker = ("<empty-string>" if value == "" else
+                          "<null>" if value is None else f"<{type(value).__name__}>")
+                self.assertIn(marker, message)  # the shape is still named
+                if not isinstance(value, str):
+                    self.assertNotIn(repr(value), message)  # the raw wrong-type value never reaches the diagnostic
+                self.assertFalse((out / "opencode.json").exists())  # refusals happen before any write
+
+    def test_a_nested_variant_is_validated_by_the_same_rule_as_the_top_level_one(self):
+        # A model OBJECT may carry its own `variant`. It is checked by the SAME helper as the agent-level field, so a
+        # nested null/""/wrong type refuses by identity and by WHICH SOURCE carried it, and the raw wrong-type value is
+        # never quoted back into a diagnostic that reaches stderr.
+        for value, marker in ((None, "<null>"), ("", "<empty-string>"), (5, "<int>"), ([], "<list>"), ({}, "<dict>")):
+            with self.subTest(value=value):
+                def mutate(c, value=value):
+                    c["agent"]["asi-review-validator"].pop("variant")
+                    c["agent"]["asi-review-validator"]["model"] = {"providerID": "opencode-go", "id": "glm-5.3",
+                                                                   "variant": value}
+                src = reviewer_source(mutate=mutate)
+                out = Path(tempfile.mkdtemp()) / "reviewer"
+                stderr = io.StringIO()
+                with redirect_stderr(stderr):
+                    with self.assertRaises(self.m.DeriveError) as caught:
+                        self.m.build_reviewer(src, out)
+                message = str(caught.exception)
+                self.assertIn("asi-review-validator", message)
+                self.assertIn("model.variant", message)  # the refusal names the nested source, not just the field
+                self.assertIn(marker, message)  # and names the shape it found
+                if value is not None and value != "":
+                    for text in (message, stderr.getvalue()):
+                        self.assertNotIn(repr(value), text)  # no raw wrong-type value anywhere in the diagnostics
+                self.assertFalse((out / "opencode.json").exists())  # refusals happen before any write
+
+    def test_a_top_level_and_nested_variant_conflict_refuses_naming_both_sources(self):
+        # Which place V2 honours is unspecified, so a silent precedence would emit a projection whose selected variant
+        # the operator never stated. Both sources are named so the operator can reconcile them.
+        def mutate(c):
+            c["agent"]["asi-review-validator"]["variant"] = "high"
+            c["agent"]["asi-review-validator"]["model"] = {"providerID": "opencode-go", "id": "glm-5.3",
+                                                           "variant": "medium"}
+        src = reviewer_source(mutate=mutate)
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.build_reviewer(src, out)
+        message = str(caught.exception)
+        self.assertIn("asi-review-validator", message)
+        self.assertIn("conflict", message)
+        self.assertIn("model.variant", message)
+        self.assertIn("'high'", message)  # the agent-level source
+        self.assertIn("'medium'", message)  # the nested source
+        self.assertFalse((out / "opencode.json").exists())
+
+    def test_equal_top_level_and_nested_variants_are_accepted_and_emitted_once(self):
+        # Equal values state one selection twice, so there is no conflict: the projection accepts it and emits the
+        # variant once, through the agent-level field it selected, rather than echoing the same value twice.
+        def mutate(c):
+            c["agent"]["asi-review-validator"]["variant"] = "high"
+            c["agent"]["asi-review-validator"]["model"] = {"providerID": "opencode-go", "id": "glm-5.3",
+                                                           "variant": "high"}
+        src = reviewer_source(mutate=mutate)
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        self.m.build_reviewer(src, out)
+        agent = json.loads((out / "opencode.json").read_text())["agent"]["asi-review-validator"]
+        self.assertEqual(agent["variant"], "high")
+        self.assertNotIn("variant", agent["model"])  # no second copy of the same selection
+        self.assertEqual(json.dumps(agent).count('"high"'), 1)
+
+    def test_a_model_object_without_a_nested_variant_is_accepted_and_invents_none(self):
+        # Positive control for the nested rule: an ABSENT nested key stays absent at both levels. No default, no null
+        # and no "<missing>" placeholder is written for an identity that states no variant at all.
+        def mutate(c):
+            c["agent"]["asi-review-validator"].pop("variant")
+            c["agent"]["asi-review-validator"]["model"] = {"providerID": "opencode-go", "id": "glm-5.3"}
+        src = reviewer_source(mutate=mutate)
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        self.m.build_reviewer(src, out)
+        got = json.loads((out / "opencode.json").read_text())
+        agent = got["agent"]["asi-review-validator"]
+        self.assertNotIn("variant", agent)  # nothing at the agent level
+        self.assertEqual(agent["model"], {"providerID": "opencode-go", "id": "glm-5.3"})  # and nothing inside the object
+        self.assertNotIn("<missing>", json.dumps(got))
+
+    def test_a_nested_only_variant_is_accepted_and_kept_where_the_operator_put_it(self):
+        # A nested-only variant is the operator's single stated selection: it is validated, accepted, and not hoisted
+        # into a field the operator did not write, nor duplicated.
+        def mutate(c):
+            c["agent"]["asi-review-validator"].pop("variant")
+            c["agent"]["asi-review-validator"]["model"] = {"providerID": "opencode-go", "id": "glm-5.3",
+                                                           "variant": "high"}
+        src = reviewer_source(mutate=mutate)
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        self.m.build_reviewer(src, out)
+        agent = json.loads((out / "opencode.json").read_text())["agent"]["asi-review-validator"]
+        self.assertNotIn("variant", agent)  # no invented agent-level key
+        self.assertEqual(agent["model"]["variant"], "high")
+        self.assertEqual(json.dumps(agent).count('"high"'), 1)
+
+    def test_a_variant_of_one_space_is_accepted_and_preserved_exactly(self):
+        # " " is a non-empty string, so it is not the projection's business to trim or reject it: it is carried verbatim.
+        def mutate(c):
+            c["agent"]["asi-review-validator"]["variant"] = " "
+        src = reviewer_source(mutate=mutate)
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        self.m.build_reviewer(src, out)
+        got = json.loads((out / "opencode.json").read_text())
+        self.assertEqual(got["agent"]["asi-review-validator"]["variant"], " ")
+
+    def test_all_six_empty_variants_refuse_before_any_write(self):
+        # Every identity carries "" — equal to each other, so the removed equality rule accepted them and normal-mode
+        # `drop_v2_unsupported` would have deleted the key. In the reviewer projection an empty variant is a REFUSAL, not
+        # a deletion: the builder never calls drop_v2_unsupported, so the six equal empty strings must refuse and leave
+        # the source and the staging tree untouched.
+        def mutate(c):
+            for name in REVIEWER_IDS:
+                c["agent"][name]["variant"] = ""
+        src = reviewer_source(mutate=mutate)
+        before = (src / "opencode.json").read_bytes()
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.build_reviewer(src, out)
+        message = str(caught.exception)
+        self.assertIn("variant", message)
+        self.assertTrue(any(name in message for name in REVIEWER_IDS), message)
+        self.assertEqual((src / "opencode.json").read_bytes(), before)  # the canonical source is never rewritten
+        self.assertFalse((out / "opencode.json").exists())  # and no staging opencode.json was written
+
+    def test_an_unresolvable_model_is_refused_by_its_own_identity(self):
+        # The refuter alone names a model no provider defines: the refusal names the refuter, not a "they differ" summary.
+        def mutate(c):
+            c["agent"]["asi-review-refuter"]["model"] = "google/gemini-4-neon"
+        self.refuse(mutate, "asi-review-refuter", "google/gemini-4-neon")
+
+    def test_the_risk_identity_alone_unresolvable_refuses_with_the_risk_name(self):
+        # O1 regression guard: the canonical config still refuses because risk names google/gemini-4-neon and no google
+        # provider exists. The refusal is the risk identity's model resolution, and it must say so - not a set mismatch.
+        def mutate(c):
+            c["agent"]["asi-review-risk"]["model"] = "google/gemini-4-neon"
+        self.refuse(mutate, "asi-review-risk", "google/gemini-4-neon", "not a provider object")
+
+    def test_a_resolvable_model_does_not_mask_an_invalid_variant(self):
+        # hy4 IS defined here, so model resolution would succeed. The variant refusal must still name the validator on its
+        # own: it may not depend on the removed model/variant/prompt equality detail or on resolution order.
+        def mutate(c):
+            c["provider"]["opencode-go"]["models"]["hy4"] = {"name": "HY4"}
+            c["agent"]["asi-review-validator"]["model"] = "opencode-go/hy4"
+            c["agent"]["asi-review-validator"]["variant"] = 5
+        src = reviewer_source(mutate=mutate)
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.build_reviewer(src, out)
+        message = str(caught.exception)
+        self.assertIn("asi-review-validator", message)
+        self.assertIn("variant", message)
+        self.assertNotIn("differ in model", message)  # the removed equality summary is gone
+
+    def test_divergent_prompts_are_accepted_and_carried_verbatim(self):
+        # Prompt equality is no longer a requirement: each identity keeps its own prompt bytes, unnormalized.
+        prompts = {name: f"prompt for {name} :: keep bytes exactly\n" for name in REVIEWER_IDS}
+
+        def mutate(c):
+            for name, text in prompts.items():
+                c["agent"][name]["prompt"] = text
+        src = reviewer_source(mutate=mutate)
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        self.m.build_reviewer(src, out)
+        got = json.loads((out / "opencode.json").read_text())
+        for name, text in prompts.items():
+            self.assertEqual(got["agent"][name]["prompt"], text, name)
 
     def test_a_preexisting_discovery_entry_refuses_and_names_it(self):
         self.out.mkdir(parents=True)
@@ -1823,6 +2079,98 @@ class ReviewerCli(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("[derive-v2] refused:", r.stderr)
         self.assertEqual([p for p in out.rglob("*") if p.is_file()], [])
+
+    def test_a_model_object_canary_never_reaches_the_cli_diagnostics(self):
+        # The refusal detail reaches stderr on a refused run, so a model OBJECT that cannot be resolved must be reported
+        # by identity and by validated ids only - never by repr, which would quote a nested variant payload back. Each
+        # case is a real CLI run so the assertion covers the actual streams, not just the exception text.
+        canary = "SECRET-VARIANT-" + "z" * 32
+        home = Path(tempfile.mkdtemp()) / "home"
+
+        def unresolved_provider(c):
+            c["agent"]["asi-review-validator"]["model"] = {"providerID": "ghost-provider", "id": "glm-5.3",
+                                                           "variant": {"note": canary}}
+
+        def provider_without_models(c):
+            c["provider"]["ghost-provider"] = {"options": {}}
+            c["agent"]["asi-review-validator"]["model"] = {"providerID": "ghost-provider", "id": "glm-5.3",
+                                                           "variant": {"note": canary}}
+
+        def undefined_model_id(c):
+            c["agent"]["asi-review-validator"]["model"] = {"providerID": "opencode-go", "id": "ghost-model",
+                                                           "variant": [canary]}
+
+        def malformed_object(c):
+            c["agent"]["asi-review-validator"]["model"] = {"providerID": "", "modelID": 5, "variant": {"note": canary}}
+
+        cases = ((unresolved_provider, ("asi-review-validator", "ghost-provider", "glm-5.3")),
+                 (provider_without_models, ("asi-review-validator", "ghost-provider", "models")),
+                 (undefined_model_id, ("asi-review-validator", "ghost-model")),
+                 (malformed_object, ("asi-review-validator", "<empty-string>", "<int>", "<dict>")))
+        for mutate, needles in cases:
+            with self.subTest(mutate=mutate.__name__):
+                src = reviewer_source(Path(tempfile.mkdtemp()), mutate=mutate)
+                out = Path(tempfile.mkdtemp()) / "out"
+                r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(src), "--reviewer",
+                                    "--out", str(out)],
+                                   capture_output=True, text=True, env={**os.environ, "HOME": str(home)})
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("[derive-v2] refused:", r.stderr)
+                for text in (r.stdout, r.stderr):
+                    self.assertNotIn(canary, text)
+                    self.assertNotIn("SECRET-VARIANT", text)
+                for needle in needles:
+                    self.assertIn(needle, r.stderr)  # identity and usable facts stay so the owner can reconcile
+                self.assertFalse((out / "opencode.json").exists())
+
+    def test_a_shadowed_id_alias_never_echoes_its_string_into_the_cli_diagnostics(self):
+        # The ids are selected in alias order, so a malformed FIRST alias decides the refusal while a LATER alias can
+        # hold a value that is never validated and never used. That value must reach stderr as a shape marker, not as
+        # repr: this branch runs only after validation failed, so a string id alias here is never a validated value.
+        canary = "SECRET-ID-" + "q" * 32
+        home = Path(tempfile.mkdtemp()) / "home"
+
+        def shadowed_provider_alias(c):
+            c["agent"]["asi-review-validator"]["model"] = {"providerID": 5, "providerId": canary, "id": "glm-5.3"}
+
+        def shadowed_model_alias(c):
+            c["agent"]["asi-review-validator"]["model"] = {"providerID": "opencode-go", "modelID": 5, "id": canary}
+
+        cases = ((shadowed_provider_alias, ("asi-review-validator", "providerID=<int>", "providerId=<str>")),
+                 (shadowed_model_alias, ("asi-review-validator", "modelID=<int>", "id=<str>")))
+        for mutate, needles in cases:
+            with self.subTest(mutate=mutate.__name__):
+                src = reviewer_source(Path(tempfile.mkdtemp()), mutate=mutate)
+                out = Path(tempfile.mkdtemp()) / "out"
+                r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(src), "--reviewer",
+                                    "--out", str(out)],
+                                   capture_output=True, text=True, env={**os.environ, "HOME": str(home)})
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("[derive-v2] refused:", r.stderr)
+                for text in (r.stdout, r.stderr):
+                    self.assertNotIn(canary, text)
+                    self.assertNotIn("SECRET-ID", text)
+                for needle in needles:
+                    self.assertIn(needle, r.stderr)  # identity and per-key shapes stay so the owner can reconcile
+                self.assertFalse((out / "opencode.json").exists())
+
+    def test_an_id_carrying_a_newline_and_escape_never_reaches_the_cli_diagnostics_raw(self):
+        # A non-empty string is not necessarily terminal-safe: a raw newline forges a stderr line and a raw ESC
+        # reprograms the terminal. A real CLI run, so a reader's streams are asserted.
+        def hostile_provider_id(c):
+            c["agent"]["asi-review-validator"]["model"] = {"providerID": "ghost\n\x1b[31mhostile", "id": "glm-5.3"}
+        src = reviewer_source(Path(tempfile.mkdtemp()), mutate=hostile_provider_id)
+        r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(src), "--reviewer", "--out",
+                            str(Path(tempfile.mkdtemp()) / "out")], capture_output=True, text=True,
+                           env={**os.environ, "HOME": str(Path(tempfile.mkdtemp()) / "home")})
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("[derive-v2] refused:", r.stderr)
+        self.assertIn("asi-review-validator", r.stderr)  # identity stays so the owner can reconcile
+        self.assertIn("\\n", r.stderr)  # the newline arrives escaped, as text
+        self.assertIn("\\x1b", r.stderr)  # and so does the escape
+        for text in (r.stdout, r.stderr):
+            self.assertNotIn("\x1b", text)
+        self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)  # exactly one refusal, no forged extra line
 
 
 class ReviewerOverlap(unittest.TestCase):
