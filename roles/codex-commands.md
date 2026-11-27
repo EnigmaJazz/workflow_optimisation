@@ -25,3 +25,11 @@ mutates.
   contrast file under `docs/specs/`), write that file with your patch tool and nothing else. Never
   stage or commit it (`git add`, `git commit` always ask): report its path in `worker_done`, and
   Tier 2 commits it.
+
+## Threat model (D41)
+
+Every brief carries a `Threat model:` line. Findings outside it go under `OUT_OF_SCOPE`, one line each,
+never blocking; findings inside it block as usual. If the brief has no such line, say so in the first line
+of your output and review against the local-tooling default (in scope: mistakes, stale or leftover state,
+symlinks and unexpected file types, changes between plan and act, honest partial-failure reporting; out of
+scope: a hostile process running as the owner, a compromised account, multi-user attackers).
