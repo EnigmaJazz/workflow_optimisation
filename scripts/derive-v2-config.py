@@ -741,6 +741,70 @@ def _scan_credentials(value, path):
             _scan_credentials(item, f"{path}[{index}]")
 
 
+def _occupied(path):
+    """-> True when ANYTHING (file, link live or dangling, directory) holds `path`, or when it cannot be inspected.
+
+    `lstat` never follows a link, and only ENOENT means absent: a permission or other error is not "nothing there", so it
+    counts as occupied (fail closed)."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _uninspectable(path):
+    """-> True when `stat` on `path` fails with anything but ENOENT/ENOTDIR. pathlib raises or reads that as absent by
+    version, so the screened paths are probed here first and a failure is an offence (fail closed)."""
+    try:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+    return False
+
+
+def _inspect(path):
+    """-> "absent" (ENOENT/ENOTDIR), "link", "other", "regular" or "error". pathlib's exists()/is_file() read a stat error as
+    "absent"; here an error is its own state so the caller can refuse it. A regular file must also survive a followed `stat`."""
+    try:
+        info = os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return "absent"
+    except OSError:
+        return "error"
+    if stat.S_ISLNK(info.st_mode):
+        return "link"
+    if not stat.S_ISREG(info.st_mode):
+        return "other"
+    try:
+        os.stat(path)
+    except OSError:
+        return "error"
+    return "regular"
+
+
+def _config_name_offences(target):
+    """B3a (R-M3): the config names the runtime would MERGE from outside the owned `opencode.json`, as RAW path strings (escaped once, in `build_reviewer`).
+
+    Screened: both names at the target's parent, `opencode.jsonc` at the target, a non-regular `opencode.json` at the target,
+    and both names in the launcher HOME's config dir. The launcher layout is XDG_CONFIG_HOME=<root>/config and
+    HOME=<root>/home (docs/specs/q178-s0-reviewer-probe/env.sh), so a target shaped `<root>/config/opencode` implies
+    `<root>/home/.config/opencode`. A target of any other shape implies no HOME and none is guessed; the operator's own HOME
+    (os.environ / Path.home()) is never consulted."""
+    names = ("opencode.json", "opencode.jsonc")
+    paths = [target.parent / name for name in names] + [target / "opencode.jsonc"]
+    if _inspect(target / "opencode.json") not in ("absent", "regular"):  # a plain file there is the owned config
+        paths.append(target / "opencode.json")
+    shape = Path(os.path.abspath(target))  # lexical only (no symlink resolution): so `opencode`, `./opencode` and `../x/opencode` agree
+    if shape.name == "opencode" and shape.parent.name == "config":
+        paths += [shape.parent.parent / "home" / ".config" / "opencode" / name for name in names]
+    return [str(path) for path in paths if _occupied(path)]
+
+
 def reviewer_discovery_offences(target, legacy=()):
     """Pre-existing discovery entries the projection never writes would be silently merged by the runtime.
 
@@ -761,36 +825,52 @@ def reviewer_discovery_offences(target, legacy=()):
     bases = [target, target.parent]
     if target == REVIEWER_ROOT or REVIEWER_ROOT in target.parents:
         bases.append(REVIEWER_ROOT / ".config" / "opencode")  # a reviewer HOME may also discover this dir
+    # Probe first: a path whose stat fails must be refused as such, before any pathlib call can raise or call it absent.
+    probes = [target, target.parent / "opencode.json", target / "opencode.json", target / REVIEWER_SIDECAR_NAME]
+    probes += [Path(base) / name for base in dict.fromkeys(bases) for name in REVIEWER_DISCOVERY]
+    blind = [str(path) for path in probes if _uninspectable(path)]
+    if blind:
+        return list(dict.fromkeys(blind))
     offences = []
-    if target.is_symlink():
+    tstate = _inspect(target)
+    if tstate in ("link", "error"):  # a link is what a write would follow; an error cannot be shown clean
         offences.append(str(target))
     for base in dict.fromkeys(bases):
         for name in REVIEWER_DISCOVERY:
             entry = Path(base) / name
-            if entry.exists() or entry.is_symlink():
+            if _inspect(entry) != "absent":  # present in any form, or uninspectable: both refuse
                 offences.append(str(entry))
-    if target.is_dir() and not target.is_symlink():
-        for entry in sorted(target.iterdir()):
+    entries = []
+    if tstate == "other":  # a directory, or an odd node that iterdir refuses
+        try:
+            entries = sorted(target.iterdir())
+        except OSError:  # a target that cannot be listed cannot be shown clean: refuse it (fail closed)
+            offences.append(str(target))
+        for entry in entries:
             if entry.name == "opencode.json":
                 continue  # the projection's own file: checked below (a link is refused, a shaped file is accepted)
-            if entry.name == REVIEWER_SIDECAR_NAME and not entry.is_symlink() and entry.is_file():
+            if entry.name == REVIEWER_SIDECAR_NAME and _inspect(entry) == "regular":
                 continue  # our own ownership record: ONE exact name, never a prefix or a pattern
-            if (REVIEWER_BACKUP_NAME.match(entry.name) and not entry.is_symlink() and entry.is_file()):
+            if REVIEWER_BACKUP_NAME.match(entry.name) and _inspect(entry) == "regular":
                 continue  # a timestamped backup `sync` wrote on a previous apply
             offences.append(str(entry))
     sibling = target.parent / "opencode.json"
-    if sibling.is_file() or sibling.is_symlink():
+    if _inspect(sibling) != "absent":
         offences.append(str(sibling))
     existing = target / "opencode.json"
     sidecar = target / REVIEWER_SIDECAR_NAME
-    record = sidecar.is_file() and not sidecar.is_symlink()  # a link names nothing it owns
-    if record and not existing.exists() and not existing.is_symlink():
+    states = {"existing": _inspect(existing), "sidecar": _inspect(sidecar)}
+    unreadable = [str(path) for path, key in ((existing, "existing"), (sidecar, "sidecar")) if states[key] == "error"]
+    if unreadable:  # the ownership decision cannot be made: refuse, never read an error as "absent"
+        return list(dict.fromkeys(unreadable))
+    record = states["sidecar"] == "regular"  # a link names nothing it owns
+    if record and states["existing"] == "absent":
         # An ORPHAN record: the config it recorded is gone, so it owns nothing here. A later write would publish a
         # config that record never matched, so refuse and leave BOTH paths exactly as they are (no config is created).
-        offences.append(_render_path([sidecar]))
-    if existing.is_symlink():  # a link is what a write would follow, live or dangling: refuse before any content check
+        offences.append(str(sidecar))
+    if states["existing"] == "link":  # a link is what a write would follow, live or dangling: refuse before any content check
         offences.append(str(existing))
-    elif existing.is_file():  # ownership is the recorded hash, or exact B1 bytes when there is no record
+    elif states["existing"] == "regular":  # ownership is the recorded hash, or exact B1 bytes when there is no record
         try:
             current = existing.read_bytes()
         except OSError:
@@ -807,12 +887,13 @@ def reviewer_discovery_offences(target, legacy=()):
                 else:
                     malformed = re.fullmatch(rb"[0-9a-f]{64}\n", raw) is None
                     owned = not malformed and raw[:-1] == hashlib.sha256(current).hexdigest().encode("ascii")
-            elif not sidecar.is_symlink() and not sidecar.exists():
+            elif states["sidecar"] == "absent":
                 owned = current in legacy  # EXACT B1 bytes only; any other no-sidecar config is refused
         if malformed:  # a noncanonical record names no owner: report the ESCAPED path, never its bytes
-            offences.append(_render_path([sidecar]))
+            offences.append(str(sidecar))
         elif not owned:
-            offences.append(_render_path([existing]))
+            offences.append(str(existing))
+    offences += _config_name_offences(target)
     return list(dict.fromkeys(offences))
 
 
@@ -1197,7 +1278,7 @@ def build_reviewer(source_dir, staging, target=None):
     offences = reviewer_discovery_offences(target, _b1_reviewer_bytes(config))
     if offences:
         raise DeriveError("unexpected pre-existing config discovery entries in the reviewer root (remove them; "
-                          "the projection owns only opencode.json and its ownership record): " + ", ".join(offences))
+                          "the projection owns only opencode.json and its ownership record): " + ", ".join(_render_path([offence]) for offence in offences))
     staging.mkdir(parents=True, exist_ok=True)
     (staging / "opencode.json").write_text(text, encoding="utf-8")
     # The sidecar is written after the config INTO STAGING, then both are planned by ONE `publish` preflight and
@@ -1220,7 +1301,19 @@ def build_reviewer(source_dir, staging, target=None):
 
 
 def files(root):
-    return sorted(p.relative_to(root) for p in Path(root).rglob("*") if p.is_file())
+    """-> the staged regular files (a link to one counts), relative to `root`. A stat error is a refusal, never a skip:
+    `Path.is_file()` reads it as "not a file" and would drop the staged file from the publish plan silently."""
+    found = []
+    for path in Path(root).rglob("*"):
+        try:
+            info = os.stat(path)
+        except (FileNotFoundError, NotADirectoryError):
+            continue  # nothing there (a dangling link): not a staged file
+        except OSError:
+            raise DeriveError(f"cannot inspect a staged path: {_render_path([path])}") from None
+        if stat.S_ISREG(info.st_mode):
+            found.append(path.relative_to(root))
+    return sorted(found)
 
 
 def _staged_dirs(root):
@@ -1614,6 +1707,9 @@ def main(argv=None):
         if args.out and args.target:
             ap.error("give at most one of --out or --target with --reviewer")
         chosen = args.out or args.target or str(REVIEWER_TARGET)
+        if "OPENCODE_CONFIG_DIR" in os.environ:  # it would point the reviewer runtime at another config dir; name it, never its value
+            print("[derive-v2] refused: OPENCODE_CONFIG_DIR is set in the environment; unset it before deriving the reviewer root", file=sys.stderr)
+            return 2
         overlap = protected_overlap(chosen)
         if overlap:
             print(f"[derive-v2] refused: {overlap}", file=sys.stderr)

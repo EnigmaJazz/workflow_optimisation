@@ -18,7 +18,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -2779,6 +2779,274 @@ class ReviewerCli(unittest.TestCase):
         for text in (r.stdout, r.stderr):
             self.assertNotIn("\x1b", text)
         self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)  # exactly one refusal, no forged extra line
+
+
+class ReviewerConfigNameScreen(unittest.TestCase):
+    """B3a (R-M3): the reviewer CLI refuses when ANY occupant (file, link, directory, uninspectable) holds a config name the
+    runtime would merge: opencode.json/.jsonc at the target's parent or in the launcher HOME's config dir
+    (<root>/home/.config/opencode for the agreed XDG_CONFIG_HOME=<root>/config, HOME=<root>/home layout), and opencode.jsonc
+    at the target. OPENCODE_CONFIG_DIR in the inherited environment refuses too, by name and never by value."""
+
+    SECRET = "sk-LIVE-secret-value-9f3a"
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.src = reviewer_source(self.tmp)
+        self.root = self.tmp / "root"
+        self.target = self.root / "config" / "opencode"
+        self.target.mkdir(parents=True)
+        self.real_home = self.tmp / "operator-home"
+        (self.real_home / ".config/opencode").mkdir(parents=True)
+        (self.real_home / ".config/opencode/opencode.json").write_text("{}")  # canary: the operator's real HOME is never screened
+        self.home_cfg = self.root / "home" / ".config" / "opencode"
+        self.home_cfg.mkdir(parents=True)
+
+    def run_cli(self, *extra, env=None, mode="--reviewer"):
+        base = {k: v for k, v in os.environ.items() if k != "OPENCODE_CONFIG_DIR"}
+        return subprocess.run([sys.executable, str(SCRIPT), "--source", str(self.src), mode, "--target", str(self.target), *extra],
+                              capture_output=True, text=True, env={**base, "HOME": str(self.real_home), **(env or {})})
+
+    def occupy(self, directory, name, form):
+        path = directory / name
+        if form == "file":
+            path.write_text("{}")
+        elif form == "symlink":
+            path.symlink_to(self.tmp / "nowhere")
+        elif form == "dir":
+            path.mkdir()
+        return path
+
+    def test_the_clean_layout_succeeds_and_screens_no_real_home(self):  # positive control for every refusal below
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_every_base_and_form_refuses_with_exit_2(self):
+        cases = [(self.root / "config", name, form) for name in ("opencode.json", "opencode.jsonc") for form in ("file", "symlink", "dir")]
+        cases += [(self.home_cfg, name, form) for name in ("opencode.json", "opencode.jsonc") for form in ("file", "symlink", "dir")]
+        cases += [(self.target, "opencode.jsonc", form) for form in ("file", "symlink", "dir")]
+        cases += [(self.target, "opencode.json", form) for form in ("symlink", "dir")]  # a plain file is the owned config; uninspectable cases are injected below
+        for directory, name, form in cases:
+            with self.subTest(directory=str(directory.relative_to(self.tmp)), name=name, form=form):
+                self.tearDown_dirs()
+                path = self.occupy(directory, name, form)
+                r = self.run_cli()
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("refused", r.stderr)
+                self.assertIn(path.name, r.stderr)
+                self.assertFalse((self.target / "opencode.json").is_file())  # refusal wrote nothing
+
+    def tearDown_dirs(self):
+        """Reset every probed directory to empty and searchable between subtests."""
+        for directory in (self.root / "config", self.home_cfg, self.target):
+            for entry in directory.iterdir():
+                if directory == self.root / "config" and entry == self.target:
+                    continue
+                if entry.is_dir() and not entry.is_symlink():
+                    entry.rmdir()
+                else:
+                    entry.unlink()
+
+    def test_every_base_renders_its_path_escaped_exactly_once(self):
+        weird = self.tmp / "r\nq\x1b[2Jt"
+        self.root.rename(weird)
+        target = weird / "config" / "opencode"
+        self.target = target
+        cases = [(target.parent / "opencode.json", "symlink"), (target.parent / "opencode.jsonc", "file"),
+                 (target / "opencode.jsonc", "symlink"), (target / "opencode.json", "symlink"),
+                 (weird / "home/.config/opencode/opencode.json", "file"), (weird / "home/.config/opencode/opencode.jsonc", "symlink")]
+        for path, form in cases:
+            with self.subTest(path=path.name, base=path.parent.name, form=form):
+                self.tearDown_dirs_at(weird)
+                self.occupy(path.parent, path.name, form)
+                r = self.run_cli()
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                for stream in (r.stdout, r.stderr):
+                    self.assertNotIn("\x1b", stream)
+                    self.assertNotIn("\n", stream.rstrip("\n"))  # one line: the raw newline in the name never reaches the output
+                self.assertEqual(r.stderr.count(repr(str(path))), 1, r.stderr)  # escaped, and listed once
+
+    def tearDown_dirs_at(self, root):
+        self.root = root
+        self.home_cfg = root / "home" / ".config" / "opencode"
+        self.tearDown_dirs()
+
+    def test_apply_refusals_leave_config_sidecar_and_occupant_untouched(self):
+        self.assertEqual(self.run_cli("--apply").returncode, 0)  # control: a clean --apply publishes the owned config and sidecar
+        self.assertTrue((self.target / "opencode.json").is_file() and (self.target / SIDECAR).is_file())
+
+        def snapshot():
+            out = {}
+            for path in sorted(self.tmp.rglob("*"), key=str):
+                if path == self.src or self.src in path.parents:
+                    continue
+                st = os.lstat(path)
+                out[str(path)] = (st.st_ino, st.st_mode, st.st_size, None if stat.S_ISDIR(st.st_mode) or stat.S_ISLNK(st.st_mode) else path.read_bytes(),
+                                  os.readlink(path) if stat.S_ISLNK(st.st_mode) else None)
+            return out
+        for directory, name in ((self.root / "config", "opencode.jsonc"), (self.home_cfg, "opencode.json"), (self.target, "opencode.jsonc")):
+            with self.subTest(directory=str(directory.relative_to(self.tmp)), name=name):
+                self.occupy(directory, name, "file")
+                before = snapshot()
+                r = self.run_cli("--apply")
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertEqual(snapshot(), before)  # bytes, modes, inodes, and the set of files: nothing written or backed up
+                (directory / name).unlink()
+
+    def test_a_target_not_shaped_root_config_opencode_infers_no_home(self):
+        alt = self.tmp / "alt" / "opencode"  # grandparent is self.tmp, whose home/.config/opencode must NOT be screened here
+        (self.tmp / "home" / ".config" / "opencode").mkdir(parents=True)
+        (self.tmp / "home" / ".config" / "opencode" / "opencode.json").write_text("{}")
+        self.target = alt
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.target = self.root / "config" / "opencode"  # control: the SAME planted file refuses under the real layout
+        (self.root / "home/.config/opencode/opencode.json").write_text("{}")
+        self.assertEqual(self.run_cli().returncode, 2)
+
+    def test_an_uninspectable_name_refuses_in_process_without_relying_on_permissions(self):
+        m = load()
+        real = os.lstat
+        names = (self.root / "config" / "opencode.json", self.root / "config" / "opencode.jsonc", self.target / "opencode.jsonc",
+                 self.target / "opencode.json", self.home_cfg / "opencode.json", self.home_cfg / "opencode.jsonc")
+
+        def run(denied):
+            def lstat(path, *a, **k):
+                if str(path) == str(denied):
+                    raise PermissionError(13, "denied")
+                return real(path, *a, **k)
+            err = io.StringIO()
+            with mock.patch.object(m.os, "lstat", lstat), redirect_stderr(err), redirect_stdout(io.StringIO()):
+                code = m.main(["--source", str(self.src), "--reviewer", "--target", str(self.target)])
+            return code, err.getvalue()
+        self.assertEqual(run(self.tmp / "unrelated")[0], 0)  # control: the injection alone does not refuse
+        for denied in names:
+            with self.subTest(denied=str(denied.relative_to(self.tmp))):
+                code, err = run(denied)
+                self.assertEqual(code, 2, err)
+                self.assertEqual(err.count(repr(str(denied))), 1, err)
+
+    def test_a_stat_failure_before_the_screen_is_an_escaped_refusal_not_a_traceback(self):
+        m = load()
+        real = os.stat
+        denied_paths = (self.target, self.target / "opencode.json", self.target / SIDECAR, self.target.parent / "opencode.json")
+
+        def run(denied):
+            def stat_(path, *a, **k):
+                if str(path) == str(denied):
+                    raise PermissionError(13, "denied")
+                return real(path, *a, **k)
+            err = io.StringIO()
+            with mock.patch.object(m.os, "stat", stat_), redirect_stderr(err), redirect_stdout(io.StringIO()):
+                code = m.main(["--source", str(self.src), "--reviewer", "--target", str(self.target)])
+            return code, err.getvalue()
+        self.assertEqual(run(self.tmp / "unrelated")[0], 0)  # control: the injection alone does not refuse
+        for denied in denied_paths:
+            with self.subTest(denied=str(denied.relative_to(self.tmp))):
+                code, err = run(denied)
+                self.assertEqual(code, 2, err)
+                self.assertEqual(err.count(repr(str(denied))), 1, err)
+                self.assertNotIn("Traceback", err)
+
+    def test_a_later_stat_failure_at_the_ownership_decision_refuses_and_publishes_nothing(self):
+        m = load()
+        self.assertEqual(self.run_cli("--apply").returncode, 0)  # an owned config and sidecar exist
+        config, sidecar = self.target / "opencode.json", self.target / SIDECAR
+        before = [(p.read_bytes(), os.lstat(p).st_ino, os.lstat(p).st_mode) for p in (config, sidecar)]
+        real_stat = os.stat
+
+        def run(denied, allowed):
+            calls = []
+
+            def guard(real):
+                def inner(path, *a, **k):
+                    if str(path) == str(denied):
+                        calls.append(1)
+                        if len(calls) > allowed:  # the first `allowed` inspections succeed, every later one fails
+                            raise PermissionError(13, "denied")
+                    return real(path, *a, **k)
+                return inner
+            err = io.StringIO()
+            # Only `stat` is injected: `lstat` keeps answering "regular file", which is exactly the shape-only view that let an
+            # existing config skip its ownership check when the pathlib predicate read the stat error as "absent".
+            with mock.patch.object(m.os, "stat", guard(real_stat)), redirect_stderr(err), redirect_stdout(io.StringIO()):
+                code = m.main(["--source", str(self.src), "--reviewer", "--apply", "--target", str(self.target)])
+            return code, err.getvalue()
+        self.assertEqual(run(self.tmp / "unrelated", 0)[0], 0)  # control: no failure, the owned config is re-published fine
+        before = [(p.read_bytes(), os.lstat(p).st_ino, os.lstat(p).st_mode) for p in (config, sidecar)]
+        code, err = run(config, 1)  # the probe's stat succeeds; the next inspection of the same path fails
+        self.assertEqual(code, 2, err)
+        self.assertEqual(err.count(repr(str(config))), 1, err)
+        self.assertEqual([(p.read_bytes(), os.lstat(p).st_ino, os.lstat(p).st_mode) for p in (config, sidecar)], before)
+
+    def test_files_refuses_on_a_stat_error_instead_of_dropping_the_staged_file(self):
+        m = load()
+        root = self.tmp / "stage"
+        (root / "d").mkdir(parents=True)
+        (root / "a.json").write_text("{}")
+        (root / "d" / "b.json").write_text("{}")
+        self.assertEqual(m.files(root), [Path("a.json"), Path("d/b.json")])  # control: all staged files are listed
+        real = os.stat
+
+        def stat_(path, *a, **k):
+            if str(path) == str(root / "d" / "b.json"):
+                raise PermissionError(13, "denied")
+            return real(path, *a, **k)
+        with mock.patch.object(m.os, "stat", stat_):
+            with self.assertRaises(m.DeriveError) as caught:
+                m.files(root)
+        self.assertEqual(str(caught.exception).count(repr(str(root / "d" / "b.json"))), 1)
+
+    def test_a_relative_or_dotted_target_infers_the_same_home_as_the_absolute_one(self):
+        def run(spelling):
+            return subprocess.run([sys.executable, str(SCRIPT), "--source", str(self.src), "--reviewer", "--target", spelling], cwd=self.root / "config",
+                                  capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != "OPENCODE_CONFIG_DIR"})
+        spellings = ("opencode", "./opencode", "../config/opencode")
+        self.assertEqual([run(spelling).returncode for spelling in spellings], [0, 0, 0])  # control: the spelling alone does not refuse
+        (self.home_cfg / "opencode.json").write_text("{}")
+        for spelling in spellings:
+            with self.subTest(spelling=spelling):
+                r = run(spelling)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertEqual(r.stderr.count("home/.config/opencode/opencode.json"), 1, r.stderr)  # relative spellings render relative
+
+    def test_discovery_and_backup_inspection_errors_after_the_probe_are_escaped_offences(self):
+        m = load()
+        backup = self.target / "opencode.json.bak-20260101T000000.1"
+        real = {"lstat": os.lstat, "stat": os.stat}
+
+        def run(denied, which):
+            def inner(path, *a, **k):
+                if str(path) == str(denied):
+                    raise PermissionError(13, "denied")
+                return real[which](path, *a, **k)
+            err = io.StringIO()
+            with mock.patch.object(m.os, which, inner), redirect_stderr(err), redirect_stdout(io.StringIO()):
+                code = m.main(["--source", str(self.src), "--reviewer", "--target", str(self.target)])
+            return code, err.getvalue()
+        backup.write_text("{}")
+        self.assertEqual(run(self.tmp / "unrelated", "lstat")[0], 0)  # control: a regular backup is exempt
+        for denied, which in ((self.root / "config" / "mcp", "lstat"), (self.target / "skills", "lstat"), (backup, "lstat"), (backup, "stat")):
+            with self.subTest(denied=denied.name, which=which):
+                code, err = run(denied, which)
+                self.assertEqual(code, 2, err)
+                self.assertEqual(err.count(repr(str(denied))), 1, err)
+
+    def test_opencode_config_dir_refuses_by_name_and_never_echoes_the_value(self):
+        r = self.run_cli(env={"OPENCODE_CONFIG_DIR": self.SECRET})
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("OPENCODE_CONFIG_DIR", r.stderr)
+        self.assertNotIn(self.SECRET, r.stdout + r.stderr)
+        self.assertEqual(self.run_cli().returncode, 0)  # control: the same run with the variable unset succeeds
+
+    def test_main_mode_is_unaffected_by_the_screen_and_the_variable(self):
+        (self.tmp / "m").mkdir()
+        src = main_source(self.tmp / "m")
+        (self.tmp / "sb/opencode/plugins/lib").mkdir(parents=True)
+        for directory, name in ((self.root / "config", "opencode.jsonc"), (self.home_cfg, "opencode.json"), (self.target, "opencode.jsonc")):
+            (directory / name).write_text("{}")
+        r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(src), "--sandbox-repo", str(self.tmp / "sb"), "--target", str(self.target)],
+                           capture_output=True, text=True, env={**os.environ, "HOME": str(self.real_home), "OPENCODE_CONFIG_DIR": self.SECRET})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
 class ReviewerOverlap(unittest.TestCase):
