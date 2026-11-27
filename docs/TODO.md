@@ -2597,6 +2597,15 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Done means:** (1) exact versions pinned in workflow `global-config/opencode.json` and carried by `derive-v2-config.py`; `"automations": false` unless the owner opts in; (2) a recurring maintenance schedule agreed with the owner (cadence, trigger, which session runs it), each session producing a short report: release notes read, binary/types diffs for the hooks and APIs we depend on (subagent report gate, session create, tool editor, permission.assert, context and model.request hooks), magic-context and gentle-ai contract checks, a proposed upgrade set with risk, owner-run commands; (3) a checklist doc in the tracker that each session follows; (4) the first session run and recorded. Coordinate with the workflow session (shared gentle-ai and OpenCode).
 - **Inputs:** 2026-11-23 OpenCode 2.4.0/2.4.1 review (`~/orca/STATE-sandbox.md`); Q178 probe (`docs/specs/q178-probe/`) as the template for live host checks.
 
+### Q181. D41 threat model + YAGNI in every system prompt and route step
+
+Owner standing rule 27/11/26 (D41, `docs/PLAN.md`). Already in force for Tier 2/Tier 4 (`roles/`). This
+item carries it into the OpenCode side: `global-config/AGENTS.md`, `WORKFLOW.md`, the `workflow-*` route
+skills (plan stage must emit a `Threat model:` line; unclear level = ask the owner before iterating),
+the gentle-orchestrator/pm prompts, and the Codex brief template (`roles/codex-commands.md`). Threat
+model for this item: instructions only, no guard change; risk LOW. Prerequisite: none. Deploy via
+derive --apply and owner restart.
+
 ### Q180. Lean-route verifier: `gentle-ai-verify-lean` on GLM 5.3 Flash with `explore` access
 
 Owner decision 27/11/26: the lean flow (master plans, one same-model writer, Codex plan and diff review) is

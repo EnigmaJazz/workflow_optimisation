@@ -92,6 +92,13 @@ The queue with statuses and prerequisites is `docs/TODO.md`. Its Phases block is
     when the owner decides to upgrade.
 
 ## Recorded design decisions
+
+- **D41 (owner, 27/11/26): realistic threat model and YAGNI everywhere.** Personal system: defend against
+  realistic threats to the owner's actual setup, not enterprise adversaries. Every initial plan states a
+  `Threat model:` line (in scope / out of scope) at design time; when the level is unclear it is resolved
+  with the owner before any iteration; no brief goes to Codex without it, and Codex reports findings
+  beyond it as non-blocking `OUT_OF_SCOPE`. Rules in `roles/tier-2.md` and `roles/tier-4.md`; propagation
+  to OpenCode system prompts is Q181.
 - `ce:review` is owed for small and substantial features and for bug fixes, not for global
   tooling, whose route is source change then native review then the verifier mirror.
 - The assessment runs after a commit, so it cannot trigger pre-work steps. The impact tier is

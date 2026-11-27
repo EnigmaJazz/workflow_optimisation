@@ -113,6 +113,25 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
 - Repo brief and initial plan, without code-level specifics.
 - Delegation orders and evaluation notes.
 
+## Threat model and YAGNI (D41, owner standing rule 27/11/26)
+
+This is a personal system run by its owner. Security matters, but the bar is realistic threats to this
+owner's actual setup, not enterprise-grade adversaries. YAGNI applies to every plan, brief and review.
+
+- **Every initial plan carries a `Threat model:` line**, set at the design stage: what the change must
+  defend against in the real scenario, and what is explicitly out of scope. Default for local tooling:
+  defend against mistakes, stale or leftover state, symlinks and unexpected file types, partial failure
+  (report honestly what landed); out of scope: a hostile process running as the owner during the run,
+  a compromised account, multi-user or enterprise attackers.
+- **When the right level is not certain, ask the owner before any iteration** (one question, at plan
+  time). No Codex plan or diff round starts on a unit whose threat model is unstated or unresolved.
+- **Nothing goes to Codex without it.** Every Codex brief pastes the unit's `Threat model:` line and says:
+  findings outside it are reported as `OUT_OF_SCOPE` (one line each, never blocking). A finding inside
+  it blocks as usual.
+- **Tier 2 holds the line.** A finding that only matters beyond the threat model is recorded and
+  closed, not fixed. If a finding suggests the threat model itself is wrong, that goes to the owner as
+  one question, not into another fix round.
+
 ## Minimality
 
 Pending owner review. Plan the smallest set of stages and work units that meets the requirement; no

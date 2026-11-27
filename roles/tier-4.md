@@ -18,6 +18,14 @@ alongside the spec verdict, never instead of it. Review the unapplied candidate 
 reports its own test results and Tier 4 does not run tests or builds. The brief names the spec and the
 phase; it does not restate this procedure.
 
+## Threat model (D41)
+
+Review against the unit's `Threat model:` line, which every brief carries. A finding that matters only
+beyond it (for example a hostile process running as the owner mid-run) is listed under `OUT_OF_SCOPE`,
+one line each, and never makes the verdict `CHANGES REQUIRED`. If the brief has no threat model line,
+return `NOT_REVIEWED: threat model missing` instead of reviewing. If you believe the threat model is too
+weak for a real risk in this owner's setup, say so once in a `THREAT MODEL` note for the owner.
+
 ## May
 
 - Explore with the Codex `search` or `grep` agent (model `gpt-6-luna`, set in `~/.codex/agents/`); if neither is available, explore inline, never on a Sol subagent.
