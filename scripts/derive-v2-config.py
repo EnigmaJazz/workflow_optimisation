@@ -101,9 +101,11 @@ REVIEWER_DENY_PATTERNS = tuple(dict.fromkeys(
     for base in ("~/.local/share/opencode-v2-reviewer", str(REVIEWER_ROOT))
     for pattern in (f"{base}/**", f"{base}/secrets/**")
 ))
-# Tool keys whose rule shape is a path map, so a reviewer-root path can be denied last. `grep` is handled separately:
-# the static checker mandates a global `deny` string and the orchestrator `allow` (R1, verify/checkers/v2-runtime-config.py:38-43).
-REVIEWER_DENY_KEYS = (
+# The ONE canonical inventory of file-access tools (S2w). Main mode gives every tool here the secret-file denies (grep
+# excepted, see SECRET_DENY_KEYS), and reviewer mode denies every one of them; tests pin the tuple and check both
+# against it, so a tool added here without a deny fails them. `read` keeps its own rule shape and its own pass.
+FILE_ACCESS_TOOLS = (
+    "read",
     "grep",
     "glob",
     "list",
@@ -113,6 +115,13 @@ REVIEWER_DENY_KEYS = (
     "codegraph_codegraph_explore",
     "external_directory",
 )
+# Tool keys whose rule shape is a path map, so a reviewer-root path can be denied last. `grep` is handled separately:
+# the static checker mandates a global `deny` string and the orchestrator `allow` (R1, verify/checkers/v2-runtime-config.py:38-43).
+REVIEWER_DENY_KEYS = tuple(tool for tool in FILE_ACCESS_TOOLS if tool != "read")
+# Tools that take the global secret-file denies in main mode besides `read`. `grep` is deliberately LEFT OUT: the static
+# checker requires it to stay a plain global `deny` string and the orchestrator a plain `allow`, so a path map would fail
+# the check. That content-read channel stays open to the orchestrator (known risk R1) and is not path-scoped.
+SECRET_DENY_KEYS = tuple(tool for tool in REVIEWER_DENY_KEYS if tool != "grep")
 # Credential-named fields (normalized: lowercase, `_`/`-` stripped) that may only hold an `{env:...}`/`{file:...}` reference.
 CREDENTIAL_FIELDS = {"apikey", "token", "secret", "password", "authorization", "credentials"}
 REVIEWER_DISCOVERY = ("plugins", "mcp", "prompts", "skills")
@@ -440,6 +449,7 @@ def apply_v2_secret_read_policy(config):
     if not denies:
         return []
     fixed = []
+    other_tools = _deny_other_file_tools(config, denies)
     for name, agent in (config.get("agent") or {}).items():
         permission = agent.get("permission") if isinstance(agent, dict) else None
         if not isinstance(permission, dict) or "read" not in permission:
@@ -451,10 +461,40 @@ def apply_v2_secret_read_policy(config):
             continue
         updated = {pattern: effect for pattern, effect in current.items() if pattern not in denies}
         updated.update(denies)  # last, so a wildcard allow in the same map cannot override them
-        if updated != permission["read"]:
+        if list(updated.items()) != list(permission["read"].items() if isinstance(permission["read"], dict) else ()):  # ordered: V2 is last-match
             permission["read"] = updated
-            fixed.append(name)
-    return [f"secret-file read denies re-applied after the agent-level read rule for {len(fixed)} agent(s): {', '.join(sorted(fixed))}"] if fixed else []
+            fixed.append(_render_path([name]))
+    notes = [f"secret-file read denies re-applied after the agent-level read rule for {len(fixed)} agent(s): {', '.join(sorted(fixed))}"] if fixed else []
+    if other_tools:
+        notes.append(f"secret-file denies applied last on {len(other_tools)} other file-tool rule(s): {', '.join(sorted(other_tools))}; "
+                     "grep stays a plain checker-mandated rule (R1)")
+    return notes
+
+
+def _deny_other_file_tools(config, denies):
+    """Give every SECRET_DENY_KEYS tool the same secret-file `denies` as `read`, globally and in each agent override.
+
+    Same shape rules as the reviewer-root pass: the denies go last (V2 uses the last matching rule), a scalar effect is
+    widened to a wildcard map first, an outright `deny` is left alone, and a key with no global rule gets the denies ONLY
+    (never an invented wildcard allow). An agent with no rule of its own for a tool inherits the global map. -> the
+    `scope.tool` names that changed, so a second run reports nothing."""
+    changed = []
+    # The top-level map is told apart STRUCTURALLY (a flag, not a name), so an agent literally named "global" is an ordinary
+    # agent. Its label is unquoted; every agent label is a quoted `_render_path` repr, so the two can never render alike.
+    scopes = [(True, None, config["permission"])] + [(False, name, agent["permission"]) for name, agent in (config.get("agent") or {}).items()
+                                                      if isinstance(agent, dict) and isinstance(agent.get("permission"), dict)]
+    for top_level, name, rules in scopes:
+        for key in SECRET_DENY_KEYS:
+            if key not in rules and not top_level:
+                continue
+            updated = dict(denies) if key not in rules else _deny_last(rules[key], denies) if rules[key] != "deny" else None
+            old = rules.get(key)
+            # Ordered comparison: dict equality ignores order, and V2 uses the last matching rule, so an order-only
+            # difference (an allow after the deny) is a real change that must be rewritten.
+            if updated is not None and (not isinstance(old, dict) or list(updated.items()) != list(old.items())):
+                rules[key] = updated
+                changed.append(f"<top-level>.{key}" if top_level else _render_path([name, key]))
+    return changed
 
 
 def _deny_last(rule, denies):
@@ -865,7 +905,7 @@ def _reviewer_model_ref(model, name):
         provider_id, _, model_id = model.partition("/")
         if not provider_id or not model_id:
             # A validated string is short and operator-reconcilable, so it may be shown; it carries no payload.
-            raise DeriveError(f"reviewer identity {name}: model {model!r} is not a provider/model reference")
+            raise DeriveError(f"reviewer identity {name}: model {_render_path([model])} is not a provider/model reference")
         return provider_id, model_id
     if isinstance(model, dict):
         provider_id = next((model[key] for key in _MODEL_PROVIDER_KEYS if model.get(key)), None)
@@ -911,7 +951,7 @@ def _reviewer_agent_entry(name, agent):
     mode = entry.get("mode")
     if mode != "subagent":
         # A primary/absent mode would make the identity selectable in the reviewer root, which is not the review relay role.
-        raise DeriveError(f"reviewer identity {name}: mode is {mode!r}, so the projection refuses it (a reviewer identity "
+        raise DeriveError(f"reviewer identity {name}: mode is {_render_path([mode])}, so the projection refuses it (a reviewer identity "
                           "must be mode 'subagent')")
     for flag in REVIEWER_ENABLE_FLAGS:
         if flag not in agent:
@@ -919,7 +959,7 @@ def _reviewer_agent_entry(name, agent):
         # `disable`/`disabled` disable when truthy; `enabled` disables when its value is False.
         disabling = (agent[flag] is False) if flag == "enabled" else bool(agent[flag])
         if disabling:
-            raise DeriveError(f"reviewer identity {name}: {flag}={agent[flag]!r} would disable it in the reviewer root; "
+            raise DeriveError(f"reviewer identity {name}: {flag}={_render_path([agent[flag]])} would disable it in the reviewer root; "
                               "the projection refuses a disabled identity by name and flag")
     return entry, dropped
 

@@ -424,7 +424,7 @@ class V2SecretReadPolicy(unittest.TestCase):
         self.assertEqual(read["**/.env"], "deny")
         self.assertEqual(read["*"], "allow")
         self.assertEqual(list(read)[-3:], ["**/.env", "*.env", "**/*.key"])
-        self.assertIn("1 agent(s): a", notes[0])
+        self.assertIn("1 agent(s): 'a'", notes[0])
 
     def test_an_agent_read_map_keeps_its_entries_and_a_conflicting_allow_becomes_deny(self):
         config = self.config(a={"permission": {"read": {"docs/**": "allow", "**/.env": "allow", "*": "allow"}}})
@@ -447,6 +447,82 @@ class V2SecretReadPolicy(unittest.TestCase):
         config = {"permission": {"read": "allow"}, "agent": {"a": {"permission": {"read": "allow"}}}}
         self.assertEqual(self.m.apply_v2_secret_read_policy(config), [])
         self.assertEqual(config["agent"]["a"]["permission"]["read"], "allow")
+
+    # --- S2w B2b: the other file-access tools carry the same secret denies as `read` (grep stays the R1 exception) ---
+    OTHERS = ("glob", "list", "aft_zoom", "aft_outline", "ast_grep_search", "codegraph_codegraph_explore", "external_directory")
+    SECRET = ["**/.env", "*.env", "**/*.key"]  # GLOBAL's deny entries, in order
+
+    def tools_config(self):
+        permission = {"read": dict(self.GLOBAL), "grep": "ask", "glob": "allow", "aft_zoom": {"src/**": "allow", "**/.env": "allow"},
+                      "aft_outline": "ask", "ast_grep_search": "deny", "codegraph_codegraph_explore": "allow"}  # `list`, external_directory absent
+        agents = {"a": {"permission": {"glob": "allow", "aft_zoom": "ask", "grep": "allow", "ast_grep_search": "deny"}}, "b": {"permission": {"bash": "deny"}}}
+        return {"permission": permission, "agent": agents}
+
+    def test_every_other_file_tool_gets_the_secret_denies_last_globally_and_per_agent(self):
+        config = self.tools_config()
+        notes = self.m.apply_v2_secret_read_policy(config)
+        permission = config["permission"]
+        for key in ("glob", "aft_outline", "codegraph_codegraph_explore"):
+            self.assertEqual(list(permission[key])[-3:], self.SECRET, key)
+        self.assertEqual(permission["glob"]["*"], "allow")  # a scalar keeps its stated effect, widened to a wildcard map
+        self.assertEqual(permission["aft_outline"]["*"], "ask")
+        self.assertEqual(permission["aft_zoom"], {"src/**": "allow", **{p: "deny" for p in self.SECRET}})  # a conflicting allow became deny
+        for key in ("list", "external_directory"):  # absent: deny-only, never an invented wildcard allow
+            self.assertEqual(permission[key], {p: "deny" for p in self.SECRET}, key)
+        self.assertEqual(permission["ast_grep_search"], "deny")  # already denied outright
+        self.assertEqual(list(config["agent"]["a"]["permission"]["glob"])[-3:], self.SECRET)
+        self.assertEqual(config["agent"]["a"]["permission"]["aft_zoom"]["*"], "ask")
+        self.assertEqual(config["agent"]["a"]["permission"]["ast_grep_search"], "deny")
+        self.assertEqual(config["agent"]["b"], {"permission": {"bash": "deny"}})  # no rule of its own: inherits the global map
+        self.assertTrue(any("glob" in note for note in notes), notes)
+
+    def test_grep_stays_a_plain_allow_while_its_siblings_change_r1(self):
+        # R1: the static checker mandates a plain global grep string and the orchestrator allow, so grep is NOT path-scoped.
+        config = self.tools_config()
+        self.m.apply_v2_secret_read_policy(config)
+        self.assertEqual(config["permission"]["grep"], "ask")
+        self.assertEqual(config["agent"]["a"]["permission"]["grep"], "allow")
+        self.assertIsInstance(config["permission"]["glob"], dict)  # positive control: the pass did rewrite a sibling
+
+    def test_an_order_only_difference_is_rewritten_so_the_deny_wins_and_the_bytes_are_idempotent(self):
+        # Same keys as the target shape, but the allow comes AFTER the deny: dict equality says "unchanged", V2 says allow wins.
+        config = {"permission": {"read": dict(self.GLOBAL), "glob": {"**/.env": "deny", "*.env": "deny", "**/*.key": "deny", "*": "allow"}},
+                  "agent": {"a": {"permission": {"read": {"**/.env": "deny", "*.env": "deny", "**/*.key": "deny", "*": "allow"}}}}}
+        self.assertEqual(self.m.apply_v2_secret_read_policy(config) != [], True)
+        for rule in (config["permission"]["glob"], config["agent"]["a"]["permission"]["read"]):
+            self.assertEqual(list(rule)[-3:], self.SECRET)
+            self.assertEqual(rule["*"], "allow")
+        first = json.dumps(config)
+        self.assertEqual(self.m.apply_v2_secret_read_policy(config), [])
+        self.assertEqual(json.dumps(config), first)
+
+    def test_an_agent_named_global_is_not_the_top_level_scope(self):
+        config = {"permission": {"read": dict(self.GLOBAL), "glob": "allow"}, "agent": {"global": {"permission": {"bash": "deny", "aft_zoom": "ask"}}}}
+        notes = " ".join(self.m.apply_v2_secret_read_policy(config))
+        agent = config["agent"]["global"]["permission"]
+        for key in ("glob", "list", "aft_outline", "ast_grep_search", "codegraph_codegraph_explore", "external_directory"):
+            self.assertNotIn(key, agent, key)  # no override stated: it inherits, nothing is invented for it
+        self.assertEqual(list(agent["aft_zoom"])[-3:], self.SECRET)  # an override it DOES state is still denied
+        self.assertEqual(list(config["permission"]["glob"])[-3:], self.SECRET)  # the real top-level map got the denies
+        self.assertIn("<top-level>.glob", notes)
+        self.assertIn("'global.aft_zoom'", notes)  # the agent label differs from any top-level label
+        self.assertNotIn("'global.glob'", notes)
+
+    def test_agent_names_in_the_notes_are_escaped(self):
+        name = "evil\nagent\x1b[2J"
+        config = self.tools_config()
+        config["agent"][name] = {"permission": {"glob": "allow", "read": "allow"}}
+        notes = " ".join(self.m.apply_v2_secret_read_policy(config))
+        self.assertIn("evil\\nagent\\x1b[2J", notes)
+        self.assertNotIn("\n", notes)
+        self.assertNotIn("\x1b", notes)
+
+    def test_the_other_tools_pass_is_idempotent(self):
+        config = self.tools_config()
+        self.m.apply_v2_secret_read_policy(config)
+        before = json.loads(json.dumps(config))
+        self.assertEqual(self.m.apply_v2_secret_read_policy(config), [])
+        self.assertEqual(config, before)
 
 
 class V2AstraAliases(unittest.TestCase):
@@ -2216,6 +2292,70 @@ class ReviewerHardening(unittest.TestCase):
         self.assertNotIn("disable", got["agent"]["asi-review-risk"])  # outside the allowlist: dropped either way
         self.assertEqual(set(got["agent"]), EXACT_AGENT_SET)
 
+    # --- S2w B2b: reviewers keep deny-only permissions with every file-access tool off (bytes unchanged) -----------
+    def test_b2b_every_file_access_tool_is_denied_or_disabled_for_all_six_reviewers_and_nothing_is_inherited(self):
+        tools = self.m.FILE_ACCESS_TOOLS
+        self.assertIn("grep", tools)  # reviewers are the one place grep is covered: it is denied here, not left open
+
+        def mutate(c):  # canonical states an allow or ask (global and per agent) and re-enables every tool
+            c["permission"].update({tool: "allow" for tool in tools})
+            for name in REVIEWER_IDS:
+                c["agent"][name]["permission"].update({tool: ("ask" if index % 2 else {"*": "allow"}) for index, tool in enumerate(tools)})
+                c["agent"][name]["tools"].update({tool: True for tool in tools})
+        canonical = json.loads((reviewer_source(mutate=mutate) / "opencode.json").read_text())
+        self.assertTrue(grants(canonical["permission"]) and grants(canonical["agent"]["asi-review-risk"]["permission"]))  # control: inheritable grants exist
+        self.assertIn(("grep", "allow"), [(path, leaf) for path, leaf in grants({"grep": "allow"})])  # control: the grant check can fail
+        got = self.build_from(mutate)
+        self.assertEqual(grants(got["permission"]), [])
+        for name in REVIEWER_IDS:
+            entry = got["agent"][name]
+            self.assertEqual(grants(entry["permission"]), [], name)
+            self.assertEqual(grants(entry["tools"]), [], name)
+            self.assertIs(entry["tools"]["*"], False, name)
+            for tool in tools:
+                self.assertEqual(entry["permission"].get(tool), "deny", (name, tool))
+                self.assertIs(entry["tools"].get(tool, entry["tools"]["*"]), False, (name, tool))
+
+    def test_b2b_a_tool_canonical_never_names_is_still_disabled_for_every_reviewer(self):
+        got = self.build()
+        for name in REVIEWER_IDS:
+            entry = got["agent"][name]
+            self.assertEqual(grants(entry["permission"]), [], name)
+            for tool in self.m.FILE_ACCESS_TOOLS:
+                self.assertTrue(entry["permission"].get(tool) == "deny" or entry["tools"].get(tool, entry["tools"]["*"]) is False, (name, tool))
+        self.assertFalse(any(self.m.FILE_ACCESS_TOOLS[0] in entry["tools"] and entry["tools"][self.m.FILE_ACCESS_TOOLS[0]] for entry in got["agent"].values()))
+
+    def build_from(self, mutate):
+        out = self.tmp / "mutated"
+        self.m.build_reviewer(reviewer_source(mutate=mutate), out)
+        return json.loads((out / "opencode.json").read_text())
+
+    # --- S2w B2b: refusal diagnostics render a raw value through _render_path -------------------------------------
+    def test_b2b_the_model_diagnostic_is_byte_identical_for_a_validated_string(self):
+        def mutate(c):
+            c["agent"]["asi-review-risk"]["model"] = "no\x1b[2Jslash"
+        error = self.refuse(mutate, "asi-review-risk")
+        self.assertIn(f"model {self.m._render_path(['no\x1b[2Jslash'])} is not a provider/model reference", str(error))
+        self.assertIn("model 'no\\x1b[2Jslash' is not", str(error))  # what repr gave before: the bytes did not change
+        self.assertNotIn("\x1b", str(error))
+
+    def test_b2b_a_non_string_mode_is_rendered_quoted_and_terminal_safe(self):
+        for mode, shown in ((7, "mode is '7'"), (None, "mode is 'None'"), ("p\x1b[2Jrimary", "mode is 'p\\x1b[2Jrimary'")):
+            with self.subTest(mode=mode):
+                def mutate(c, mode=mode):
+                    c["agent"]["asi-review-risk"]["mode"] = mode
+                error = self.refuse(mutate, "asi-review-risk", shown)
+                self.assertNotIn("\x1b", str(error))
+
+    def test_b2b_a_disabling_flag_value_is_rendered_quoted_and_terminal_safe(self):
+        for flag, value, shown in (("disable", True, "disable='True'"), ("disabled", "x\x1b[2J", "disabled='x\\x1b[2J'"),
+                                   ("enabled", False, "enabled='False'")):
+            with self.subTest(flag=flag):
+                def mutate(c, flag=flag, value=value):
+                    c["agent"]["asi-review-validator"][flag] = value
+                error = self.refuse(mutate, "asi-review-validator", shown)
+                self.assertNotIn("\x1b", str(error))
+
     # --- M1: model reference shapes ------------------------------------------------------------------------------
     def test_m1_an_empty_model_string_refuses_by_identity(self):
         def mutate(c):
@@ -2943,6 +3083,85 @@ class MainReviewerReadDenies(unittest.TestCase):
         config = {"agent": {"a": {"permission": {"read": "allow"}}}}
         self.assertEqual(self.m.apply_v2_reviewer_read_denies(config), [])
         self.assertEqual(config["agent"]["a"]["permission"]["read"], "allow")
+
+
+class FileAccessInventory(unittest.TestCase):
+    """S2w B2b: one canonical tuple of file-access tools; in main mode each carries the secret-file deny (grep alone is the
+    pinned R1 exception), and in reviewer mode each is denied. A check that cannot fail is not a check, so the gap finder
+    is also run against a tampered config."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load()
+        tmp = Path(tempfile.mkdtemp())
+        src = tmp / "gc"
+        shutil.copytree(REPO / "global-config", src)
+        cls.canonical = json.loads((src / "opencode.json").read_text())
+        cls.canonical["plugin"] = ["@fro.bot/systematic@3.31.4"]
+        (src / "opencode.json").write_text(json.dumps(cls.canonical))
+        (tmp / "sb/opencode/plugins/lib").mkdir(parents=True)
+        live = tmp / "live"
+        for name in ("work-unit-commits", "chained-pr"):
+            (live / "skills" / name).mkdir(parents=True)
+            (live / "skills" / name / "SKILL.md").write_text(name)
+        cls.m.build(src, tmp / "sb", tmp / "out", tmp / "target", live_root=live)
+        cls.got = json.loads((tmp / "out" / "opencode.json").read_text())
+        cls.secret = [pattern for pattern, effect in cls.canonical["permission"]["read"].items() if effect == "deny"]
+
+    def gaps(self, config, tools):
+        """-> every `scope.tool` whose rule is neither an outright deny nor a map ending with the secret denies."""
+        denies = [pattern for pattern, effect in config["permission"]["read"].items() if effect == "deny"]
+        self.assertTrue(set(self.secret) <= set(denies) and self.secret)  # control: there are secret patterns to look for
+        scopes = [("global", config["permission"])] + [(name, agent["permission"]) for name, agent in config["agent"].items()
+                                                         if isinstance(agent.get("permission"), dict)]
+        found = []
+        for scope, rules in scopes:
+            for tool in tools:
+                rule = rules.get(tool)
+                if scope != "global" and tool not in rules:
+                    continue  # inherits the global rule, which is checked on its own
+                if rule == "deny":
+                    continue
+                if not (isinstance(rule, dict) and list(rule)[-len(denies):] == denies and set(rule[p] for p in denies) == {"deny"}):
+                    found.append(f"{scope}.{tool}")
+        return found
+
+    def test_the_inventory_is_one_pinned_tuple_the_other_constants_derive_from(self):
+        self.assertEqual(self.m.FILE_ACCESS_TOOLS, ("read", "grep", "glob", "list", "aft_zoom", "aft_outline", "ast_grep_search",
+                                                    "codegraph_codegraph_explore", "external_directory"))
+        self.assertEqual(self.m.REVIEWER_DENY_KEYS, tuple(t for t in self.m.FILE_ACCESS_TOOLS if t != "read"))
+
+    def test_main_mode_every_file_tool_but_grep_carries_the_secret_deny(self):
+        tools = tuple(t for t in self.m.FILE_ACCESS_TOOLS if t != "grep")
+        self.assertEqual(self.gaps(self.got, tools), [])
+        self.assertTrue(any(tool in (agent.get("permission") or {}) for agent in self.got["agent"].values() for tool in tools[1:]))  # control: agents do override
+        self.assertEqual(self.got["permission"]["grep"], "deny")  # R1 exception, pinned: checker-mandated global deny ...
+        self.assertEqual(self.got["agent"]["gentle-orchestrator"]["permission"]["grep"], "allow")  # ... and the orchestrator's plain allow
+
+    def test_the_gap_finder_fails_when_a_tool_leaves_the_deny_set(self):
+        tampered = json.loads(json.dumps(self.got))
+        self.assertEqual(self.gaps(tampered, self.m.FILE_ACCESS_TOOLS[2:]), [])
+        tampered["permission"]["glob"] = {"*": "allow"}  # global rule loses the denies
+        tampered["agent"]["gentle-orchestrator"]["permission"]["aft_zoom"] = "allow"  # an agent override loses them
+        del tampered["permission"]["list"]  # a tool dropped from the permission map altogether
+        self.assertEqual(self.gaps(tampered, self.m.FILE_ACCESS_TOOLS[2:]),
+                         ["global.glob", "global.list", "gentle-orchestrator.aft_zoom"])
+        self.assertEqual(self.gaps(self.got, ("grep",)), ["gentle-orchestrator.grep"])  # grep really is the exception: the finder sees it open
+
+    def test_reviewer_mode_every_file_tool_is_denied(self):
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        self.m.build_reviewer(reviewer_source(), out)
+        got = json.loads((out / "opencode.json").read_text())
+        def denied(entry, tool):
+            return entry["permission"].get(tool) == "deny" or entry["tools"].get(tool, entry["tools"]["*"]) is False
+        for name in REVIEWER_IDS:
+            for tool in self.m.FILE_ACCESS_TOOLS:
+                self.assertTrue(denied(got["agent"][name], tool), (name, tool))
+        broken = json.loads(json.dumps(got["agent"]["asi-review-risk"]))
+        broken["tools"]["glob"] = True  # control: the SAME predicate rejects an enabled tool that is not denied
+        broken["permission"]["glob"] = "allow"
+        self.assertFalse(denied(broken, "glob"))
+        self.assertTrue(denied(broken, "list"))  # and still accepts an untouched one
 
 
 class MainProjectionOnCanonical(unittest.TestCase):
