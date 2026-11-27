@@ -1182,8 +1182,39 @@ class SyncAtomicPublish(unittest.TestCase):
 
 REVIEWER_IDS = ("asi-review-risk", "asi-review-resilience", "asi-review-readability",
                 "asi-review-reliability", "asi-review-refuter", "asi-review-validator")
+# Pinned independently of the script's constant: a constant asserting itself would be tautological. OWNER-DECLARED (unit
+# B2a brief, Q178 S2w), not machine-enumerated - no in-repo roster proves completeness, so an eighth built-in is unproven.
+REVIEWER_BUILTINS = ("build", "general", "explore", "plan", "compaction", "title", "summary")
 REVIEWER_MODEL = "opencode-go/glm-5.3"
 REVIEWER_PROMPT = "Follow only the provider-materialized review prompt."
+# The exact emitted agent set: the six reviewers, the seven neutralized built-ins, and the wildcard. Equality against this
+# (never a filter) is what keeps a fifteenth entry from being hidden.
+EXACT_AGENT_SET = set(REVIEWER_IDS) | set(REVIEWER_BUILTINS) | {"*"}
+# Pinned independently of the script constant: the ownership record's name is a shipped contract, not an echo.
+SIDECAR = ".reviewer-config.sha256"
+
+
+# Frozen digests of the two B1 (a43fa99) reviewer shapes. The values were first taken from `_b1_reviewer_bytes`; they are
+# now INDEPENDENTLY VERIFIED against the REAL script: a43fa99 was run on this exact fixture (prompts present, then the six
+# reviewer prompts removed) and emitted these same sha256 digests, so a `dump`/emission-order drift still fails here.
+# Regenerate both from the real script at the repo root with this one-line command:
+# python3 -c "import hashlib,json,pathlib,subprocess,tempfile,types,tests.test_derive_v2_config as t; m=types.ModuleType('b1'); exec(subprocess.check_output(['git','show','a43fa99:scripts/derive-v2-config.py']),m.__dict__); s=t.reviewer_source(); a=pathlib.Path(tempfile.mkdtemp())/'a'; m.build_reviewer(s,a); print('prompts',hashlib.sha256((a/'opencode.json').read_bytes()).hexdigest()); c=json.loads((s/'opencode.json').read_text()); [c['agent'][n].pop('prompt',None) for n in t.REVIEWER_IDS]; (s/'opencode.json').write_text(json.dumps(c)); b=pathlib.Path(tempfile.mkdtemp())/'b'; m.build_reviewer(s,b); print('omitted',hashlib.sha256((b/'opencode.json').read_bytes()).hexdigest())"
+FROZEN_B1_SHA256 = {"prompts": "c869cbca6b09ade99d9b391fb4d8fc14b2134dd26dba47bda20bcc553a82e766",
+                    "omitted": "7a313b8c43927b7f0943fcbd9a5b6d78d1753de3ccfddd5786909ac74e185931"}
+
+
+def walk_leaves(value, path=()):
+    """Yield (escaped key path, leaf) for every non-dict leaf under `value`, used to prove no allow/ask survives."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield from walk_leaves(item, (*path, key))
+    else:
+        yield ".".join(str(part) for part in path), value
+
+
+def grants(value):
+    """-> [(path, leaf)] for every leaf that is an effective allow/ask: exactly False and "deny" are safe."""
+    return [(path, leaf) for path, leaf in walk_leaves(value) if not (leaf is False or leaf == "deny")]
 
 
 def reviewer_source(root=None, mutate=None):
@@ -1196,9 +1227,15 @@ def reviewer_source(root=None, mutate=None):
                         "variant": "high", "prompt": REVIEWER_PROMPT,
                         "tools": {"*": False, "bash": False, "task": False},
                         "permission": {"bash": "deny", "task": {"*": "deny"}}}
+    # Canonical prompt bytes are REQUIRED evidence for every built-in too: the projection carries them verbatim or
+    # refuses, so the shared fixture states them for all seven and a test that needs an omission removes one locally.
+    for name in REVIEWER_BUILTINS:
+        agents[name] = {"prompt": f"canonical {name} prompt bytes :: keep exactly\n", "disabled": True}
     config = {
         "$schema": "https://opencode.ai/config.json",
-        "agent": {**agents, "gentle-orchestrator": {"mode": "primary", "permission": {"grep": "allow", "read": "allow"}}},
+        # No extra agent: a canonical name outside the six reviewers and the seven built-ins is unknown inventory and
+        # refuses the projection (T2). The global grep/read rules below still exercise the gate-is-not-a-trigger case.
+        "agent": {**agents},
         "permission": {"read": {"*": "allow", "**/.env": "deny"}, "bash": "deny", "grep": "ask", "task": {"*": "deny"}},
         "provider": {
             "opencode-go": {"options": {"apiKey": "{env:POOL_PROXY_KEY}", "baseURL": "http://127.0.0.1:8788/v1"},
@@ -1235,16 +1272,240 @@ class ReviewerBuilder(unittest.TestCase):
         src = reviewer_source(mutate=mutate)
         with self.assertRaises(self.m.DeriveError) as caught:
             self.m.build_reviewer(src, self.out)
+        message = str(caught.exception)
         for needle in needles:
-            self.assertIn(needle, str(caught.exception))
+            self.assertIn(needle, message)
         self.assertFalse((self.out / "opencode.json").exists())  # refusals happen before any write
+        return message
+
+    def refuse_builtin(self, name, entry, *needles):
+        """The canonical built-in `name` is set to `entry`; the projection must refuse, naming it and the defect."""
+        return self.refuse(lambda c: c["agent"].__setitem__(name, entry), name, *needles)
+
+    def accept_builtin(self, name, entry):
+        """-> the emitted config when the canonical built-in `name` is `entry`, which must be accepted."""
+        src = reviewer_source(mutate=lambda c: c["agent"].__setitem__(name, entry))
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        self.m.build_reviewer(src, out)
+        return json.loads((out / "opencode.json").read_text())
 
     def test_the_fixture_is_accepted_by_the_positive_path(self):  # positive control for every refusal below
-        self.assertEqual(set(self.build()["agent"]), set(REVIEWER_IDS))
+        self.assertEqual(set(self.build()["agent"]), EXACT_AGENT_SET)
+
+    # --- T1: the emitted neutralized shape, proven structurally ------------------------------------------------
+    def test_every_builtin_and_the_wildcard_are_emitted_neutralized(self):
+        # Launcher rule 1 (DISABLE+DENY): every built-in entry carries disable:true AND a deny, never `hidden` as a
+        # substitute. Launcher rule 3 (prompt bytes; relayed prose with TWO readings - (A) a stripped built-in prompt may
+        # fall back to a runtime default prompt, i.e. an auxiliary model call, (B) the reviewers keep theirs): the stricter
+        # satisfiable reading is taken - canonical built-in prompt bytes are carried VERBATIM where supplied, never invented.
+        canonical = json.loads((self.src / "opencode.json").read_text())["agent"]
+        got = self.build()
+        deny_keys = set(got["permission"])
+        self.assertEqual(len(got["agent"]), 14)  # six reviewers + seven built-ins + the wildcard, exactly
+        for name in (*REVIEWER_BUILTINS, "*"):
+            entry = got["agent"][name]
+            expected = {"disable", "disabled", "tools", "permission"}
+            canonical_prompt = canonical.get(name, {}).get("prompt") if name != "*" else None
+            if isinstance(canonical_prompt, str) and canonical_prompt:
+                expected.add("prompt")
+            self.assertEqual(set(entry), expected, name)  # no extra key at all
+            self.assertIs(entry["disable"], True, name)  # disable is present and true, on every entry
+            self.assertIs(entry["disabled"], True, name)
+            self.assertEqual(entry["tools"], {"*": False, "task": False}, name)  # a deny is present
+            self.assertEqual(set(entry["permission"]), deny_keys, name)
+            self.assertEqual(entry["permission"]["task"], {"*": "deny"}, name)
+            for key, effect in entry["permission"].items():
+                if key != "task":
+                    self.assertEqual(effect, "deny", f"{name}.{key}")
+            # Prompt bytes: carried verbatim where canonical has them, absent where it does not (nothing invented).
+            if "prompt" in expected:
+                self.assertEqual(entry["prompt"], canonical_prompt, name)  # byte-identical, never stripped/truncated
+            else:
+                self.assertNotIn("prompt", entry, name)
+            # Shape only: no capability binding beyond the prompt. Runtime effect (no tool / no aux call) is unproven
+            # here; it belongs to the S2a activation checklist, not to this emission test.
+            for forbidden in ("model", "variant", "description", "mode", "hidden"):
+                self.assertNotIn(forbidden, entry, f"{name}.{forbidden}")
+
+    def test_the_reviewers_keep_their_provider_materialised_prompt_bytes(self):
+        # Launcher rule 3, reading B by evidence: each reviewer identity carries the canonical prompt verbatim.
+        got = self.build()
+        for name in REVIEWER_IDS:
+            self.assertIn("prompt", got["agent"][name], name)
+            self.assertEqual(got["agent"][name]["prompt"], REVIEWER_PROMPT, name)
+
+    def test_a_missing_or_empty_prompt_refuses_for_a_builtin_and_a_reviewer_alike(self):
+        # Prompt bytes are REQUIRED evidence, not a preference: the projection carries canonical bytes verbatim or
+        # refuses. A neutralized built-in with no prompt, an empty one, an absent built-in whose bytes cannot be
+        # carried, and a reviewer identity with no or empty prompt all refuse - none is invented, defaulted or copied.
+        cases = ((lambda c: c["agent"]["build"].pop("prompt"), "build"),
+                 (lambda c: c["agent"]["summary"].update(prompt=""), "summary"),
+                 (lambda c: c["agent"].pop("title"), "title"),
+                 (lambda c: c["agent"]["asi-review-risk"].pop("prompt"), "asi-review-risk"),
+                 (lambda c: c["agent"]["asi-review-validator"].update(prompt=""), "asi-review-validator"))
+        for mutate, name in cases:
+            with self.subTest(name=name):
+                self.refuse(mutate, name, "prompt")
+
+    def test_the_whole_emitted_config_keeps_no_allow_or_ask_leaf(self):
+        got = self.build()
+        offenders = []
+        for name, entry in got["agent"].items():
+            offenders.extend(f"{name}.{path}" for path, _ in grants(entry.get("tools")))
+            offenders.extend(f"{name}.{path}" for path, _ in grants(entry.get("permission")))
+        self.assertEqual(offenders, [])
+        self.assertEqual(set(got["permission"].values()), {"deny"})
+        self.assertNotIn('"allow"', json.dumps(got))  # no allow anywhere in the emitted bytes
+        self.assertNotIn('"ask"', json.dumps(got))
+        self.assertIn("*", got["agent"])  # the wildcard entry is present (shape pinned above)
+
+    def test_the_six_reviewers_keep_their_own_b1_binding(self):
+        got = self.build()
+        for name in REVIEWER_IDS:
+            self.assertEqual(got["agent"][name]["model"], REVIEWER_MODEL, name)
+            self.assertEqual(got["agent"][name]["variant"], "high", name)
+            self.assertEqual(json.dumps(got["agent"][name]).count("glm-5.3"), 1, name)  # one emission per selection
+        self.assertNotIn("model", got["agent"]["*"])
+
+    def test_the_neutralization_count_is_a_derivation_note_and_not_a_config_key(self):
+        notes = self.m.build_reviewer(self.src, self.out)
+        self.assertTrue(any("neutralized 7 built-in agent(s)" in note for note in notes), notes)
+        self.assertTrue(any('"*" wildcard' in note for note in notes), notes)
+        got = json.loads((self.out / "opencode.json").read_text())
+        self.assertEqual(set(got), {"$schema", "agent", "provider", "permission", "plugins", "mcp", "share",
+                                    "compaction"})  # top-level shape unchanged: the count is never a config key
+
+    # --- T2: unknown canonical inventory blocks activation -----------------------------------------------------
+    def test_an_unknown_canonical_agent_refuses_and_names_it(self):
+        def mutate(c):
+            c["agent"]["gentle-orchestrator"] = {"mode": "primary", "permission": {"grep": "allow"}}
+        self.refuse(mutate, "gentle-orchestrator", "unknown runtime inventory")
+
+    def test_the_pinned_builtin_inventory_is_the_owner_declared_exact_set(self):
+        # Pinned on the test side as its own exact set, so a drift in either direction fails rather than following the
+        # script. The authority is the owner brief, not a machine enumeration: completeness is unproven here (see the
+        # comment on the test-side constant), so this pins what was declared, not what a runtime contains.
+        self.assertEqual(tuple(self.m.REVIEWER_BUILTINS),
+                         ("build", "general", "explore", "plan", "compaction", "title", "summary"))
+        self.assertEqual(set(self.m.REVIEWER_BUILTINS), set(REVIEWER_BUILTINS))
+        self.assertEqual(len(self.m.REVIEWER_BUILTINS), 7)
+        self.assertEqual(set(self.m.REVIEWER_IDENTITIES) & set(self.m.REVIEWER_BUILTINS), set())
+
+    def test_top_level_canonical_allows_are_not_gate_triggers(self):
+        # The gate scans canonical AGENT entries only: the fixture's global `read` allow-map and `grep: ask` must not
+        # refuse, because the emitted top-level map is hardcoded all-deny, so the gate would over-refuse them.
+        src = reviewer_source()
+        canonical = json.loads((src / "opencode.json").read_text())
+        self.assertEqual(canonical["permission"]["read"], {"*": "allow", "**/.env": "deny"})  # control: an allow leaf
+        self.assertEqual(canonical["permission"]["grep"], "ask")  # control: an ask leaf
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        self.m.build_reviewer(src, out)
+        got = json.loads((out / "opencode.json").read_text())
+        self.assertEqual(set(got["permission"].values()), {"deny"})  # hardcoded all-deny, no canonical effect survives
+
+    # --- T3: every unneutralized built-in shape refuses, naming the built-in and the defect --------------------
+    def test_a_builtin_with_an_allow_scalar_permission_refuses(self):
+        self.refuse_builtin("build", {"permission": {"bash": "allow"}}, "permission.bash", "<str>")
+
+    def test_a_builtin_with_an_ask_scalar_permission_refuses(self):
+        self.refuse_builtin("title", {"permission": {"read": "ask"}}, "permission.read", "<str>")
+
+    def test_a_builtin_with_a_nested_ask_under_a_deny_map_refuses(self):
+        # An all-deny map is safe, but one non-deny leaf at depth makes the whole entry an effective grant.
+        self.refuse_builtin("general", {"tools": {"*": False, "bash": {"*": "deny", "src/**": "ask"}},
+                                       "permission": {"bash": "deny"}}, "tools.bash.src/**", "<str>")
+
+    def test_a_builtin_with_a_truthy_tool_leaf_refuses(self):
+        self.refuse_builtin("explore", {"tools": {"*": True}, "permission": {"bash": "deny"}}, "tools.*", "<true>")
+
+    def test_a_builtin_with_a_list_valued_tools_entry_refuses(self):
+        self.refuse_builtin("plan", {"tools": ["bash"], "permission": {"bash": "deny"}},
+                            "tools is not an object", "<list>")
+
+    def test_a_builtin_with_an_unknown_string_leaf_refuses(self):
+        # Short invalid values are redacted to TYPE only: escaping stops terminal injection but not disclosure.
+        message = self.refuse_builtin("summary", {"permission": {"bash": "yes"}}, "permission.bash", "<str>")
+        self.assertNotIn("'yes'", message)  # the value itself is never quoted back
+
+    def test_a_hidden_only_builtin_refuses_because_hidden_is_not_disabled(self):
+        # Its own test with its own needle: a subtest shared with another guard could pass on the wrong refusal.
+        self.refuse_builtin("plan", {"hidden": True}, "hidden is not disabled")
+
+    def test_an_empty_builtin_entry_refuses(self):
+        self.refuse_builtin("build", {}, "cannot be shown neutralized")
+
+    def test_a_mode_only_builtin_entry_refuses(self):
+        self.refuse_builtin("summary", {"mode": "subagent"}, "cannot be shown neutralized")
+
+    def test_a_non_object_builtin_entry_refuses(self):
+        self.refuse_builtin("title", "disabled", "not an object", "<str>")
+
+    def test_a_hostile_builtin_key_and_effect_are_escaped_and_stay_one_line(self):
+        # A key path or effect carrying a newline/ESC must arrive escaped: a raw newline forges a stderr line and a raw
+        # ESC reprograms the terminal. One real CLI run, so the streams are read.
+        src = reviewer_source(Path(tempfile.mkdtemp()), mutate=lambda c: c["agent"].__setitem__(
+            "build", {"permission": {"bad\n\x1b[31mkey": "allow\n\x1b[31mhostile"}}))
+        r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(src), "--reviewer", "--out",
+                            str(Path(tempfile.mkdtemp()) / "out")], capture_output=True, text=True,
+                           env={**os.environ, "HOME": str(Path(tempfile.mkdtemp()) / "home")})
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("build", r.stderr)  # the built-in is still named so the owner can reconcile
+        self.assertIn("\\n", r.stderr)  # the newline arrives escaped, as text
+        self.assertIn("\\x1b", r.stderr)  # and so does the escape
+        for text in (r.stdout, r.stderr):
+            self.assertNotIn("\x1b", text)
+        self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)  # exactly one refusal, no forged extra line
+
+    def test_a_long_unknown_effect_is_reported_by_digest_not_quoted(self):
+        # A permission value need not be a one-word enum: a long payload is reported by fingerprint, not echoed to stderr.
+        canary = "SECRET-EFFECT-" + "z" * 64
+        message = self.refuse_builtin("build", {"permission": {"bash": canary}}, "permission.bash", "sha256=")
+        self.assertNotIn("SECRET-EFFECT", message)  # never quoted back
+        self.assertNotIn(canary, message)
+
+    def test_a_hidden_builtin_with_a_disable_flag_is_accepted(self):
+        got = self.accept_builtin("compaction", {"hidden": True, "disabled": True, "prompt": "canonical"})
+        self.assertEqual(set(got["agent"]), EXACT_AGENT_SET)
+        self.assertNotIn("hidden", got["agent"]["compaction"])  # the fresh entry carries no canonical field
+
+    def test_a_builtin_with_enabled_false_is_accepted(self):
+        got = self.accept_builtin("general", {"enabled": False, "prompt": "canonical"})
+        self.assertEqual(set(got["agent"]), EXACT_AGENT_SET)
+
+    def test_a_builtin_with_deny_only_maps_is_accepted(self):
+        def mutate(c):
+            for name in REVIEWER_BUILTINS:
+                c["agent"][name] = {"tools": {"*": False, "task": False},
+                                    "permission": {"bash": "deny", "task": {"*": "deny"}},
+                                    "prompt": f"canonical {name} prompt"}
+        src = reviewer_source(mutate=mutate)
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        self.m.build_reviewer(src, out)
+        self.assertEqual(set(json.loads((out / "opencode.json").read_text())["agent"]), EXACT_AGENT_SET)
+
+    def test_a_builtin_prompt_canary_never_reaches_the_cli_diagnostics(self):
+        # The gate detail reaches stderr, so a canonical built-in's prompt/description are never quoted back, and the
+        # refusal stays exactly one line even though the canary is long.
+        canary = "SECRET-BUILTIN-PROMPT-" + "x" * 32
+
+        def mutate(c):
+            c["agent"]["general"] = {"hidden": True, "prompt": canary, "description": canary}
+
+        src = reviewer_source(Path(tempfile.mkdtemp()), mutate=mutate)
+        out = Path(tempfile.mkdtemp()) / "out"
+        r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(src), "--reviewer", "--out", str(out)],
+                           capture_output=True, text=True, env={**os.environ, "HOME": str(Path(tempfile.mkdtemp()) / "home")})
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("[derive-v2] refused:", r.stderr)
+        self.assertIn("general", r.stderr)  # the built-in is still named so the owner can reconcile
+        for text in (r.stdout, r.stderr):
+            self.assertNotIn("SECRET-BUILTIN-PROMPT", text)
+        self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)
+        self.assertFalse((out / "opencode.json").exists())
 
     def test_only_the_six_identities_and_referenced_providers_are_emitted(self):
         got = self.build()
-        self.assertEqual(set(got["agent"]), set(REVIEWER_IDS))
+        self.assertEqual(set(got["agent"]), EXACT_AGENT_SET)
         self.assertEqual(set(got["provider"]), {"opencode-go"})  # kinver is canonical but unreferenced
         self.assertEqual(set(got["provider"]["opencode-go"]["models"]), {"glm-5.3"})  # unused-model dropped
         self.assertEqual(got["provider"]["opencode-go"]["options"]["apiKey"], "{env:POOL_PROXY_KEY}")
@@ -1299,12 +1560,134 @@ class ReviewerBuilder(unittest.TestCase):
         # the one pre-existing entry the projection intends to replace, so it must stay accepted.
         self.build()
         self.assertFalse((self.out / "opencode.json").is_symlink())
-        self.assertEqual(set(self.build()["agent"]), set(REVIEWER_IDS))
+        self.assertEqual(set(self.build()["agent"]), EXACT_AGENT_SET)
+
+    def test_a_current_rerun_is_owned_by_its_recorded_sidecar_hash(self):
+        self.build()
+        config, sidecar = self.out / "opencode.json", self.out / SIDECAR
+        first = config.read_bytes()
+        self.assertEqual(sidecar.read_text().strip(), hashlib.sha256(first).hexdigest())
+        (self.out / (SIDECAR + ".bak-20260101T000000.000000")).write_text("old\n")  # publish backs up every replaced file
+        self.assertEqual(set(self.build()["agent"]), EXACT_AGENT_SET)
+        self.assertEqual(config.read_bytes(), first)
+        self.assertEqual(sidecar.read_text().strip(), hashlib.sha256(first).hexdigest())
+        self.assertEqual(self.m.REVIEWER_SIDECAR_NAME, SIDECAR)  # the pinned name is the shipped contract
+
+    def test_a_genuine_b1_output_migrates_and_gains_a_sidecar(self):
+        fresh = Path(tempfile.mkdtemp()) / "fresh"
+        self.m.build_reviewer(self.src, fresh)
+        current = (fresh / "opencode.json").read_bytes()
+        for omit, variant in ((True, "omitted"), (False, "prompts")):  # B1's pre-prompt shape, then prompts present
+            out = Path(tempfile.mkdtemp()) / "legacy"
+            out.mkdir()
+            legacy = self.m._b1_reviewer_bytes(json.loads(current))[1 if omit else 0]
+            # Frozen pin (see FROZEN_B1_SHA256): drift in the reconstruction fails here instead of redefining "legacy".
+            self.assertEqual(hashlib.sha256(legacy).hexdigest(), FROZEN_B1_SHA256[variant], variant)
+            self.assertEqual(set(json.loads(legacy)["agent"]), set(REVIEWER_IDS))
+            (out / "opencode.json").write_bytes(legacy)
+            self.m.build_reviewer(self.src, out)
+            self.assertEqual((out / "opencode.json").read_bytes(), current, omit)
+            self.assertEqual((out / SIDECAR).read_text().strip(), hashlib.sha256(current).hexdigest(), omit)
+
+    def test_a_single_byte_mutation_of_an_owned_config_is_refused_unchanged(self):
+        self.build()
+        path = self.out / "opencode.json"
+        path.write_bytes(path.read_bytes().replace(b'"subagent"', b'"subagenT"', 1))
+        mutated = path.read_bytes()
+        sidecar = (self.out / SIDECAR).read_bytes() if (self.out / SIDECAR).exists() else None
+        with self.assertRaises(self.m.DeriveError):
+            self.m.build_reviewer(self.src, self.out)
+        self.assertEqual(path.read_bytes(), mutated)
+        self.assertEqual((self.out / SIDECAR).read_bytes() if sidecar is not None else None, sidecar)
+
+    def test_an_agent_array_of_the_14_names_is_an_offence_not_a_prior_output(self):
+        # FIX CYCLE 3 (source codex; regression from fix cycle 2): a JSON ARRAY of the 14 current names is NOT a prior
+        # output shape. Cycle 2 matched `set(data.get("agent") or {})`, and `set()` of a JSON array yields its
+        # ELEMENTS, so this array matched the 14-key object shape and was OVERWRITTEN (build_reviewer write, then
+        # derive --apply publish). a43fa99 refused it. The damage on the pre-fix tree is this test failing with
+        # destination_modified=True.
+        names = sorted(EXACT_AGENT_SET)  # six reviewers + seven built-ins + "*" = the 14 current agent names
+        self.out.mkdir()
+        (self.out / "opencode.json").write_text(json.dumps({"agent": names, "plugins": [], "mcp": {}}))
+        before = (self.out / "opencode.json").read_bytes()
+        try:
+            self.m.build_reviewer(self.src, self.out)
+            refused = False
+        except self.m.DeriveError:
+            refused = True
+        after = (self.out / "opencode.json").read_bytes()
+        self.assertTrue(refused, f"an agent ARRAY must be refused, not overwritten; destination_modified={before != after}")
+        self.assertEqual(before, after)  # a refusal that writes is not a refusal
+
+    def test_a_foreign_14_entry_config_without_a_sidecar_is_refused_unchanged(self):
+        empty = {name: {} for name in EXACT_AGENT_SET}
+        enabled = {**empty, "build": {"mode": "primary", "tools": {"bash": True}, "permission": {"bash": "allow"}}}
+        for agent in (empty, enabled):
+            out = Path(tempfile.mkdtemp()) / "foreign"
+            out.mkdir()
+            (out / "opencode.json").write_text(json.dumps({"agent": agent, "plugins": [], "mcp": {}}))
+            before = (out / "opencode.json").read_bytes()
+            with self.assertRaises(self.m.DeriveError):
+                self.m.build_reviewer(self.src, out)
+            self.assertEqual((out / "opencode.json").read_bytes(), before)
+            self.assertFalse((out / SIDECAR).exists())
+
+    def test_a_sidecar_mismatch_is_refused_unchanged(self):
+        self.build()
+        config = (self.out / "opencode.json").read_bytes()
+        (self.out / SIDECAR).write_text("0" * 64 + "\n")
+        with self.assertRaises(self.m.DeriveError):
+            self.m.build_reviewer(self.src, self.out)
+        self.assertEqual((self.out / "opencode.json").read_bytes(), config)
+        self.assertEqual((self.out / SIDECAR).read_text(), "0" * 64 + "\n")
+
+    def test_a_config_without_a_sidecar_is_refused_unless_it_is_exact_b1(self):
+        self.build()
+        (self.out / SIDECAR).unlink(missing_ok=True)
+        before = (self.out / "opencode.json").read_bytes()
+        with self.assertRaises(self.m.DeriveError):
+            self.m.build_reviewer(self.src, self.out)  # a genuine CURRENT output is still not B1
+        self.assertEqual((self.out / "opencode.json").read_bytes(), before)
+        self.assertFalse((self.out / SIDECAR).exists())
+
+    def test_a_noncanonical_or_orphan_sidecar_is_refused_unchanged(self):
+        # CANONICAL RECORD is BYTES: exactly `<64 lowercase hex>\n`. An uppercase digest, an extra byte, a missing
+        # newline, leading whitespace and undecodable bytes all refuse (no `.strip()` normalisation), and so does an
+        # ORPHAN sidecar whose config is ABSENT (it owns nothing; NO opencode.json may be created). Every case leaves
+        # the destination, the sidecar - and an absent config - literally as they were.
+        self.build()
+        good = (self.out / SIDECAR).read_bytes()
+        config = (self.out / "opencode.json").read_bytes()
+        cases = (("orphan", None, good), ("uppercase", config, good.decode().upper().encode()),
+                 ("extra-byte", config, good + b"x"), ("no-newline", config, good.rstrip(b"\n")),
+                 ("leading-space", config, b" " + good), ("undecodable", config, b"\xff" + good))
+        for label, body, sidecar in cases:
+            with self.subTest(label):
+                out = Path(tempfile.mkdtemp()) / "sidecar"
+                out.mkdir()
+                if body is not None:
+                    (out / "opencode.json").write_bytes(body)
+                (out / SIDECAR).write_bytes(sidecar)
+                if label == "undecodable":  # a decode failure must not escape as a traceback past the CLI's DeriveError
+                    r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(self.src), "--reviewer",
+                                        "--out", str(out)], capture_output=True, text=True)
+                    self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                    self.assertNotIn("Traceback", r.stderr)
+                    self.assertIn(SIDECAR, r.stderr)  # the escaped sidecar path names the defect, bytes never echoed
+                else:
+                    with self.assertRaises(self.m.DeriveError) as caught:
+                        self.m.build_reviewer(self.src, out)
+                    self.assertIn(SIDECAR, str(caught.exception))
+                self.assertEqual((out / SIDECAR).read_bytes(), sidecar)  # sidecar bytes literally identical after
+                if body is None:
+                    self.assertFalse((out / "opencode.json").exists())  # and NO config was created for the orphan
+                else:
+                    self.assertEqual((out / "opencode.json").read_bytes(), body)  # destination unchanged
 
     def test_it_copies_no_source_discovery_entries(self):
         self.build()
         names = {p.relative_to(self.out).as_posix() for p in self.out.rglob("*") if p.is_file()}
-        self.assertEqual(names, {"opencode.json"})
+        self.assertEqual(names, {"opencode.json", SIDECAR})  # the sidecar is ours, by design; no source file is copied
         self.assertIn("COPY-CANARY", (self.src / "plugins" / "canary.txt").read_text())  # control: canary exists
 
     def test_it_is_deterministic(self):
@@ -1342,7 +1725,9 @@ class ReviewerBuilder(unittest.TestCase):
         self.assertEqual(set(got["provider"]["opencode-go"]["models"]), {"glm-5.3", "hy4"})
         self.assertEqual(got["agent"]["asi-review-validator"]["model"], "opencode-go/hy4")
         self.assertEqual(got["agent"]["asi-review-risk"]["model"], REVIEWER_MODEL)
-        self.assertEqual({agent["variant"] for agent in got["agent"].values()}, {"high"})
+        self.assertEqual({agent["variant"] for name, agent in got["agent"].items() if name in REVIEWER_IDS}, {"high"})
+        for builtin in REVIEWER_BUILTINS:
+            self.assertNotIn("variant", got["agent"][builtin], builtin)  # built-ins carry no variant to select
 
     def test_an_absent_variant_stays_absent_and_others_keep_theirs(self):
         # An absent key is not defaulted, nulled or written as "<missing>": it simply is not emitted for that identity.
@@ -1352,7 +1737,7 @@ class ReviewerBuilder(unittest.TestCase):
         out = Path(tempfile.mkdtemp()) / "reviewer"
         self.m.build_reviewer(src, out)
         got = json.loads((out / "opencode.json").read_text())
-        self.assertEqual(set(got["agent"]), set(REVIEWER_IDS))
+        self.assertEqual(set(got["agent"]), EXACT_AGENT_SET)
         self.assertNotIn("variant", got["agent"]["asi-review-refuter"])
         self.assertEqual(got["agent"]["asi-review-risk"]["variant"], "high")
 
@@ -1366,7 +1751,7 @@ class ReviewerBuilder(unittest.TestCase):
         out = Path(tempfile.mkdtemp()) / "reviewer"
         self.m.build_reviewer(src, out)
         got = json.loads((out / "opencode.json").read_text())
-        self.assertEqual(set(got["agent"]), set(REVIEWER_IDS))
+        self.assertEqual(set(got["agent"]), EXACT_AGENT_SET)
         self.assertNotIn("variant", got["agent"]["asi-review-risk"])
 
     def test_a_literal_missing_variant_marker_is_preserved_verbatim_not_read_as_absence(self):
@@ -1382,7 +1767,7 @@ class ReviewerBuilder(unittest.TestCase):
         out = Path(tempfile.mkdtemp()) / "reviewer"
         self.m.build_reviewer(src, out)
         got = json.loads((out / "opencode.json").read_text())
-        self.assertEqual(set(got["agent"]), set(REVIEWER_IDS))
+        self.assertEqual(set(got["agent"]), EXACT_AGENT_SET)
         for name in REVIEWER_IDS:
             if name == "asi-review-refuter":
                 self.assertNotIn("variant", got["agent"][name], name)
@@ -1444,6 +1829,31 @@ class ReviewerBuilder(unittest.TestCase):
         self.assertEqual(self.m._render_prompt(""), f"<present len=0 sha256={empty}>")
         self.assertEqual(self.m._render_prompt(None), "<absent>")
         self.assertNotIn(text, self.m._render_prompt(text))  # the text itself never appears
+
+    def test_render_effect_short_strings_are_type_only_and_never_echo_the_value(self):
+        # The short-string branch of `_render_effect` is the only path a refused built-in's short effect takes. Escaping
+        # stops terminal injection but says nothing about disclosure, so the value is redacted to TYPE only; the long
+        # branch keeps length+digest (`test_a_long_unknown_effect_is_reported_by_digest_not_quoted`).
+        hostile = "ask\n\x1b[31mSHORT-CANARY"
+        self.assertLessEqual(len(hostile), 32)  # control: this really is the short-string branch
+        rendered = self.m._render_effect(hostile)
+        self.assertEqual(rendered, "<str>")
+        self.assertNotIn("SHORT-CANARY", rendered)
+        self.assertNotIn("\x1b", rendered)
+        self.assertNotIn("\n", rendered)
+        # Real CLI refusal: the hostile value is totally absent from both streams, while the site stays locatable.
+        src = reviewer_source(Path(tempfile.mkdtemp()), mutate=lambda c: c["agent"]["build"].__setitem__(
+            "permission", {"bash": hostile}))
+        r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(src), "--reviewer", "--out",
+                            str(Path(tempfile.mkdtemp()) / "out")], capture_output=True, text=True,
+                           env={**os.environ, "HOME": str(Path(tempfile.mkdtemp()) / "home")})
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("permission.bash", r.stderr)  # the key path still locates the site
+        self.assertIn("<str>", r.stderr)  # the shape is named
+        for text in (r.stdout, r.stderr):
+            self.assertNotIn("SHORT-CANARY", text)  # the value never reaches a reader
+            self.assertNotIn("\x1b", text)
+        self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)  # exactly one refusal, no forged extra line
 
     def test_render_variant_renders_absence_and_literals_distinctly(self):
         # Absence, an empty string, null and every wrong type each keep their own marker, and only a real non-empty string
@@ -1804,7 +2214,7 @@ class ReviewerHardening(unittest.TestCase):
         self.m.build_reviewer(src, out)
         got = json.loads((out / "opencode.json").read_text())
         self.assertNotIn("disable", got["agent"]["asi-review-risk"])  # outside the allowlist: dropped either way
-        self.assertEqual(set(got["agent"]), set(REVIEWER_IDS))
+        self.assertEqual(set(got["agent"]), EXACT_AGENT_SET)
 
     # --- M1: model reference shapes ------------------------------------------------------------------------------
     def test_m1_an_empty_model_string_refuses_by_identity(self):
@@ -2006,7 +2416,8 @@ class ReviewerCli(unittest.TestCase):
         out = self.tmp / "out"
         r = self.run_script("--reviewer", "--out", str(out))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual({p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}, {"opencode.json"})
+        self.assertEqual({p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()},
+                         {"opencode.json", SIDECAR})
         self.assertIn("reviewer projection", r.stdout)
         self.assertNotIn("sandbox tools", r.stdout)
 
@@ -2045,8 +2456,8 @@ class ReviewerCli(unittest.TestCase):
         real = m.reviewer_discovery_offences
         seen = []
 
-        def blind(target):  # the clean tree passes, then the link appears before the write
-            result = real(target)
+        def blind(target, *legacy):  # the clean tree passes, then the link appears before the write
+            result = real(target, *legacy)
             if not seen:
                 seen.append(True)
                 (out / "opencode.json").symlink_to(live)
@@ -2069,7 +2480,7 @@ class ReviewerCli(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual((staged / "opencode.json").read_bytes(), (direct / "opencode.json").read_bytes())
         self.assertEqual({p.relative_to(staged).as_posix() for p in staged.rglob("*") if p.is_file()},
-                         {"opencode.json"})
+                         {"opencode.json", SIDECAR})
 
     def test_poison_main_leaves_no_usable_tree(self):
         src = reviewer_source(self.tmp / "poison", mutate=lambda c: c["agent"]["asi-review-refuter"].update(model="x/y"))
@@ -2079,6 +2490,23 @@ class ReviewerCli(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("[derive-v2] refused:", r.stderr)
         self.assertEqual([p for p in out.rglob("*") if p.is_file()], [])
+
+    def test_a_foreign_config_is_refused_through_the_cli_with_both_paths_unchanged(self):
+        # Production entry point, not a direct call: a config this projection does not own (the 14 shaped names, no exact
+        # B1 bytes) together with an EXISTING ownership record must refuse with BOTH the destination and the record
+        # untouched. The record is a plausible canonical digest of a DIFFERENT config, so the refusal is a mismatch, not
+        # an orphan or an absent-sidecar case.
+        out = self.tmp / "foreign-cli"
+        out.mkdir()
+        foreign = json.dumps({"agent": {name: {} for name in EXACT_AGENT_SET}, "plugins": [], "mcp": {}}).encode()
+        (out / "opencode.json").write_bytes(foreign)
+        sidecar = hashlib.sha256(b'{"different": "config"}').hexdigest().encode() + b"\n"
+        (out / SIDECAR).write_bytes(sidecar)
+        r = self.run_script("--reviewer", "--out", str(out))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("[derive-v2] refused:", r.stderr)
+        self.assertEqual((out / "opencode.json").read_bytes(), foreign)  # destination unchanged
+        self.assertEqual((out / SIDECAR).read_bytes(), sidecar)  # and the ownership record unchanged
 
     def test_a_model_object_canary_never_reaches_the_cli_diagnostics(self):
         # The refusal detail reaches stderr on a refused run, so a model OBJECT that cannot be resolved must be reported
@@ -2166,6 +2594,46 @@ class ReviewerCli(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn("[derive-v2] refused:", r.stderr)
         self.assertIn("asi-review-validator", r.stderr)  # identity stays so the owner can reconcile
+        self.assertIn("\\n", r.stderr)  # the newline arrives escaped, as text
+        self.assertIn("\\x1b", r.stderr)  # and so does the escape
+        for text in (r.stdout, r.stderr):
+            self.assertNotIn("\x1b", text)
+        self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)  # exactly one refusal, no forged extra line
+
+    def test_an_unknown_agent_name_with_a_newline_and_escape_is_escaped_in_the_cli_refusal(self):
+        # An unknown canonical name blocks activation and is named so the owner can reconcile it, but a raw newline
+        # would forge a stderr line and a raw ESC would reprogram the terminal: both must arrive escaped, one line.
+        name = "ghost-agent\n\x1b[31mforged"
+        src = reviewer_source(Path(tempfile.mkdtemp()),
+                              mutate=lambda c: c["agent"].__setitem__(name, {"mode": "primary"}))
+        r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(src), "--reviewer", "--out",
+                            str(Path(tempfile.mkdtemp()) / "out")], capture_output=True, text=True,
+                           env={**os.environ, "HOME": str(Path(tempfile.mkdtemp()) / "home")})
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("[derive-v2] refused:", r.stderr)
+        self.assertIn("unknown runtime inventory", r.stderr)
+        self.assertIn("ghost-agent", r.stderr)  # the name stays reconcilable, never replaced by a count
+        self.assertIn("forged", r.stderr)
+        self.assertIn("\\n", r.stderr)  # the newline arrives escaped, as text
+        self.assertIn("\\x1b", r.stderr)  # and so does the escape
+        for text in (r.stdout, r.stderr):
+            self.assertNotIn("\x1b", text)
+        self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)  # exactly one refusal, no forged extra line
+
+    def test_an_extra_review_identity_name_with_a_newline_and_escape_is_escaped_in_the_cli_refusal(self):
+        # `extra` is the sibling of the unknown-name branch: a name outside the six but matching the asi-review-* prefix
+        # is named so the owner can reconcile it, and a raw newline/ESC in that name must arrive escaped, on one line.
+        name = "asi-review-ghost\n\x1b[31mforged"
+        src = reviewer_source(Path(tempfile.mkdtemp()),
+                              mutate=lambda c: c["agent"].__setitem__(name, {"mode": "primary"}))
+        r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(src), "--reviewer", "--out",
+                            str(Path(tempfile.mkdtemp()) / "out")], capture_output=True, text=True,
+                           env={**os.environ, "HOME": str(Path(tempfile.mkdtemp()) / "home")})
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("[derive-v2] refused:", r.stderr)
+        self.assertIn("extra:", r.stderr)
+        self.assertIn("asi-review-ghost", r.stderr)  # the name stays reconcilable, never replaced by a count
+        self.assertIn("forged", r.stderr)
         self.assertIn("\\n", r.stderr)  # the newline arrives escaped, as text
         self.assertIn("\\x1b", r.stderr)  # and so does the escape
         for text in (r.stdout, r.stderr):
@@ -2357,7 +2825,8 @@ class ProtectedConfigFileLinks(unittest.TestCase):
         self.assertIn(str(link), self.m.reviewer_discovery_offences(link))
 
     def test_a_live_output_symlink_to_a_reviewer_shaped_config_is_an_offence(self):
-        # A LIVE link resolves to a file the content check would accept, but a write through it lands outside the root.
+        # A LIVE link resolves, so `.is_file()` alone can never see the redirect: only the link-first refusal does.
+        # (Its CONTENT is irrelevant here and, since fix cycle 4, not reviewer-shaped anyway.)
         live = self.tmp / "elsewhere" / "opencode.json"
         live.parent.mkdir()
         live.write_text(json.dumps({"agent": {name: {} for name in REVIEWER_IDS}, "plugins": [], "mcp": {}}))

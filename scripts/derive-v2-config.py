@@ -89,6 +89,12 @@ REVIEWER_IDENTITIES = (
     "asi-review-refuter",
     "asi-review-validator",
 )
+# Built-in agents the reviewer projection must neutralize (owner brief, unit B2a, Q178 S2w: exactly these seven).
+# AUTHORITY: the owner brief, NOT a machine enumeration - no in-repo roster proves the set complete, so completeness is
+# UNPROVEN and this is an owner-declared pin. Fail-closed: a canonical agent outside REVIEWER_IDENTITIES | REVIEWER_BUILTINS
+# refuses (unknown inventory blocks activation), an unneutralized built-in refuses, and an eighth runtime built-in is
+# covered only by the emitted `"*"` entry, whose honoring is unverified (real-host residual).
+REVIEWER_BUILTINS = ("build", "general", "explore", "plan", "compaction", "title", "summary")
 # Deny the reviewer root itself and its secrets tree in both forms the runtime may resolve (R5).
 REVIEWER_DENY_PATTERNS = tuple(dict.fromkeys(
     pattern
@@ -110,9 +116,16 @@ REVIEWER_DENY_KEYS = (
 # Credential-named fields (normalized: lowercase, `_`/`-` stripped) that may only hold an `{env:...}`/`{file:...}` reference.
 CREDENTIAL_FIELDS = {"apikey", "token", "secret", "password", "authorization", "credentials"}
 REVIEWER_DISCOVERY = ("plugins", "mcp", "prompts", "skills")
-# The only backup names a previous `sync` run leaves beside a reviewer config. The reviewer target dir must hold nothing else
-# reviewer-shaped, so its allowlist is exactly the projection itself plus these stamps (r"^opencode\.json\.bak-\d{8}T\d{6}\.\d+$").
-REVIEWER_BACKUP_NAME = re.compile(r"^opencode\.json\.bak-\d{8}T\d{6}\.\d+$")
+# The ownership record published BESIDE `opencode.json` in the reviewer projection, in the SAME atomic publish plan: the
+# sha256 of the exact config bytes. It is NOT a config source: V2 discovers opencode.json/opencode.jsonc, `.opencode`,
+# `.claude`, `.agents` and AGENTS.md (docs/opencode-v2-discovery.md:47), and this name matches none of them - it is
+# dot-prefixed (hidden on POSIX) and carries a non-JSON `.sha256` suffix, so a `.json`/`.jsonc` lookup cannot match it.
+# Reviewer mode only: main mode and its legacy --out publish no sidecar (the live V2 config root gains no file).
+REVIEWER_SIDECAR_NAME = ".reviewer-config.sha256"
+# The only backup names a previous write leaves beside a reviewer config: `sync` AND `publish` copy a replaced destination
+# to <name>.bak-<stamp>, so the sidecar's own backup carries the same fully-anchored stamp. Any other name is a refused stray.
+REVIEWER_BACKUP_NAME = re.compile(r"^(?:%s|%s)\.bak-\d{8}T\d{6}\.\d+$"
+                                  % (re.escape("opencode.json"), re.escape(REVIEWER_SIDECAR_NAME)))
 # Agent fields a reviewer identity may carry into the projection. Anything else in the canonical entry is dropped and counted,
 # so a canonical field V2 would honour cannot reach the reviewer root unreviewed.
 REVIEWER_AGENT_FIELDS = ("description", "model", "variant", "prompt", "tools", "permission", "mode")
@@ -688,7 +701,7 @@ def _scan_credentials(value, path):
             _scan_credentials(item, f"{path}[{index}]")
 
 
-def reviewer_discovery_offences(target):
+def reviewer_discovery_offences(target, legacy=()):
     """Pre-existing discovery entries the projection never writes would be silently merged by the runtime.
 
     A symlink counts even when it dangles AND even when it resolves: `.exists()`/`.is_file()` follow it, so a dangling link
@@ -696,9 +709,14 @@ def reviewer_discovery_offences(target):
     checked before any content sniff, so a live link is never accepted because its target happens to look reviewer-shaped.
 
     The target DIRECTORY is allowlisted rather than merely swept for known names: the only entries the projection may find
-    there are its own `opencode.json` and the timestamped backups `sync` leaves beside it. Any other name — a stray file, a
-    directory, a symlink — is refused by name, so a discovery entry the runtime would merge cannot hide under a name this
-    check never lists."""
+    there are its own `opencode.json`, its `REVIEWER_SIDECAR_NAME` ownership record and the timestamped backups `sync`
+    leaves beside it. Any other name — a stray file, a directory, a symlink — is refused by name, so a discovery entry the
+    runtime would merge cannot hide under a name this check never lists.
+
+    OWNERSHIP IS BY BYTES, never by shape: `opencode.json` is this projection's own only when its sha256 equals the digest
+    recorded in the sidecar published with it. A config with NO sidecar is accepted only when it is byte-identical to one
+    of `legacy` - the exact bytes B1 (a43fa99) would have written for these inputs - and is then migrated to the current
+    shape and gains a sidecar. Everything else is refused with both files left unchanged."""
     target = Path(target)
     bases = [target, target.parent]
     if target == REVIEWER_ROOT or REVIEWER_ROOT in target.parents:
@@ -715,6 +733,8 @@ def reviewer_discovery_offences(target):
         for entry in sorted(target.iterdir()):
             if entry.name == "opencode.json":
                 continue  # the projection's own file: checked below (a link is refused, a shaped file is accepted)
+            if entry.name == REVIEWER_SIDECAR_NAME and not entry.is_symlink() and entry.is_file():
+                continue  # our own ownership record: ONE exact name, never a prefix or a pattern
             if (REVIEWER_BACKUP_NAME.match(entry.name) and not entry.is_symlink() and entry.is_file()):
                 continue  # a timestamped backup `sync` wrote on a previous apply
             offences.append(str(entry))
@@ -722,16 +742,37 @@ def reviewer_discovery_offences(target):
     if sibling.is_file() or sibling.is_symlink():
         offences.append(str(sibling))
     existing = target / "opencode.json"
+    sidecar = target / REVIEWER_SIDECAR_NAME
+    record = sidecar.is_file() and not sidecar.is_symlink()  # a link names nothing it owns
+    if record and not existing.exists() and not existing.is_symlink():
+        # An ORPHAN record: the config it recorded is gone, so it owns nothing here. A later write would publish a
+        # config that record never matched, so refuse and leave BOTH paths exactly as they are (no config is created).
+        offences.append(_render_path([sidecar]))
     if existing.is_symlink():  # a link is what a write would follow, live or dangling: refuse before any content check
         offences.append(str(existing))
-    elif existing.is_file():  # a previous reviewer output is fine; any other config is not
+    elif existing.is_file():  # ownership is the recorded hash, or exact B1 bytes when there is no record
         try:
-            data = json.loads(existing.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            data = None
-        if not (isinstance(data, dict) and set(data.get("agent") or {}) == set(REVIEWER_IDENTITIES)
-                and data.get("plugins") == [] and data.get("mcp") == {}):
-            offences.append(str(existing))
+            current = existing.read_bytes()
+        except OSError:
+            current = None
+        malformed, owned = False, False
+        if current is not None:
+            if record:  # CANONICAL RECORD: exactly 64 lowercase hex and one newline, compared as BYTES
+                try:
+                    raw = sidecar.read_bytes()
+                except OSError:
+                    raw = None
+                if raw is None:
+                    malformed = True
+                else:
+                    malformed = re.fullmatch(rb"[0-9a-f]{64}\n", raw) is None
+                    owned = not malformed and raw[:-1] == hashlib.sha256(current).hexdigest().encode("ascii")
+            elif not sidecar.is_symlink() and not sidecar.exists():
+                owned = current in legacy  # EXACT B1 bytes only; any other no-sidecar config is refused
+        if malformed:  # a noncanonical record names no owner: report the ESCAPED path, never its bytes
+            offences.append(_render_path([sidecar]))
+        elif not owned:
+            offences.append(_render_path([existing]))
     return list(dict.fromkeys(offences))
 
 
@@ -883,6 +924,117 @@ def _reviewer_agent_entry(name, agent):
     return entry, dropped
 
 
+# Safe leaves of a built-in's `tools`/`permission` tree are exactly `False` and `"deny"` (so an all-deny path map is safe);
+# "allow", "ask", True, "yes", a list, an unknown string or a non-deny nested map is an effective grant. Case-sensitive;
+# unknown shapes fail closed as grants, so an unparsed shape can never be read as neutralized.
+def _render_path(parts):
+    """A structural key path rendered terminal-safe with the repr escaping B1 uses for an id (raw newline/ESC escaped)."""
+    return repr(".".join(str(part) for part in parts))
+
+
+def _render_effect(value):
+    """The normalized effect of an unsafe leaf: type/shape only, never the value and never a long payload echoed back.
+    This reaches stderr on a refused run. Escaping answers terminal injection, NOT disclosure, so a short string is
+    redacted to its type marker: the key path (reported separately) already locates the site. A longer string is not a
+    valid effect and is reported by length and digest like `_render_prompt`; a non-string is named by type or keyword."""
+    if isinstance(value, str):
+        if len(value) <= 32:
+            return "<str>"
+        return f"<str len={len(value)} sha256={hashlib.sha256(value.encode('utf-8', 'replace')).hexdigest()}>"
+    if value is True:
+        return "<true>"
+    if value is None:
+        return "<null>"
+    return f"<{type(value).__name__}>"
+
+
+def _grant_leaves(value, path):
+    """-> [(escaped key path, effect)] for every effective grant under a `tools`/`permission` value, at any depth.
+
+    TOTAL: a dict is walked key by key and the ONLY safe leaves are exactly `False` and `"deny"`; every other leaf (a
+    case-sensitively compared string, a list, a non-deny nested map, `True`, `None`) is reported rather than skipped."""
+    if isinstance(value, dict):
+        grants = []
+        for key, item in value.items():
+            grants.extend(_grant_leaves(item, [*path, key]))
+        return grants
+    if value is False or value == "deny":
+        return []
+    return [(_render_path(path), _render_effect(value))]
+
+
+def _b1_reviewer_bytes(config):
+    """-> the two byte strings B1 (a43fa99) wrote for these inputs: its six-reviewer config, and the pre-prompt variant.
+
+    B1 emitted only REVIEWER_IDENTITIES and copied `prompt` only when canonical carried it, so both variants are genuine
+    B1 output. Both are derived from the SAME serialized `config` the projection is about to publish, minus the seven
+    neutralized built-ins and the wildcard, through `dump` - ordering, separators, trailing newline and field set are
+    therefore pinned by the one serializer. If `dump` or the emission order drifts, a genuine B1 file stops matching and
+    is REFUSED: the comparison fails closed instead of degrading into a shape test."""
+    b1 = json.loads(json.dumps(config))
+    b1["agent"] = {name: b1["agent"][name] for name in REVIEWER_IDENTITIES}
+    with_prompts = dump(b1)
+    for entry in b1["agent"].values():
+        entry.pop("prompt", None)
+    return with_prompts.encode("utf-8"), dump(b1).encode("utf-8")
+
+
+def _reviewer_builtin_refusal(name, agent):
+    """-> the refusal text for a canonical built-in that is not provably neutralized, or None when it is.
+
+    Neutralization evidence is exactly two shapes: the B1 disable vocabulary (`disable`/`disabled` truthy, or `enabled` is
+    False), OR both `tools` and `permission` maps recursively deny-only. `hidden: true` is NOT disable, and neither is `{}`,
+    a mode-only entry, a non-object entry or a list. An effective grant refuses on its own, whatever else the entry states.
+    Messages name only the built-in plus a structural shape or the escaped key path and effect - never the entry's payload
+    (it can carry prompt text)."""
+    if not isinstance(agent, dict):
+        return (f"reviewer projection: built-in agent {name} cannot be shown neutralized: the entry is not an object "
+                f"(<{type(agent).__name__}>); every built-in must carry the disable vocabulary or deny-only "
+                "tools and permission maps")
+    grants, defects = [], []
+    for field in ("tools", "permission"):
+        if field not in agent:
+            continue
+        value = agent[field]
+        if not isinstance(value, dict):
+            defects.append(f"{field} is not an object (<{type(value).__name__}>)")
+            continue
+        grants.extend(_grant_leaves(value, [field]))
+    if grants:
+        path, effect = grants[0]
+        return (f"reviewer projection: built-in agent {name} keeps an effective grant at {path}: {effect}, so an "
+                "inherited allow or ask could survive into the reviewer root")
+    if defects:
+        return f"reviewer projection: built-in agent {name} cannot be shown neutralized: " + "; ".join(defects)
+    disabling = [flag for flag in REVIEWER_ENABLE_FLAGS if flag in agent and
+                 ((agent[flag] is False) if flag == "enabled" else bool(agent[flag]))]
+    if disabling:
+        return None
+    if all(isinstance(agent.get(field), dict) and agent.get(field) for field in ("tools", "permission")):
+        return None  # both maps present and non-empty; `_grant_leaves` already proved them deny-only
+    if agent.get("hidden"):
+        return (f"reviewer projection: built-in agent {name} is not disabled: hidden is not disabled "
+                "(a built-in must carry disable/disabled truthy, enabled false, or deny-only tools and permission maps)")
+    return (f"reviewer projection: built-in agent {name} cannot be shown neutralized: it carries neither a disable "
+            "flag nor deny-only tools and permission maps, so an empty or mode-only entry does not disable it")
+
+
+def _require_prompt(owner, agent):
+    """-> the entry's non-empty prompt string, or a refusal when the required prompt bytes are absent.
+
+    Launcher rule (relayed prose, TWO readings) refuses a config that "omits prompt bytes": (A) a neutralized built-in
+    whose prompt is stripped may fall back to a runtime DEFAULT prompt, i.e. an auxiliary model call; (B) the six
+    reviewers must keep their provider-materialised prompt. Both are satisfied by REQUIRING canonical prompt bytes:
+    a missing, empty or non-string prompt refuses, and nothing is ever invented, defaulted or synthesized. The detail is
+    presence plus length/digest (or a type marker), never the text, because a refusal reaches stderr."""
+    prompt = agent.get("prompt") if isinstance(agent, dict) else None
+    if isinstance(prompt, str) and prompt:
+        return prompt
+    detail = _render_prompt(prompt) if isinstance(prompt, str) or prompt is None else f"<{type(prompt).__name__}>"
+    raise DeriveError(f"{owner}: prompt is {detail}, not required non-empty prompt bytes; the projection invents, "
+                      "defaults and synthesizes none")
+
+
 def build_reviewer(source_dir, staging, target=None):
     """Derive ONLY the six asi-review-* identities and the provider/model entries they reference into a reviewer root.
     Deliberately not build(): no plugin fork/vendor, no COPY_FILES/COPY_DIRS, no fallback/Astra aliases, no MCP, no skills.
@@ -898,11 +1050,30 @@ def build_reviewer(source_dir, staging, target=None):
     if missing or extra:
         raise DeriveError("reviewer identity set does not match the six asi-review-* identities"
                           + (f"; missing: {', '.join(missing)}" if missing else "")
-                          + (f"; extra: {', '.join(extra)}" if extra else ""))
+                          + (f"; extra: {', '.join(_render_path([name]) for name in extra)}" if extra else ""))
     picked = {name: agents[name] for name in REVIEWER_IDENTITIES}
     for name, agent in picked.items():
         if not isinstance(agent, dict):
             raise DeriveError(f"reviewer identity {name} is not an object")
+    # TOTAL pre-emit gate, after the six-set/non-object checks and BEFORE model resolution, the text guard and the first
+    # write: an unneutralized built-in or an unknown inventory must block activation before anything else runs.
+    # (a) every canonical agent name outside the six plus the seven is unknown inventory, which blocks activation.
+    unknown = sorted(name for name in agents if name not in REVIEWER_IDENTITIES and name not in REVIEWER_BUILTINS)
+    if unknown:
+        raise DeriveError("reviewer projection: canonical agent(s) outside the six reviewer identities and the seven "
+                          "built-ins block activation (unknown runtime inventory): "
+                          + ", ".join(_render_path([name]) for name in unknown))
+    # (b)+(c) every canonical built-in must PROVE neutralization: no effective allow/ask leaf at any depth, and either
+    # the disable vocabulary or deny-only tools+permission maps. A totality defect or an unknown leaf refuses rather
+    # than being skipped, and the refusal names only the built-in plus a structural shape or an escaped key path.
+    for name in REVIEWER_BUILTINS:
+        agent = agents.get(name)
+        if agent is not None:
+            reason = _reviewer_builtin_refusal(name, agent)
+            if reason is not None:
+                raise DeriveError(reason)
+        # Required prompt bytes: an absent entry is refused here too, because there is no canonical prompt to carry.
+        _require_prompt(f"reviewer projection: built-in agent {name}", agent)
     providers = source.get("provider") or {}
     if not isinstance(providers, dict):
         raise DeriveError("canonical config provider map is not an object, so no model reference can be resolved")
@@ -924,8 +1095,8 @@ def build_reviewer(source_dir, staging, target=None):
         if (provider_id, model_id) not in refs:
             refs.append((provider_id, model_id))
     for name in REVIEWER_IDENTITIES:
-        prompt = picked[name].get("prompt")
-        if isinstance(prompt, str) and "{file:" in prompt:
+        prompt = _require_prompt(f"reviewer prompt for {name}", picked[name])
+        if "{file:" in prompt:
             raise DeriveError(f"reviewer prompt for {name} carries a {{file:...}} reference; the reviewer root copies no files")
     emitted_providers = {}
     for provider_id, model_id in refs:
@@ -952,6 +1123,25 @@ def build_reviewer(source_dir, staging, target=None):
         entry["tools"] = {"*": False, "task": False}
         entry["permission"] = {key: ({"*": "deny"} if key == "task" else "deny") for key in deny_keys}
         emitted_agents[name] = entry
+    # Fresh neutralized entries for the seven built-ins and the wildcard: deny-by-default for any agent the runtime
+    # resolves but this projection never names. ASYMMETRY (deliberate - do NOT "unify" these paths): the SIX reviewer
+    # identities keep `_reviewer_agent_entry` and its disable/disabled/enabled REFUSAL (REVIEWER_AGENT_FIELDS has no
+    # disable key and :875-882 refuses a canonical disabling flag), while the SEVEN built-ins carry disable:true BY
+    # CONSTRUCTION here, on a path that never calls `_reviewer_agent_entry` (it would copy canonical rules and refuse the
+    # flag). Each built-in carries disable+disabled true AND deny-only tools/permission - both, never either - and
+    # disable is never substituted by `hidden`. Its canonical prompt bytes are carried verbatim and are REQUIRED (see
+    # `_require_prompt`); no model/variant/description/mode/hidden key is emitted. SHAPE ONLY: the emitted deny shape is
+    # asserted; runtime honoring (no tool / no aux call) is UNPROVEN here and is an S2a activation-checklist item.
+    neutralized = {}
+    for name in (*REVIEWER_BUILTINS, "*"):
+        entry = {"disable": True, "disabled": True,
+                 "tools": {"*": False, "task": False},
+                 "permission": {key: ({"*": "deny"} if key == "task" else "deny") for key in deny_keys}}
+        if name != "*":
+            # Required bytes carried verbatim; the gate above refused any missing or empty canonical prompt.
+            entry["prompt"] = agents[name]["prompt"]
+        neutralized[name] = entry
+    emitted_agents.update(neutralized)
     config = {"$schema": source.get("$schema", "https://opencode.ai/config.json"),
               "agent": emitted_agents, "provider": emitted_providers,
               "permission": {key: "deny" for key in deny_keys},
@@ -963,14 +1153,24 @@ def build_reviewer(source_dir, staging, target=None):
     # root (or a linked opencode.json) is diagnosed as the redirect it is rather than as a stale discovery entry.
     _refuse_unsafe_root(staging)
     refuse_unsafe_destination(staging / "opencode.json")
-    offences = reviewer_discovery_offences(target)
+    refuse_unsafe_destination(staging / REVIEWER_SIDECAR_NAME)
+    offences = reviewer_discovery_offences(target, _b1_reviewer_bytes(config))
     if offences:
         raise DeriveError("unexpected pre-existing config discovery entries in the reviewer root (remove them; "
-                          "the projection owns only opencode.json): " + ", ".join(offences))
+                          "the projection owns only opencode.json and its ownership record): " + ", ".join(offences))
     staging.mkdir(parents=True, exist_ok=True)
     (staging / "opencode.json").write_text(text, encoding="utf-8")
-    notes = [f"reviewer projection: {len(emitted_agents)} asi-review-* identities and {len(refs)} referenced model(s); "
-             "only opencode.json (no plugins, mcp, prompts, skills or vendor files)"]
+    # The sidecar is written after the config INTO STAGING, then both are planned by ONE `publish` preflight and
+    # installed by two atomic replaces. A crash between them leaves a mismatch (new config + stale or missing digest,
+    # or old config + new digest), which the next run REFUSES: either execution order fails closed.
+    (staging / REVIEWER_SIDECAR_NAME).write_text(hashlib.sha256(text.encode("utf-8")).hexdigest() + "\n",
+                                                encoding="utf-8")
+    notes = [f"reviewer projection: {len(REVIEWER_IDENTITIES)} asi-review-* identities and {len(refs)} referenced "
+             f"model(s); only opencode.json and its {REVIEWER_SIDECAR_NAME} ownership record (no plugins, mcp, prompts, "
+             "skills or vendor files)",
+             f"reviewer projection: neutralized {len(REVIEWER_BUILTINS)} built-in agent(s) "
+             f"({', '.join(REVIEWER_BUILTINS)}) plus the \"*\" wildcard entry (disable+disabled, all tools false, "
+             "deny-only permission); no model, variant, description, mode or hidden key is emitted for them"]
     if dropped_fields:
         count = sum(len(fields) for fields in dropped_fields.values())
         detail = ", ".join(f"{name}: {', '.join(fields)}" for name, fields in sorted(dropped_fields.items()))
@@ -1389,7 +1589,7 @@ def main(argv=None):
                 # A reviewer config root holds review credentials' shape and is secret-adjacent, so a file created where
                 # nothing existed is written 0600 instead of inheriting 0644 from the staging copy under umask 022.
                 publish([(tmp, Path(chosen))], True if args.out else args.apply, fresh_mode=0o600)
-            print(f"[derive-v2] ok: reviewer projection staged in {chosen} (six identities only; no plugins, mcp, prompts or skills)")
+            print(f"[derive-v2] ok: reviewer projection staged in {chosen} (six identities, seven neutralized built-ins and a wildcard; no plugins, mcp, prompts or skills)")
             return 0
         except DeriveError as err:
             print(f"[derive-v2] refused: {err}", file=sys.stderr)
