@@ -14,9 +14,11 @@ import os
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -1036,7 +1038,11 @@ class SyncAtomicPublish(unittest.TestCase):
         with mock.patch.object(self.m, "datetime", _FixedClock(self.STAMP)):
             return self.m.sync(self.staging, self.target, apply=True)
 
-    def test_rh1_a_link_appearing_after_validation_is_replaced_not_followed(self):
+    def test_rh1_a_link_appearing_after_validation_is_refused_and_the_live_file_kept(self):
+        # OBSOLETE EXPECTATION (B3d): "replaced, not followed" assumed the live name could be swapped for a link and the
+        # publish would still land a complete file. Under the descriptor contract the live name must be a single-link
+        # REGULAR file read through the pinned parent, so a link appearing after the path validation is a REFUSAL and the
+        # live file is left exactly as it was.
         outside = self.tmp / "outside" / "opencode.json"
         outside.parent.mkdir()
         self.dest.write_text("old")
@@ -1050,10 +1056,12 @@ class SyncAtomicPublish(unittest.TestCase):
             return None
 
         with mock.patch.object(self.m, "_unsafe_destination_reason", blind):
-            self.sync()
-        self.assertFalse(outside.exists())  # (i) nothing escaped to the link target
-        self.assertFalse(self.dest.is_symlink())
-        self.assertEqual(self.dest.read_text(), '{"derived": true}')  # (ii) new-complete, never partial
+            with self.assertRaises(self.m.DeriveError) as caught:
+                self.sync()
+        self.assertEqual(len(seen), 1)  # the injection fired: it is the link, not a missing parent, that refuses
+        self.assertIn("opencode.json", str(caught.exception))
+        self.assertFalse(outside.exists())  # nothing was written through the link
+        self.assertTrue(self.dest.is_symlink())  # the live name is untouched, link included
         self.assertEqual(sorted(p.name for p in self.target.iterdir()), ["opencode.json"])
 
     def test_rh1_a_bak_destination_link_is_refused_and_its_target_unchanged(self):
@@ -1071,18 +1079,28 @@ class SyncAtomicPublish(unittest.TestCase):
                 self.assertEqual(outside.read_text(), "keep")  # not written through
                 self.assertEqual(backup.is_symlink(), shape == "symlink")
 
-    def test_rh1_an_interrupted_staging_copy_leaves_the_previous_file_complete(self):
+    def test_rh1_an_interrupted_stage_leaves_the_previous_file_complete(self):
+        # OBSOLETE EXPECTATION (B3d): this hooked `shutil.copy2`, which is gone from the publish path. The property it
+        # protected still holds and is asserted against the NEW contract: every leaf is mirrored into the work directory and
+        # `fsync`ed BEFORE the first rename, so an interruption while the staged leaf is being written renames NOTHING and
+        # the previous file stays byte-complete. The hook fires on the staged write itself.
         self.dest.write_text("old-complete")
+        before = (os.lstat(self.dest).st_ino, self.dest.read_bytes())
+        real_write, fired = os.write, []
 
-        def interrupted(src, target, *args, **kwargs):
-            data = Path(src).read_bytes()
-            Path(target).write_bytes(data[: len(data) // 2])  # a truncated write, then the copy fails
-            raise OSError("simulated interruption")
+        def interrupted(fd, data):
+            if len(data) > 0 and not fired:
+                fired.append(True)
+                os.write(fd, data[: len(data) // 2])  # a truncated staged leaf, then the run fails
+                raise OSError(5, "simulated interruption")
+            return real_write(fd, data)
 
-        with mock.patch.object(self.m.shutil, "copy2", interrupted):
-            with self.assertRaises(OSError):
+        with mock.patch.object(self.m.os, "write", interrupted):
+            with self.assertRaises(self.m.DeriveError):
                 self.sync()
-        self.assertEqual(self.dest.read_text(), "old-complete")  # old-complete, never partial
+        self.assertEqual(len(fired), 1)  # the injection fired inside the staging step
+        self.assertEqual((os.lstat(self.dest).st_ino, self.dest.read_bytes()), before)  # old-complete, never partial
+        self.assertFalse(self.dest.is_symlink())
         self.assertEqual(sorted(p.name for p in self.target.iterdir()), ["opencode.json"])  # no half-written tree
 
     def test_rm5_an_unsafe_backup_path_refuses_before_any_primary_write(self):
@@ -1277,6 +1295,576 @@ SIDECAR = ".reviewer-config.sha256"
 # python3 -c "import hashlib,json,pathlib,subprocess,tempfile,types,tests.test_derive_v2_config as t; m=types.ModuleType('b1'); exec(subprocess.check_output(['git','show','a43fa99:scripts/derive-v2-config.py']),m.__dict__); s=t.reviewer_source(); a=pathlib.Path(tempfile.mkdtemp())/'a'; m.build_reviewer(s,a); print('prompts',hashlib.sha256((a/'opencode.json').read_bytes()).hexdigest()); c=json.loads((s/'opencode.json').read_text()); [c['agent'][n].pop('prompt',None) for n in t.REVIEWER_IDS]; (s/'opencode.json').write_text(json.dumps(c)); b=pathlib.Path(tempfile.mkdtemp())/'b'; m.build_reviewer(s,b); print('omitted',hashlib.sha256((b/'opencode.json').read_bytes()).hexdigest())"
 FROZEN_B1_SHA256 = {"prompts": "c869cbca6b09ade99d9b391fb4d8fc14b2134dd26dba47bda20bcc553a82e766",
                     "omitted": "7a313b8c43927b7f0943fcbd9a5b6d78d1753de3ccfddd5786909ac74e185931"}
+
+
+def tree_literal(base):
+    """-> ({relpath: (mode, sha256)} for files, {relpath: mode} for directories) under `base`, lexically ordered."""
+    files, dirs = {}, {}
+    for path in sorted(Path(base).rglob("*")):
+        info = os.lstat(path)
+        rel = path.relative_to(base).as_posix()
+        if stat.S_ISDIR(info.st_mode):
+            dirs[rel] = stat.S_IMODE(info.st_mode)
+        else:
+            files[rel] = (stat.S_IMODE(info.st_mode), hashlib.sha256(path.read_bytes()).hexdigest())
+    return files, dirs
+
+
+class MainModeDescriptorPublish(unittest.TestCase):
+    """B3d: main mode validates the pinned parent and the live name BEFORE any no-op, stages every leaf before the first
+    rename, and renames with both operands held as descriptors. Each test that hooks a step asserts the hook fired."""
+
+    STAMP = "20260101T000000.000001"
+
+    def setUp(self):
+        self.m = load()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.staging = self.tmp / "stage"
+        self.staging.mkdir()
+        (self.staging / "opencode.json").write_text('{"derived": true}')
+        self.target = self.tmp / "target"
+        self.target.mkdir()
+        self.dest = self.target / "opencode.json"
+
+    def sync(self, target=None):
+        with mock.patch.object(self.m, "datetime", _FixedClock(self.STAMP)):
+            return self.m.sync(self.staging, target or self.target, apply=True)
+
+    def test_t1_a_parent_swapped_before_the_work_dir_mkdir_is_refused(self):
+        # The pinned parent is renamed aside and a substitute takes its path BEFORE the run's work-dir `mkdir`. Every
+        # operand is descriptor-bound, so nothing may land in the substitute and the run must refuse.
+        self.dest.write_text("old")
+        aside, fired, real = self.tmp / "aside", [], self.m.secrets.token_hex
+
+        def swapping(size):
+            if not fired:
+                fired.append(True)
+                self.target.rename(aside)
+                self.target.mkdir()
+            return real(size)
+
+        with mock.patch.object(self.m.secrets, "token_hex", swapping):
+            with self.assertRaises(self.m.DeriveError) as caught:
+                self.sync()
+        self.assertEqual(len(fired), 1)  # the injection fired before the destination work-dir mkdir
+        self.assertIn("is no longer the directory this run pinned", str(caught.exception))
+        self.assertEqual(list(self.target.iterdir()), [])  # the substitute received nothing
+        self.assertEqual((aside / "opencode.json").read_text(), "old")  # and the pinned dir kept the live file
+
+    def test_t2_a_pre_pin_inode_swap_is_refused_not_read_as_a_no_op(self):
+        # Identical bytes under a NEW inode: a `dest.read_bytes()` comparison cannot see it and skips the file. The live
+        # file is read through the pin and compared with the inode the plan recorded, so the swap is refused.
+        self.sync()  # the derived bytes, with no backup
+        before = self.dest.read_bytes()
+        twin = self.tmp / "twin.json"
+        twin.write_bytes(before)
+        real, fired = self.m._create_missing_parent_dirs, []
+
+        def swapping(*args, **kwargs):
+            if not fired:
+                fired.append(True)
+                os.replace(twin, self.dest)  # same bytes, different inode
+            return real(*args, **kwargs)
+
+        with mock.patch.object(self.m, "_create_missing_parent_dirs", swapping):
+            with self.assertRaises(self.m.DeriveError) as caught:
+                self.sync()
+        self.assertEqual(len(fired), 1)
+        self.assertIn("changed after it was validated", str(caught.exception))
+        self.assertEqual(self.dest.read_bytes(), before)
+        self.assertEqual(sorted(p.name for p in self.target.iterdir()), ["opencode.json"])  # no backup was invented
+
+    def test_t3_every_rename_holds_both_operands_as_descriptors(self):
+        self.dest.write_text("old")
+        real, calls = self.m.os.replace, []
+
+        def recording(src, dst, *args, **kwargs):
+            calls.append((kwargs.get("src_dir_fd"), kwargs.get("dst_dir_fd")))
+            return real(src, dst, *args, **kwargs)
+
+        with mock.patch.object(self.m.os, "replace", recording):
+            self.sync()
+        self.assertEqual(len(calls), 2)  # the backup, then the live file
+        self.assertTrue(all(src is not None and dst is not None for src, dst in calls), calls)
+
+    def test_t4a_a_leftover_16_hex_work_dir_is_refused_before_the_no_op_decision(self):
+        self.sync()  # identical bytes on the next run: without the preflight that run is a silent no-op
+        scratch = self.target / (".derive-v2-" + "0123456789abcdef")
+        scratch.mkdir()
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.sync()
+        self.assertIn(str(scratch), str(caught.exception))
+        self.assertIn("scratch entry", str(caught.exception))
+        self.assertTrue(scratch.is_dir())  # never deleted
+
+    def test_t4b_a_leftover_legacy_mkdtemp_work_dir_is_refused_too(self):
+        self.sync()
+        legacy = Path(tempfile.mkdtemp(prefix=".derive-v2-", dir=str(self.target)))  # the previous spelling
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.sync()
+        self.assertIn(str(legacy), str(caught.exception))
+        self.assertIn("scratch entry", str(caught.exception))
+
+    def test_t5_a_live_file_carrying_a_user_xattr_is_refused(self):
+        self.dest.write_text("old")
+        try:
+            os.setxattr(self.dest, "user.derive_canary", b"1")
+        except OSError as err:
+            self.skipTest(f"this filesystem has no user xattrs ({err.strerror or err})")
+        self.assertEqual(os.listxattr(self.dest), ["user.derive_canary"])  # positive control: the probe sees it
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.sync()
+        self.assertIn("extended attribute", str(caught.exception))
+        self.assertEqual(self.dest.read_text(), "old")  # untouched
+
+    def test_t5b_an_inherited_default_acl_on_a_staged_leaf_is_refused(self):
+        # The live file is xattr-free; the PARENT's default ACL is inherited at creation, so the staged leaves carry
+        # `system.posix_acl_access` the live file never had. Only checking the live file would publish them.
+        self.dest.write_text("old")
+        entries = [0x01, 0x04, 0x10, 0x20]  # user::rwx, group::rwx, mask::rwx, other::r-x
+        blob = struct.pack("<I", 2) + b"".join(struct.pack("<HHI", tag, 0o7 if tag != 0x20 else 0o5, 0xFFFFFFFF)
+                                               for tag in entries)
+        try:
+            os.setxattr(self.target, "system.posix_acl_default", blob)
+        except OSError as err:
+            self.skipTest(f"this filesystem has no POSIX default ACLs ({err.strerror or err})")
+        probe = self.target / "probe.bin"
+        probe.write_bytes(b"x")
+        inherited = os.listxattr(probe)
+        probe.unlink()
+        self.assertIn("system.posix_acl_access", inherited)  # positive control: the ACL really propagates
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.sync()
+        self.assertIn("the staged", str(caught.exception))
+        self.assertIn("system.posix_acl_access", str(caught.exception))
+        self.assertEqual(self.dest.read_text(), "old")
+
+    def test_t6_the_installed_file_keeps_the_source_ns_times(self):
+        # Both ns values must survive the publish. They are set RECENT and with atime > mtime so relatime does not rewrite
+        # atime on the run's own read: the assertion is about the exact values, and it held before this unit too.
+        src = self.staging / "opencode.json"
+        now = time.time_ns()
+        os.utime(src, ns=(now, now - 5_000_000_000))
+        self.sync()
+        info = os.lstat(self.dest)
+        self.assertEqual(info.st_mtime_ns, now - 5_000_000_000)
+        self.assertEqual(info.st_atime_ns, now)
+
+    def test_t7_a_parent_this_run_created_is_pinned_and_its_identity_matched(self):
+        (self.staging / "opencode.json").unlink()
+        (self.staging / "prompts").mkdir()
+        (self.staging / "prompts" / "p.md").write_text("p")
+        real, seen = self.m._pin_parent, []
+
+        def recording(parent):
+            pinned = real(parent)
+            seen.append((Path(parent), pinned[1]))
+            return pinned
+
+        with mock.patch.object(self.m, "_pin_parent", recording):
+            self.sync()
+        created = self.target / "prompts"
+        self.assertIn(created, [parent for parent, _ident in seen])
+        info = os.lstat(created)
+        self.assertEqual([ident for parent, ident in seen if parent == created], [(info.st_dev, info.st_ino)])
+        self.assertEqual((created / "p.md").read_text(), "p")
+        # Positive control for the same check: the created parent swapped BEFORE the pin is refused.
+        second, aside = self.tmp / "second", self.tmp / "aside"
+        second.mkdir()
+        fired = []
+
+        def swapping(parent):
+            if Path(parent) == second / "prompts" and not fired:
+                fired.append(True)
+                (second / "prompts").rename(aside)
+                (second / "prompts").mkdir()
+            return real(parent)
+
+        with mock.patch.object(self.m, "_pin_parent", swapping):
+            with self.assertRaises(self.m.DeriveError) as caught:
+                self.sync(second)
+        self.assertEqual(len(fired), 1)
+        self.assertIn("not the directory this run created", str(caught.exception))
+        self.assertEqual(list((second / "prompts").iterdir()), [])
+
+    def test_t8_a_genuine_no_op_announces_no_replacement_and_a_link_is_never_skipped(self):
+        self.sync()
+        before = (os.lstat(self.dest).st_ino, self.dest.read_bytes())
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.sync()
+        self.assertIn(f"[derive-v2] unchanged {self.dest}", out.getvalue())
+        self.assertNotIn("[derive-v2] replace", out.getvalue())  # a no-op is never announced as a replacement
+        self.assertNotIn("[derive-v2] write", out.getvalue())
+        self.assertEqual((os.lstat(self.dest).st_ino, self.dest.read_bytes()), before)
+        self.assertEqual(sorted(p.name for p in self.target.iterdir()), ["opencode.json"])
+        # And the no-op is only reached through a VALID name: the same bytes behind a link made after the plan refuse.
+        outside = self.tmp / "outside.json"
+        outside.write_bytes(before[1])
+        real, fired = self.m._create_missing_parent_dirs, []
+
+        def linking(*args, **kwargs):
+            if not fired:
+                fired.append(True)
+                self.dest.unlink()
+                self.dest.symlink_to(outside)
+            return real(*args, **kwargs)
+
+        with mock.patch.object(self.m, "_create_missing_parent_dirs", linking):
+            with self.assertRaises(self.m.DeriveError) as caught:
+                self.sync()
+        self.assertEqual(len(fired), 1)
+        self.assertIn(str(self.dest), str(caught.exception))  # refused by name, never read through as a no-op
+        self.assertTrue(self.dest.is_symlink())
+        self.assertEqual(outside.read_bytes(), before[1])  # nothing was written through it
+
+    def main_args(self, root):
+        src = main_source(root)
+        sandbox = root / "sb"
+        (sandbox / "opencode/plugins/lib").mkdir(parents=True)
+        target = root / "cfg" / "config" / "opencode"
+        return src, sandbox, target
+
+    def test_t9_an_unchanged_second_run_writes_nothing(self):
+        root = self.tmp / "t9"
+        src, sandbox, target = self.main_args(root)
+        args = ["--source", str(src), "--sandbox-repo", str(sandbox), "--target", str(target), "--apply"]
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(self.m.main(list(args)), 0)
+        first = tree_literal(target)
+        inodes = {path: os.lstat(path).st_ino for path in target.rglob("*")}
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(self.m.main(list(args)), 0)
+        self.assertEqual(tree_literal(target), first)  # byte- and mode-identical
+        self.assertEqual({path: os.lstat(path).st_ino for path in target.rglob("*")}, inodes)  # no inode replaced
+        self.assertEqual(list(target.glob("**/*.bak-*")), [])  # and no backup
+        self.assertEqual(list(target.glob("**/.derive-v2-*")), [])  # and no scratch left
+
+    # Captured on `fbdabae` (before this unit changed a byte) with HOME=/home/pinned-t10.
+    T10_FILES = {
+        "AGENTS.md": (0o644, "a54ff182c7e8acf56acfd6e4b9c3ff41e2c41a31c9b211b2deb9df75d9a478f9"),
+        "cli.json": (0o644, "e18b61096c71742bbc364689cb42b67e64d9b9c725980d3d8f794f178e39ff02"),
+        "opencode.json": (0o644, "8491db0c6da6ffaabff85f74e75f36cd6c95d6a633b5a497449f53eda487b13c"),
+        "rate-limit-fallback.json": (0o644, "00904b78376429d1814a30329f191fb1eb99e9644258bd749ba8fe14a5df7100"),
+        "skills/chained-pr/SKILL.md": (0o644, "327ebb7eedb7eff4d29972da8c0eb93ca6a237002e7258530e26d46fc897da22"),
+        "skills/work-unit-commits/SKILL.md": (0o644, "f666fd7c765a56f139fefd64efcaa94974c6a48c345b896029891d61d7a02e20"),
+        "systematic.jsonc": (0o644, "032e6c097cd7333adbe1decd6928eb36ad540d94d9e7ce698c799dbaf27b6076"),
+    }
+    T10_DIRS = {"skills": 0o755, "skills/chained-pr": 0o755, "skills/work-unit-commits": 0o755}
+    T10_HOME_FILES = {".config/opencode/systematic.jsonc":
+                      (0o644, "032e6c097cd7333adbe1decd6928eb36ad540d94d9e7ce698c799dbaf27b6076")}
+    T10_HOME_DIRS = {".config": 0o755, ".config/opencode": 0o755}
+
+    def test_t10_the_whole_tree_and_directory_modes_match_the_pre_change_literal(self):
+        # The literal asserts MODES, and modes are umask-dependent (the fixture's own files are created before the run, and
+        # derive installs the staged source's mode), so this test pins its own umask instead of inheriting the host's.
+        previous = os.umask(0o022)
+        self.addCleanup(os.umask, previous)
+        root = self.tmp / "t10"
+        src, sandbox, target = self.main_args(root)
+        r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(src), "--sandbox-repo", str(sandbox),
+                            "--target", str(target), "--apply"],
+                           capture_output=True, text=True, env={**os.environ, "HOME": "/home/pinned-t10"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(tree_literal(target), (self.T10_FILES, self.T10_DIRS))
+        self.assertEqual(tree_literal(target.parent / "home"), (self.T10_HOME_FILES, self.T10_HOME_DIRS))
+
+
+class B3dFingerprint(unittest.TestCase):
+    """B3d-1: one whole-inode fingerprint at each bind point. Every injection asserts it fired, and the run refused."""
+
+    def setUp(self):
+        self.m = load()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.stage = self.tmp / "stage"
+        self.stage.mkdir()
+        (self.stage / "opencode.json").write_text('{"derived": true}')
+        self.target = self.tmp / "target"
+        self.target.mkdir()
+        self.dest = self.target / "opencode.json"
+
+    def sync(self):
+        with mock.patch.object(self.m, "datetime", _FixedClock("20260101T000000.000001")):
+            return self.m.sync(self.stage, self.target, apply=True)
+
+    def refuse(self, mutate, hook="replace", owner=None, needle=None, after=False):
+        """Run one sync with `mutate` injected ONCE at `hook` -> the refusal message."""
+        fired, holder = [], owner or self.m.os
+        real = getattr(holder, hook)
+
+        def wrapper(*args, **kwargs):
+            if not after:
+                if not fired:
+                    fired.append(True)
+                    mutate()
+                return real(*args, **kwargs)
+            result = real(*args, **kwargs)
+            if not fired:
+                fired.append(True)
+                mutate()
+            return result
+
+        with mock.patch.object(holder, hook, wrapper), self.assertRaises(self.m.DeriveError) as caught:
+            self.sync()
+        self.assertEqual(len(fired), 1)
+        if needle:
+            self.assertIn(needle, str(caught.exception))
+        return str(caught.exception)
+
+    def test_1_a_live_chmod_before_the_rename_is_refused(self):
+        self.dest.write_text("old")
+        self.refuse(lambda: os.chmod(self.dest, 0o600), needle="changed after it was validated")
+        self.assertEqual(self.dest.read_text(), "old")
+
+    def test_2_a_same_size_rewrite_with_the_mtime_restored_is_refused(self):
+        self.dest.write_bytes(b"old")
+        info = os.lstat(self.dest)
+
+        def rewrite():
+            time.sleep(0.02)  # the FS reports an unchanged ctime inside one clock tick, so the write must cross one
+            self.dest.write_bytes(b"OLd")
+            os.utime(self.dest, ns=(info.st_atime_ns, info.st_mtime_ns))
+
+        self.refuse(rewrite, needle="changed after it was validated")
+
+    def test_3_a_hardlink_added_before_the_rename_is_refused(self):
+        self.dest.write_text("old")
+        self.refuse(lambda: os.link(self.dest, self.tmp / "hardlink"), needle="changed after it was validated")
+
+    def test_4_a_live_xattr_before_the_rename_is_refused(self):
+        self.dest.write_text("old")
+        probe = self.tmp / "probe"
+        probe.write_bytes(b"x")
+        try:
+            os.setxattr(probe, "user.derive_probe", b"1")
+        except OSError as err:
+            self.skipTest(f"this filesystem has no user xattrs ({err.strerror or err})")
+        self.assertEqual(os.listxattr(probe), ["user.derive_probe"])  # positive control
+
+        def tagging():
+            time.sleep(0.02)  # same clock-tick guard as test 2: only ctime can carry an xattr write
+            os.setxattr(self.dest, "user.derive_canary", b"1")
+
+        self.refuse(tagging, needle="changed after it was validated")
+
+    def test_5_an_equal_bytes_inode_swap_is_refused_on_both_paths(self):
+        self.sync()  # the derived bytes are installed: the next run takes the no-op path
+        twin = self.tmp / "twin"
+        twin.write_bytes(self.dest.read_bytes())
+        self.refuse(lambda: os.replace(twin, self.dest), hook="_read_pinned_live", owner=self.m, after=True,
+                    needle="changed after it was validated")
+        self.dest.write_bytes(b"old")
+        other = self.tmp / "other"
+        other.write_bytes(b"old")
+        self.refuse(lambda: os.replace(other, self.dest), hook="_read_pinned_live", owner=self.m, after=True,
+                    needle="changed after it was validated")
+
+    def test_6_a_parent_swap_after_the_no_op_read_is_refused(self):
+        self.sync()
+        aside = self.tmp / "aside"
+
+        def swapping():
+            self.target.rename(aside)
+            self.target.mkdir()
+
+        self.refuse(swapping, hook="_read_pinned_live", owner=self.m, after=True,
+                    needle="no longer the directory this run pinned")
+        self.assertEqual(list(self.target.iterdir()), [])  # the substitute received nothing
+
+    def test_7_a_plan_time_lstat_error_refuses_instead_of_being_swallowed(self):
+        self.dest.write_text("old")
+        fired, armed, real, reason = [], [], os.lstat, self.m._unsafe_destination_reason
+
+        def arming(path):
+            # Arm only AFTER the destination's own safety probe returned, so the fault cannot be consumed by the
+            # ancestor scan inside it: `_linked_ancestor` swallows OSError, and on a Python whose Path.lstat goes
+            # through os.lstat that scan would eat a fault aimed at the plan-time stat.
+            outcome = reason(path)
+            if Path(path) == self.dest:
+                armed.append(True)
+            return outcome
+
+        def failing(path, *args, **kwargs):
+            if armed and not fired and str(path) == str(self.dest):
+                fired.append(True)
+                raise PermissionError(13, "denied")
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(self.m, "_unsafe_destination_reason", arming), \
+                mock.patch.object(self.m.os, "lstat", failing), self.assertRaises(self.m.DeriveError) as caught:
+            self.sync()
+        self.assertEqual(len(fired), 1, "the plan-time lstat injection did not fire")
+        self.assertIn("cannot stat the destination", str(caught.exception))
+        self.assertEqual(self.dest.read_text(), "old")
+
+    def test_8_a_staged_xattr_is_refused_in_main_mode_but_the_reviewer_still_publishes(self):
+        blob = struct.pack("<I", 2) + b"".join(struct.pack("<HHI", tag, 0o7 if tag != 0x20 else 0o5, 0xFFFFFFFF)
+                                               for tag in (0x01, 0x04, 0x10, 0x20))
+        self.dest.write_text("old")  # created BEFORE the ACL, so only the STAGED leaves inherit it
+        try:
+            os.setxattr(self.target, "system.posix_acl_default", blob)
+        except OSError as err:
+            self.skipTest(f"this filesystem has no POSIX default ACLs ({err.strerror or err})")
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.sync()
+        self.assertIn("system.posix_acl_access", str(caught.exception))
+        self.assertIn("the staged file", str(caught.exception))  # the STAGED leaf is the refused subject, not the live file
+        reviewer = self.tmp / "reviewer"
+        reviewer.mkdir()
+        os.setxattr(reviewer, "system.posix_acl_default", blob)
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            code = self.m.main(["--source", str(reviewer_source(self.tmp / "rv")), "--reviewer",
+                                "--target", str(reviewer), "--apply"])
+        self.assertEqual(code, 0)  # the inherited ACL must not newly refuse the B3c reviewer publish
+        self.assertTrue((reviewer / "opencode.json").is_file())
+
+    def test_9_a_live_mutation_at_the_fsync_hook_is_refused(self):
+        self.dest.write_text("old")
+        self.refuse(lambda: os.chmod(self.dest, 0o640), hook="fsync", needle="changed after it was validated")
+
+    def test_10_a_late_failure_names_the_file_already_published(self):
+        (self.stage / "opencode.json").unlink()
+        (self.stage / "a.json").write_text('{"a": true}')
+        (self.stage / "b.json").write_text('{"b": true}')
+        real, calls = os.replace, []
+
+        def failing(src, dst, *args, **kwargs):
+            calls.append(dst)
+            if len(calls) == 2:
+                raise OSError(5, "I/O error")
+            return real(src, dst, *args, **kwargs)
+
+        with mock.patch.object(self.m.os, "replace", failing):
+            with self.assertRaises(self.m.DeriveError) as caught:
+                self.sync()
+        self.assertEqual(len(calls), 2)
+        self.assertIn("already published", str(caught.exception))
+        self.assertIn(str(self.target / "a.json"), str(caught.exception))  # the first file really landed
+
+    def test_11_a_same_size_write_during_the_live_read_is_refused(self):
+        self.dest.write_bytes(b"old")
+
+        def rewriting():
+            time.sleep(0.02)  # same clock-tick guard: the post-read fstat must see the write
+            self.dest.write_bytes(b"OLd")
+
+        self.refuse(rewriting, hook="pread", after=True, needle="changed while it was read")
+
+    def test_12_a_clean_run_publishes_and_the_second_is_a_no_op(self):
+        self.sync()
+        self.assertEqual(self.dest.read_text(), '{"derived": true}')
+        self.assertEqual(sorted(p.name for p in self.target.iterdir()), ["opencode.json"])
+        inode, out = os.lstat(self.dest).st_ino, io.StringIO()
+        with redirect_stdout(out):
+            self.sync()
+        self.assertIn(f"[derive-v2] unchanged {self.dest}", out.getvalue())
+        self.assertEqual(os.lstat(self.dest).st_ino, inode)
+
+    def test_15_a_finalise_failure_names_the_file_already_published(self):
+        (self.stage / "opencode.json").unlink()
+        (self.stage / "prompts").mkdir()
+        (self.stage / "prompts" / "p.md").write_text("p")
+
+        def failing(record):
+            raise self.m.DeriveError("refusing to set the mode of a directory")
+
+        with mock.patch.object(self.m, "_finalise_dir", failing), self.assertRaises(self.m.DeriveError) as caught:
+            self.sync()
+        message = str(caught.exception)
+        self.assertIn("refusing to set the mode", message)
+        self.assertIn("already published", message)  # the landed file is named, never a zero publish
+        self.assertIn(str(self.target / "prompts" / "p.md"), message)
+        self.assertEqual((self.target / "prompts" / "p.md").read_text(), "p")
+
+    def test_16_the_reviewer_publish_is_unchanged_with_the_main_mode_checks_absent(self):
+        # Reviewer mode keeps its previous shape: `_bind_staged` and the plan-time `_fingerprint` must never run there.
+        def fatal(*args, **kwargs):
+            raise AssertionError("a main-mode-only B3d-1 check ran in reviewer mode")
+
+        reviewer = self.tmp / "reviewer"
+        reviewer.mkdir()
+        with mock.patch.object(self.m, "_bind_staged", fatal), mock.patch.object(self.m, "_fingerprint", fatal), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            code = self.m.main(["--source", str(reviewer_source(self.tmp / "rv")), "--reviewer",
+                                "--target", str(reviewer), "--apply"])
+        self.assertEqual(code, 0)
+        self.assertTrue((reviewer / "opencode.json").is_file())
+
+    def test_17_a_landed_file_never_leaves_the_inner_zero_publish_claim(self):
+        (self.stage / "opencode.json").unlink()
+        (self.stage / "a.json").write_text('{"a": true}')
+        (self.stage / "b.json").write_text('{"b": true}')
+        real, fired = self.m._publish_file, []
+
+        def wrapper(src, dest, *args, **kwargs):
+            result = real(src, dest, *args, **kwargs)
+            if not fired:  # plant the OTHER planned file after the first one really landed
+                fired.append(True)
+                (self.target / ("b.json" if Path(dest).name == "a.json" else "a.json")).write_text("late")
+            return result
+
+        with mock.patch.object(self.m, "_publish_file", wrapper), self.assertRaises(self.m.DeriveError) as caught:
+            self.sync()
+        self.assertEqual(len(fired), 1)
+        message = str(caught.exception)
+        self.assertNotIn("nothing was published", message)  # the refusal must not deny the file that landed
+        self.assertIn("already published", message)
+        self.assertIn("a.json", message)
+        self.assertIn("b.json", message)
+
+    def test_18_a_finalise_oserror_names_the_landed_file(self):
+        (self.stage / "opencode.json").unlink()
+        (self.stage / "prompts").mkdir()
+        (self.stage / "prompts" / "p.md").write_text("p")
+        real, fired = os.fchmod, []
+
+        def failing(fd, mode):
+            if stat.S_ISDIR(os.fstat(fd).st_mode):  # the directory finalisation, never a staged leaf
+                if not fired:
+                    fired.append(True)
+                    raise OSError(5, "I/O error")
+            return real(fd, mode)
+
+        with mock.patch.object(self.m.os, "fchmod", failing), self.assertRaises(self.m.DeriveError) as caught:
+            self.sync()
+        self.assertEqual(len(fired), 1)
+        message = str(caught.exception)
+        self.assertIn("already published", message)
+        self.assertIn(str(self.target / "prompts" / "p.md"), message)
+        self.assertEqual((self.target / "prompts" / "p.md").read_text(), "p")
+
+    def test_19_a_failed_scratch_rmdir_is_reported_with_the_published_files(self):
+        real, fired = os.rmdir, []
+
+        def failing(path, *args, **kwargs):
+            if ".derive-v2-" in str(path) and not fired:
+                fired.append(True)
+                raise OSError(16, "Device or resource busy")
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(self.m.os, "rmdir", failing), self.assertRaises(self.m.DeriveError) as caught:
+            self.sync()
+        self.assertEqual(len(fired), 1)
+        message = str(caught.exception)
+        self.assertIn(".derive-v2-", message)
+        self.assertIn("files were published", message)
+        self.assertIn(str(self.dest), message)
+        self.assertEqual(self.dest.read_text(), '{"derived": true}')
+        self.assertTrue(list(self.target.glob(".derive-v2-*")))  # the leftover stays and is named
+
+    def test_20_the_scratch_scan_is_main_mode_only(self):
+        scratch = self.target / (".derive-v2-" + "0123456789abcdef")
+        scratch.mkdir(mode=0o700)
+        info = os.lstat(self.target)
+        approved = {"opencode.json": None, self.m.REVIEWER_SIDECAR_NAME: None, "root": (info.st_dev, info.st_ino)}
+        self.m.publish([(self.stage, self.target)], True, fresh_mode=0o600, approved=approved)
+        self.assertEqual(self.dest.read_text(), '{"derived": true}')  # the reviewer path publishes past the entry
+        self.assertTrue(scratch.is_dir())  # and leaves it alone
+        with self.assertRaises(self.m.DeriveError) as caught:  # main mode still refuses the same leftover
+            self.sync()
+        self.assertIn("derive scratch entry", str(caught.exception))
 
 
 def walk_leaves(value, path=()):

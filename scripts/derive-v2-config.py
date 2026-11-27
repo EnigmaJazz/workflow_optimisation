@@ -1427,18 +1427,179 @@ def _staged_dirs(root):
     return sorted(p.relative_to(root) for p in Path(root).rglob("*") if p.is_dir() and not p.is_symlink())
 
 
-def _destination_kind(path):
-    """-> "file", "absent" or "other" for `path`, decided by `lstat` so a link is never followed.
+_SCRATCH_PREFIX = ".derive-v2-"  # the work-dir prefix this run creates, and the prefix a preflight refuses as leftover scratch
 
-    `Path.is_file()` follows a symlink and answers False for a dangling one, so it cannot tell an ordinary missing file
-    from a link that would redirect the write."""
+
+def _pin_parent(parent):
+    """Open and pin `parent` as a descriptor -> (fd, (st_dev, st_ino)); the caller closes it.
+
+    `O_DIRECTORY|O_NOFOLLOW` refuses a link and a non-directory, so the descriptor can only name a real directory. Every
+    later operation of one publish is expressed relative to it (`dir_fd`), so a path swapped after the pin can redirect
+    neither a read nor a rename nor a cleanup."""
     try:
-        info = Path(path).lstat()
-    except FileNotFoundError:
-        return "absent"
+        fd = os.open(str(parent), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError as err:
+        raise DeriveError(f"refusing to publish into {_render_path([parent])}: the parent is not a real directory "
+                          f"({err.strerror or err})") from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISDIR(info.st_mode):
+            raise DeriveError(f"refusing to publish into {_render_path([parent])}: the parent is not a directory")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd, (info.st_dev, info.st_ino)
+
+
+def _parent_attached(parent, identity):
+    """-> True when `parent` still lstat-resolves to the pinned directory inode (a link is never followed)."""
+    try:
+        info = os.lstat(parent)
     except OSError:
-        return "other"
-    return "file" if stat.S_ISREG(info.st_mode) else "other"
+        return False
+    return stat.S_ISDIR(info.st_mode) and (info.st_dev, info.st_ino) == identity
+
+
+def _xattr_reason(fd, subject):
+    """-> why the inode behind `fd` cannot be shown xattr-free, or None.
+
+    An EMPTY list is the only clean answer. A `user.*` name on the destination, and a `system.posix_acl_access` a staged
+    leaf inherits from its parent's default ACL, are both refused. A check that cannot run is a refusal too: an unchecked
+    inode is not an xattr-free one, and the projection never writes extended attributes."""
+    try:
+        names = os.listxattr(fd)
+    except (OSError, TypeError) as err:
+        return (f"{subject} cannot be checked for extended attributes "
+                f"({getattr(err, 'strerror', None) or err}); an unchecked file is refused")
+    if names:
+        rendered = ", ".join(repr(name) for name in sorted(names)[:4])
+        return f"{subject} carries extended attribute(s) {rendered}, which the projection never writes; it is refused"
+    return None
+
+
+def _read_pinned_live(parent_fd, name, path):
+    """-> None when `name` is absent under `parent_fd`, else its descriptor-known snapshot.
+
+    The snapshot is `(st_dev, st_ino, size, mode, st_nlink, bytes, atime_ns, mtime_ns)`. The file is opened
+    `O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC` relative to the PINNED parent and `fstat`ed BEFORE any read, so a link, a
+    fifo, a directory or a shared inode is refused instead of read; both ns timestamps are captured before the `pread`
+    that would bump `atime`, and the xattr check runs here so every read boundary re-checks it. Anything that cannot be
+    read as one single-link, xattr-free regular file raises DeriveError naming `path`."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=parent_fd)
+    except FileNotFoundError:
+        return None
+    except OSError as err:
+        raise DeriveError(f"{_render_path([path])} cannot be read as a plain file ({err.strerror or err}): a link, a "
+                          "directory or a special file is refused") from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise DeriveError(f"{_render_path([path])} is not a regular file, so it is refused")
+        if info.st_nlink != 1:
+            raise DeriveError(f"{_render_path([path])} has {info.st_nlink} links, so it is not the single-link file this "
+                              "publish replaces")
+        reason = _xattr_reason(fd, _render_path([path]))
+        if reason is not None:
+            raise DeriveError(reason)
+        atime_ns, mtime_ns = info.st_atime_ns, info.st_mtime_ns  # captured BEFORE the read below
+        size, data, done = info.st_size, b"", 0
+        while done < size:
+            chunk = os.pread(fd, min(1 << 20, size - done), done)
+            if not chunk:
+                break
+            data += chunk
+            done += len(chunk)
+        if len(data) != size:  # it shrank (or was truncated) while being read: the snapshot is not the file
+            raise DeriveError(f"{_render_path([path])} changed while it was read; nothing was published")
+        after = os.fstat(fd)  # the same inode must still describe the bytes just read (atime is not in the fingerprint)
+        if _fingerprint(after) != _fingerprint(info):
+            raise DeriveError(f"{_render_path([path])} changed while it was read; nothing was published")
+    finally:
+        os.close(fd)
+    return (info.st_dev, info.st_ino, size, stat.S_IMODE(info.st_mode), info.st_nlink, data, atime_ns, mtime_ns,
+            _fingerprint(info))
+
+
+_ABSENT = object()  # `_bind_live` expectation: the name must not exist
+
+
+def _fingerprint(info):
+    """-> the whole-inode identity of an `lstat`/`fstat` result. `ctime` is included because chmod, link, xattr/ACL and
+    content writes all bump it, and the same user cannot set it (a filtered field list misses each of those).
+    RESIDUAL: a write inside the filesystem's coarse clock tick leaves `ctime_ns` unchanged, so it is documented, not
+    closed here."""
+    return (info.st_dev, info.st_ino, stat.S_IFMT(info.st_mode), stat.S_IMODE(info.st_mode), info.st_nlink, info.st_size,
+            info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _bind_live(parent, parent_fd, parent_ident, name, expected):
+    """Bind `name` under the PINNED parent to `expected` (`_ABSENT` or a `_fingerprint`), or refuse.
+
+    The stat never follows a link, so a swap, chmod, hardlink, xattr/ACL change or same-size rewrite since validation is
+    a refusal. RESIDUAL (documented, not fixed): the microsecond gap between this bind and the rename is not closable with
+    POSIX `rename`, and a process already holding a descriptor can still write through it; a `renameat2(RENAME_EXCHANGE)`
+    binding via ctypes is a later item."""
+    if not _parent_attached(parent, parent_ident):
+        raise DeriveError(f"{_render_path([parent])} is no longer the directory this run pinned")
+    if expected is None:  # a direct call with no plan: the parent check above is all the caller asked for
+        return
+    try:
+        info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        if expected is _ABSENT:
+            return
+        raise DeriveError(f"{_render_path([Path(parent) / name])} disappeared after it was validated") from None
+    except OSError as err:
+        raise DeriveError(f"{_render_path([Path(parent) / name])} cannot be bound to its validated state "
+                          f"({err.strerror or err}); nothing further was published") from None
+    if expected is _ABSENT:
+        raise DeriveError(f"{_render_path([Path(parent) / name])} appeared after it was validated")
+    if _fingerprint(info) != expected:
+        raise DeriveError(f"{_render_path([Path(parent) / name])} changed after it was validated; nothing further was "
+                          "published")
+
+
+def _bind_staged(fd, ident, xattrs):
+    """Bind a staged leaf: identity, a single link, and - MAIN MODE ONLY - an xattr-free inode.
+
+    `xattrs` is False for the B3c reviewer publish, which is never newly refused for an inherited default ACL."""
+    info = os.fstat(fd)
+    if (info.st_dev, info.st_ino) != ident or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise DeriveError("a staged file is no longer the single-link inode this run wrote; nothing further was published")
+    if xattrs:
+        reason = _xattr_reason(fd, "the staged file")
+        if reason is not None:
+            raise DeriveError(reason)
+
+
+def _refuse_scratch(parents):
+    """Refuse when a destination parent ALREADY holds a derive scratch entry (prefix `.derive-v2-`).
+
+    Both spellings are covered by the prefix: this run's `-<16 hex>` work dir and the legacy `mkdtemp` names. A parent
+    that is genuinely MISSING is skipped - this preflight never creates it - and every other error fails closed, because a
+    parent that cannot be listed cannot be shown scratch-free. The scope is EVERY destination parent of the run: `--target`,
+    the computed Systematic HOME overlay and `--out` all publish with no approved snapshot, so none of them is exempt.
+    Every scanned descriptor is closed in a `finally`."""
+    for parent in sorted({Path(item) for item in parents}, key=str):
+        try:
+            fd = os.open(str(parent), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        except FileNotFoundError:
+            continue  # absent: skipped, never created here
+        except OSError as err:
+            raise DeriveError(f"cannot scan {_render_path([parent])} for derive scratch entries "
+                              f"({err.strerror or err}); nothing was published") from None
+        try:
+            entries = os.listdir(fd)
+        except OSError as err:
+            raise DeriveError(f"cannot list {_render_path([parent])} while scanning for derive scratch entries "
+                              f"({err.strerror or err}); nothing was published") from None
+        finally:
+            os.close(fd)
+        for entry in sorted(entries):
+            if entry.startswith(_SCRATCH_PREFIX):
+                raise DeriveError(f"{_render_path([parent / entry])} is a derive scratch entry left in the destination "
+                                  "parent; remove it when derive is not running, then re-run")
 
 
 def _staging_dir_mode(directory, staging_root, target_root):
@@ -1542,53 +1703,40 @@ _UNAPPROVED = object()  # `_publish_file` default: no discovery snapshot, the de
 
 
 def _publish_file(src, dest, fresh_mode=None, backup=None, staging_root=None, target_root=None, old=_UNAPPROVED,
-                  verify=None, published=None, pin=None):
-    """Publish `src` at `dest` with one atomic `os.replace`, staging inside the already-validated target parent.
+                  verify=None, published=None, pin=None, planned=None, pending_dirs=None):
+    """Publish `src` at `dest`.
 
-    `publish` validates every destination before the first write, but a link can appear between that pass and this write,
-    and a `copy2` truncates its destination in place. Both are closed here: the destination is re-validated next to the
-    write (lstat-grade, so a link is refused rather than followed), the new bytes and the backup are staged in a temp
-    directory on the SAME filesystem as the destination, and each is published by a single `os.replace` - which swaps the
-    directory entry, so a link that appeared anyway is replaced instead of written through, and a reader never sees a
-    partial file.
+    `old` (B3b) is the approved snapshot of `dest` (None = planned absence, else its `_read_nofollow` tuple): the publish
+    is then one `_commit_group` step, descriptors only, inside the pinned parent from `pin`, and each path renamed into
+    place is appended to `published`.
 
-    The backup is FROZEN-PLAN-AUTHORITATIVE: `backup` is the path `publish` planned with the run's one stamp, and `None`
-    means the plan decided this destination gets NO backup. Nothing here derives a backup name or runs a backup safety
-    check of its own - either would name or touch a path the preflight never saw, after another tree had been written.
-
-    The installed MODE is not the staged file's own: `os.replace` would otherwise install whatever `copy2` gave the temp
-    file (0644 under umask 022), silently loosening a destination the operator had kept at 0600. So a replaced file keeps
-    its destination mode, and a file written where nothing existed takes `fresh_mode` (the reviewer root passes 0600,
-    since a config root is secret-adjacent) or, when that is None, the staged file's own mode. Parent directories this run
-    creates take their staging counterparts' modes (see _create_missing_parent_dirs); existing ones are left untouched.
+    Without a snapshot (main mode, B3d) the same descriptor contract applies, but the plan is the caller's `planned`
+    `(kind, identity)` and the live name is validated here, in this order: the destination is re-validated, the parent
+    this run `mkdir`ed still holds the recorded inode, the parent is PINNED, the live file is read through that pin
+    (regular, single-link, xattr-free, both ns times captured before the read), and only then is the no-op decided. So a
+    file that changed after the plan is refused instead of being skipped, and a skip prints `unchanged` - never a
+    replacement. The replacement itself is one `_commit_group`: every leaf is staged and `fsync`ed (and xattr-checked)
+    before the first rename, the LIVE bytes are re-checked immediately before the backup rename and again before the live
+    rename, and both renames are descriptor-bound.
     -> the (directory, (st_dev, st_ino), final_mode) records created here, for `publish` to finalise once every file is in
-    place.
-
-    `old` (B3b) is the approved snapshot of `dest` (None = planned absence, else its `_read_nofollow` tuple): the backup then
-    holds the CAPTURED bytes and mode, never a fresh read of what is on disk now. With a snapshot the publish is one
-    `_commit_group` step: descriptors only, inside the pinned parent from `pin`; each path renamed into place is appended
-    to `published`.
-    """
+    place."""
     # Validate BEFORE creating anything: `mkdir(parents=True)` would itself follow a link on any existing ancestor.
     refuse_unsafe_destination(dest)
-    # A reviewer publish (a snapshot) never creates or re-creates the root: it is pinned, or the run refuses.
     created = _create_missing_parent_dirs(dest.parent, staging_root, target_root) if old is _UNAPPROVED else []
     # Re-check NOW, after the mkdir: a parent created just above, or a link that appeared between the two calls, must be
     # refused here instead of being followed by the rename.
     refuse_unsafe_destination(dest)
-    kind = _destination_kind(dest)  # lstat-grade: a link is "other", so its mode is never read through
     if old is not _UNAPPROVED:  # B3b: the approved snapshot, not the disk, decides what exists and what to back up
         kind = "absent" if old is None else "file"
-    snapshot = old if isinstance(old, tuple) else None  # the snapshot, read ONCE into typed locals below
-    snap_mode = snapshot[3] if snapshot is not None else None
-    snap_bytes = snapshot[5] if snapshot is not None else None
-    if kind == "file":
-        mode = snap_mode if snap_mode is not None else stat.S_IMODE(dest.lstat().st_mode)
-    elif fresh_mode is not None:
-        mode = fresh_mode
-    else:
-        mode = stat.S_IMODE(Path(src).lstat().st_mode)
-    if old is not _UNAPPROVED:  # one-step group: the same prepare/commit path the reviewer pair uses, one live leaf
+        snapshot = old if isinstance(old, tuple) else None  # the snapshot, read ONCE into typed locals below
+        snap_mode = snapshot[3] if snapshot is not None else None
+        snap_bytes = snapshot[5] if snapshot is not None else None
+        if kind == "file":
+            mode = snap_mode if snap_mode is not None else stat.S_IMODE(dest.lstat().st_mode)
+        elif fresh_mode is not None:
+            mode = fresh_mode
+        else:
+            mode = stat.S_IMODE(Path(src).lstat().st_mode)
         leaves, steps = {dest.name: (Path(src).read_bytes(), mode)}, []
         if backup is not None and kind == "file":
             if snap_mode is None or snap_bytes is None:  # unreachable: a planned file carries its full snapshot
@@ -1599,32 +1747,94 @@ def _publish_file(src, dest, fresh_mode=None, backup=None, staging_root=None, ta
         _commit_group(leaves, steps, dest, target_root, pin, verify or (lambda: None),
                       published if published is not None else [])
         return created
-    work = Path(tempfile.mkdtemp(prefix=".derive-v2-", dir=str(dest.parent)))
+
+    # ---- main mode (B3d): the descriptor contract, one file at a time ----
+    src, dest = Path(src), Path(dest)
+    parent = dest.parent
+    parent_fd, parent_ident = _pin_parent(parent)
     try:
-        staged_new = work / "new"
-        shutil.copy2(src, staged_new)
-        os.chmod(staged_new, mode)
-        # The legacy file is backed up first and published atomically too: it is never written through a link and never
-        # lost if the process stops between the backup and the new file. A destination that vanished since the plan has
-        # nothing to preserve, so no backup is staged for it.
-        if backup is not None and kind == "file":
-            staged_backup = work / "old"
-            shutil.copy2(dest, staged_backup)
-            os.replace(staged_backup, backup)
-        os.replace(staged_new, dest)
+        # 3. Parent identity: a directory THIS RUN created must still be the inode recorded at its `mkdir`. `pending_dirs`
+        # is the run-wide accumulator, so a directory created for an earlier file is honoured too.
+        for directory, identity, _mode in [*(pending_dirs or ()), *created]:
+            if Path(directory) == parent and identity != parent_ident:
+                raise DeriveError(f"refusing to publish into {_render_path([parent])}: it is not the directory this run "
+                                  "created")
+        # 4. Parent attachment: the path must still name the pinned inode before any read.
+        if not _parent_attached(parent, parent_ident):
+            raise DeriveError(f"refusing to publish into {_render_path([parent])}: the path no longer names the directory "
+                              "this run pinned")
+        # 5. The live name, read through the pin: regular, single-link, xattr-free; both ns times captured before the read.
+        live = _read_pinned_live(parent_fd, dest.name, dest)
+        planned_kind, planned_fp = planned if planned is not None else (None, None)
+        if planned is None:  # no plan (a direct call): bind to the inode just read, or only check the parent
+            expected = None if live is None else live[8]
+        else:
+            expected = _ABSENT if planned_fp is None else planned_fp
+        # 6. Planned-state binding: the plan and the disk must agree, or no backup is invented and no fresh write happens.
+        if planned_kind == "absent" and live is not None:
+            raise DeriveError(f"{_render_path([dest])} is present now, though it was absent when the plan was made; "
+                              "nothing was published")
+        if planned_kind == "file" and live is None:
+            raise DeriveError(f"{_render_path([dest])} is absent now, though it was a file when the plan was made; "
+                              "nothing was published")
+        src_info = os.stat(src)  # captured BEFORE any read of the source: a read bumps atime
+        src_times = (src_info.st_atime_ns, src_info.st_mtime_ns)
+        data = src.read_bytes()
+        # 7. No-op ONLY after the validation above: identical bytes and the unchanged inode is a genuine no-op (no backup,
+        # no write, no replacement announcement). Identical bytes under a DIFFERENT inode is a refusal.
+        if live is not None and live[5] == data:
+            _bind_live(parent, parent_fd, parent_ident, dest.name, expected)  # still the inode the plan validated
+            print(f"[derive-v2] unchanged {dest}")
+            return created
+        if live is not None:
+            mode = live[3]  # the destination's own mode, exactly as today (no mask: that is reviewer-only)
+        elif fresh_mode is not None:
+            mode = fresh_mode
+        else:
+            mode = stat.S_IMODE(src_info.st_mode)
+        # 8. Rename path, backup-first: the live check runs before the FIRST rename (the backup) and again before the LIVE
+        # rename, because the file can change in between. The staged NEW leaf carries the SOURCE's pre-read ns times (the
+        # copy2 fidelity the previous model had, minus the atime the copy itself used to bump); the backup leaf carries the
+        # LIVE file's pre-read times, so neither installed inode gets the timestamp of derive's own read.
+        leaves = {dest.name: (data, mode, src_times)}
+        steps = []
+        if backup is not None and live is not None:
+            leaves[dest.name + ".old"] = (live[5], live[3], (live[6], live[7]))  # the LIVE full mode, never masked
+            steps.append((dest.name + ".old", backup.name, None, True))
+        steps.append((dest.name, dest.name, None, False))
+        tracked = published if published is not None else []
+
+        def verify_live(names=None):
+            """Before each rename: the parent is still pinned and the live name still binds to the validated state.
+            `names == []` is the post-rename root-only check (the live name now holds the leaf this run renamed in)."""
+            if names == []:
+                if not _parent_attached(parent, parent_ident):
+                    raise DeriveError(f"{_render_path([parent])} is no longer the directory this run pinned; nothing "
+                                      "further was published")
+                return
+            _bind_live(parent, parent_fd, parent_ident, dest.name, expected)
+
+        _bind_live(parent, parent_fd, parent_ident, dest.name, expected)  # the name still binds to the planned inode
+        print(f"[derive-v2] {'replace' if live is not None else 'write'} {dest}")
+        _commit_group(leaves, steps, dest, parent, {"fd": parent_fd, "ident": parent_ident}, verify_live, tracked,
+                      xattrs=True)
+        return created
     finally:
-        shutil.rmtree(work, ignore_errors=True)
-    return created
+        os.close(parent_fd)
 
 
-def _commit_group(leaves, steps, dest, target_root, pin, verify, published):
+def _commit_group(leaves, steps, dest, target_root, pin, verify, published, xattrs=False):
     """B3c: prepare EVERY leaf of one group first, then commit its steps in order, inside the pinned root (`pin["fd"]`).
 
-    `leaves` maps a staged leaf name to (bytes, mode); `steps` lists (leaf, final name, revalidate, is_backup) in commit
+    `leaves` maps a staged leaf name to (bytes, mode) and, for a main-mode file, an optional third element
+    `(atime_ns, mtime_ns)` applied to that leaf AFTER its last staged pread, then `fsync`ed, then renamed - so a bumped
+    atime never reaches the installed file. `steps` lists (leaf, final name, revalidate, is_backup) in commit
     order. NOTHING is renamed until every leaf is staged, so a staging failure renames NOTHING and leaves the live files
     untouched. The work dir is created inside the pinned inode (`mkdir` with dir_fd), each leaf is staged through the work
-    dir's descriptor and kept open, and before each rename `verify()` (root and unpublished files) and `check_staged`
-    (work dir, leaf identity, link count and bytes) must hold. Before the config rename, `revalidate` names the
+    dir's descriptor and kept open. Before each rename `check_staged` (work dir, leaf identity, link count and bytes) and
+    `_bind_staged` (identity, single link, and in MAIN mode an xattr-free inode: a parent's default ACL is inherited at
+    CREATION, so an xattr-free live file proves nothing about the staged leaves) must hold, then `verify()`. Before the
+    config rename, `revalidate` names the
     just-published sidecar and its staged leaf: `check()` stops covering a file once it is published, so
     `_revalidate_published` closes that gap. The rename is `os.replace(leaf, name, src_dir_fd=work_fd,
     dst_dir_fd=root_fd)`: both operands are descriptors, so a replacement tree can supply neither the content nor the place
@@ -1643,6 +1853,7 @@ def _commit_group(leaves, steps, dest, target_root, pin, verify, published):
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
     work_name, work_fd, work_id = "", None, None
     staged = {}  # leaf -> (fd, (st_dev, st_ino), expected bytes)
+    leaf_times = {}  # leaf -> (atime_ns, mtime_ns) or None; applied after that leaf's last staged pread
 
     def ident(info):
         return (info.st_dev, info.st_ino)
@@ -1671,9 +1882,12 @@ def _commit_group(leaves, steps, dest, target_root, pin, verify, published):
             raise DeriveError("could not create a work directory inside the reviewer root")
         work_fd = os.open(work_name, flags, dir_fd=root_fd)
         work_id = ident(os.fstat(work_fd))
-        for leaf, (data, leaf_mode) in leaves.items():
+        for leaf, record in leaves.items():
+            data, leaf_mode = record[0], record[1]
+            times = record[2] if len(record) > 2 else None
             fd = os.open(leaf, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, leaf_mode, dir_fd=work_fd)
             staged[leaf] = (fd, ident(os.fstat(fd)), data)
+            leaf_times[leaf] = times
             os.fchmod(fd, leaf_mode)  # the umask must not change it
             view, done = memoryview(data), 0
             while done < len(data):
@@ -1681,11 +1895,19 @@ def _commit_group(leaves, steps, dest, target_root, pin, verify, published):
             os.fsync(fd)
         completed_backups = []
         for leaf, final, revalidate, is_backup in steps:
-            verify()
+            if not xattrs:  # the B3c reviewer keeps its historic order: verify() then check_staged
+                verify()
             check_staged(leaf)
             if revalidate is not None:  # the sidecar is already published, so `check()` no longer covers it
                 name, source_leaf = revalidate
                 _revalidate_published(root_fd, name, staged[source_leaf][1], leaves[source_leaf][0])
+            times = leaf_times.get(leaf)
+            if times is not None:  # after this leaf's LAST staged pread, so the run's own read cannot install a bumped atime
+                os.utime(staged[leaf][0], ns=times)
+                os.fsync(staged[leaf][0])
+            if xattrs:  # MAIN MODE ONLY: the B3c reviewer path keeps its previous shape byte-for-byte
+                _bind_staged(staged[leaf][0], staged[leaf][1], True)  # inode identity/nlink, xattr-free
+                verify()  # the live bind is the last check before the rename
             # The intended behaviour: a root detached just BEFORE this rename and one detached just AFTER it leave the same
             # end state (the approved bytes in the approved inode), and the after-case can never be prevented, so the
             # before-case is REPORTED after the fact below, not refused. Every path-resolved operand would let a
@@ -1700,8 +1922,12 @@ def _commit_group(leaves, steps, dest, target_root, pin, verify, published):
                     done = ", ".join(_render_path([path]) for path in completed_backups) or "none"
                     raise DeriveError(f"renaming the backup {_render_path([Path(target_root) / final])} failed "
                                       f"({err.strerror}); backups completed: {done}; the live files are unchanged") from None
+                landed = ", ".join(_render_path([path]) for path in published)
+                if landed:  # an earlier rename landed: never report a zero publish
+                    raise DeriveError(f"renaming {_render_path([Path(target_root) / final])} failed ({err.strerror}); "
+                                      f"already published: {landed}; nothing further was published") from None
                 raise DeriveError(f"renaming {_render_path([Path(target_root) / final])} failed ({err.strerror}); "
-                                  "nothing further was published") from None
+                                  "nothing was published") from None
             published.append(Path(target_root) / final)
             if is_backup:
                 completed_backups.append(Path(target_root) / final)
@@ -1713,6 +1939,9 @@ def _commit_group(leaves, steps, dest, target_root, pin, verify, published):
                                   "inconsistent") from None
     except OSError as err:  # a PREPARE failure (for instance the root vanished): refuse and rename NOTHING
         verify()
+        landed = ", ".join(_render_path([path]) for path in published)
+        if landed:  # a LATE fault must not claim a zero publish
+            raise DeriveError(f"staging for {_render_path([dest])} failed ({err.strerror}); already published: {landed}") from None
         raise DeriveError(f"staging for {_render_path([dest])} failed ({err.strerror}); nothing was published") from None
     finally:
         # Cleanup deletes only what this run PROVABLY created, with every descriptor held open until the end. Straight
@@ -1744,13 +1973,13 @@ def _commit_group(leaves, steps, dest, target_root, pin, verify, published):
                     except OSError:
                         pass
                 left.append(leaf)
-        removed = False
+        removed, rmdir_refused = False, False
         if mutating and attached():
             try:
                 os.rmdir(work_name, dir_fd=root_fd)
                 removed = True
             except OSError:
-                pass
+                rmdir_refused = True
         still_attached = work_id is not None and attached()
         for fd, _ident, _data in staged.values():  # closed last: the identity comparisons above need them held
             os.close(fd)
@@ -1763,6 +1992,10 @@ def _commit_group(leaves, steps, dest, target_root, pin, verify, published):
                 failing.args = (f"{failing}; left in place: {where}",)
             else:  # the work dir no longer sits where it was made: its old path is not where anything is
                 failing.args = (f"{failing}; left in place in a work directory moved during publish (location unknown)",)
+        elif failing is None and rmdir_refused and work_id is not None:  # published, but the scratch cleanup failed
+            landed = ", ".join(_render_path([path]) for path in published) or "none"
+            raise DeriveError(f"{_render_path([Path(target_root) / work_name])} could not be removed after publish; "
+                              f"the files were published: {landed}; remove it when derive is not running")
 
 
 def _revalidate_published(root_fd, name, staged_ident, staged_bytes):
@@ -1874,8 +2107,8 @@ def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
     is refused, never written through or deleted. The staged ROOT is not mirrored: its mode is `mkdtemp`'s 0700, a
     staging artifact rather than a source mode, so an existing `--out` root keeps its own mode.
 
-    Validation is `_unsafe_destination_reason` in lstat grade (`_destination_kind` gives the same lstat-based verdict), so a
-    link anywhere on the path, a non-file destination and a hardlinked inode are all refused rather than written through.
+    Validation is `_unsafe_destination_reason` in lstat grade, so a link anywhere on the path, a non-file destination and
+    a hardlinked inode are all refused rather than written through.
     Nothing is deleted: a destination the staging tree does not carry is left alone. Each publish is executed by
     `_publish_file`, which stages inside its own destination parent because `os.replace` requires the same filesystem -
     one shared temp dir would break across trees or mounts - and which takes its backup path FROZEN from this plan.
@@ -1903,6 +2136,14 @@ def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
                 raise DeriveError(f"{err}; already published: {', '.join(_render_path([path]) for path in written)}; the "
                                   "pair may be inconsistent until the next derive run, which fails closed") from None
             raise DeriveError(f"{err}; nothing was published") from None
+
+    def with_landed(err):
+        """-> `err`, naming the paths this run already renamed into place; never a zero-publish claim once one landed."""
+        if not written:
+            return err
+        return DeriveError(f"{str(err).replace('; nothing was published', '')}; already published: "
+                           f"{', '.join(_render_path([path]) for path in written)}; the tree may be inconsistent: "
+                           "check the named paths and re-run derive")
     if approved is not None:
         if approved["root"] is not None:
             _pin_root(pairs[0][1], approved["root"], pin)  # the one pin: the inode discovery saw
@@ -1910,7 +2151,7 @@ def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
             pin["dry"] = True  # nothing exists and nothing is written
         if "fd" in pin or pin.get("dry"):  # an absent root is pinned after this run's own mkdir, below
             check()
-    planned, refusals, directories = [], [], []
+    planned, refusals, directories, fingerprints = [], [], [], {}
     for staging, target in pairs:
         for rel in files(staging):
             src, dest = Path(staging) / rel, Path(target) / rel
@@ -1918,9 +2159,19 @@ def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
             if reason is not None:
                 refusals.append(reason)
                 continue
-            kind = _destination_kind(dest)  # lstat-grade: a link is "other", so it is replaced not followed
             if approved is not None:  # B3b: the APPROVED snapshot plans the backup, never a transient live state
                 kind = "absent" if approved[dest.name] is None else "file"
+            else:  # ONE observation yields both the kind and the fingerprint the publish binds to
+                try:
+                    info = os.lstat(dest)
+                except FileNotFoundError:
+                    kind = "absent"
+                except OSError as err:  # a state this run cannot see is refused, never swallowed into "no identity"
+                    refusals.append(f"cannot stat the destination {dest}: {err}")
+                    continue
+                else:
+                    kind = "file" if stat.S_ISREG(info.st_mode) else "other"
+                    fingerprints[dest] = _fingerprint(info)
             backup = None
             if kind == "file":  # only a replaced file gets a backup beside it, and only the PLAN may name it
                 backup = dest.with_name(dest.name + ".bak-" + stamp)
@@ -1944,6 +2195,12 @@ def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
     overlap = _overlapping_publish_paths(planned)
     if overlap:
         raise DeriveError("refusing to publish: " + overlap)
+    # B3d: a leftover scratch entry means an earlier run of THIS tool died inside this destination parent, so the parent's
+    # contents are not the plan's. Scoped to every destination parent of the run - the primary tree, the computed
+    # Systematic HOME and --out all publish with no approved snapshot - and run before any publish work and before the
+    # no-op decisions. It never creates a missing parent and it deletes nothing.
+    if approved is None:  # MAIN MODE ONLY: the reviewer path keeps its fbdabae behaviour (its discovery screen covers it)
+        _refuse_scratch([entry[1].parent for entry in planned])
     pending_dirs = []  # (directory, (st_dev, st_ino), staged mode) created by this run; identity captured at its mkdir
     if apply:
         # Every refusal is behind us. Directories first, OWNER-WRITABLE and NOT yet at their staged mode: a staged
@@ -1975,20 +2232,31 @@ def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
             kind = "absent" if approved[dest.name] is None else "file"
             if kind == "file" and approved[dest.name][5] == src.read_bytes():
                 continue  # identical to the APPROVED bytes: no write, no backup
-        elif kind == "file" and dest.read_bytes() == src.read_bytes():
-            continue  # identical bytes: no write, and so no backup either
         entries.append(entry)
     group = []
     for index, (src, dest, staging, target, kind, backup) in enumerate(entries):
-        action = "replace" if kind == "file" else "write"
-        print(f"[derive-v2] {'would ' if not apply else ''}{action} {_render_path([dest]) if approved is not None else dest}")
+        if approved is None:  # main mode decides the no-op INSIDE `_publish_file`, after the pinned live read
+            if not apply:
+                if kind == "file" and dest.read_bytes() == src.read_bytes():
+                    print(f"[derive-v2] unchanged {dest}")  # a dry run never announces a no-op as a replacement
+                    continue
+                print(f"[derive-v2] would {'replace' if kind == 'file' else 'write'} {dest}")
+                continue
+            try:
+                pending_dirs += _publish_file(src, dest, fresh_mode=fresh_mode, backup=backup, staging_root=staging,
+                                              target_root=target, old=_UNAPPROVED, verify=check, published=written,
+                                              pin=pin, planned=(kind, fingerprints.get(dest)),
+                                              pending_dirs=pending_dirs)
+            except (DeriveError, OSError) as err:  # never report "nothing published" once something landed
+                if not written:
+                    raise
+                raise with_landed(err) from None
+            continue
+        print(f"[derive-v2] {'would ' if not apply else ''}{'replace' if kind == 'file' else 'write'} "
+              f"{_render_path([dest])}")
         if not apply:
             continue
-        if approved is None:  # every other tree stays one singleton file at a time, exactly as before
-            pending_dirs += _publish_file(src, dest, fresh_mode=fresh_mode, backup=backup, staging_root=staging,
-                                          target_root=target, old=_UNAPPROVED, verify=check, published=written, pin=pin)
-        else:
-            group.append((src, dest, staging, target, kind, backup))
+        group.append((src, dest, staging, target, kind, backup))
     if apply and group:  # B3c: the reviewer pair is ONE prepare-all / commit-in-order group
         if approved is None:  # unreachable: group is only appended-to when approved is not None
             raise DeriveError("publish group reached without an approved snapshot; nothing was published")
@@ -2015,13 +2283,23 @@ def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
             revalidate = ((REVIEWER_SIDECAR_NAME, sidecar_leaf)
                           if dest.name == "opencode.json" and sidecar_leaf is not None else None)
             steps.append((dest.name, dest.name, revalidate, False))
-        _commit_group(leaves, steps, group[0][1], group[0][3], pin, check, written)
+        try:
+            _commit_group(leaves, steps, group[0][1], group[0][3], pin, check, written)
+        except (DeriveError, OSError) as err:  # a rename inside already landed: never a zero-publish claim
+            if not written:
+                raise
+            raise with_landed(err) from None
     if apply:
         # Only now: every directory this run CREATED takes its staged mode, DEEPEST-FIRST (children before parents) so a
         # directory its own mode leaves read-only has already received its files and its own finalisation. The mode is
         # installed through a descriptor bound to the inode recorded at creation (`_finalise_dir`), never by path.
         for record in sorted(pending_dirs, key=lambda item: len(Path(item[0]).parts), reverse=True):
-            _finalise_dir(record)
+            try:
+                _finalise_dir(record)
+            except (DeriveError, OSError) as err:  # the files already landed: the refusal must name them
+                if not written:
+                    raise
+                raise with_landed(err) from None
     if not apply:
         print("[derive-v2] dry-run - nothing was written. Re-run with --apply to write.")
 
