@@ -171,8 +171,10 @@ def _linked_ancestor(path):
         try:
             if stat.S_ISLNK(candidate.lstat().st_mode):
                 return candidate
-        except OSError:
+        except (FileNotFoundError, NotADirectoryError):
             continue  # absent ancestor: nothing to follow (the OS stops at the first missing component)
+        except OSError as err:  # unverifiable is not "no link": fail closed rather than write through an unchecked path
+            raise DeriveError(f"cannot check {candidate} for a symlink ({err.strerror or err}); nothing was published")
     return None
 
 

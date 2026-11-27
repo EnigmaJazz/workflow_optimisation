@@ -1699,6 +1699,21 @@ class B3dFingerprint(unittest.TestCase):
         self.assertIn("cannot stat the destination", str(caught.exception))
         self.assertEqual(self.dest.read_text(), "old")
 
+    def test_7b_an_unreadable_ancestor_refuses_instead_of_reading_as_no_symlink(self):
+        fired, real = [], os.lstat
+
+        def failing(path, *args, **kwargs):
+            if str(path) == str(self.target):
+                fired.append(True)
+                raise PermissionError(13, "denied")
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(self.m.os, "lstat", failing), self.assertRaises(self.m.DeriveError) as caught:
+            self.sync()
+        self.assertTrue(fired, "the ancestor lstat injection did not fire")
+        self.assertIn("cannot check", str(caught.exception))
+        self.assertFalse(self.dest.exists())
+
     def test_8_a_staged_xattr_is_refused_in_main_mode_but_the_reviewer_still_publishes(self):
         blob = struct.pack("<I", 2) + b"".join(struct.pack("<HHI", tag, 0o7 if tag != 0x20 else 0o5, 0xFFFFFFFF)
                                                for tag in (0x01, 0x04, 0x10, 0x20))
