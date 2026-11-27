@@ -2597,6 +2597,28 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Done means:** (1) exact versions pinned in workflow `global-config/opencode.json` and carried by `derive-v2-config.py`; `"automations": false` unless the owner opts in; (2) a recurring maintenance schedule agreed with the owner (cadence, trigger, which session runs it), each session producing a short report: release notes read, binary/types diffs for the hooks and APIs we depend on (subagent report gate, session create, tool editor, permission.assert, context and model.request hooks), magic-context and gentle-ai contract checks, a proposed upgrade set with risk, owner-run commands; (3) a checklist doc in the tracker that each session follows; (4) the first session run and recorded. Coordinate with the workflow session (shared gentle-ai and OpenCode).
 - **Inputs:** 2026-11-23 OpenCode 2.4.0/2.4.1 review (`~/orca/STATE-sandbox.md`); Q178 probe (`docs/specs/q178-probe/`) as the template for live host checks.
 
+### Q180. Lean-route verifier: `gentle-ai-verify-lean` on GLM 5.3 Flash with `explore` access
+
+Owner decision 27/11/26: the lean flow (master plans, one same-model writer, Codex plan and diff review) is
+planned to replace the multistep pipeline. During the trial, add a NEW subagent instead of repointing
+`gentle-ai-verify` (GPT, kept for the full pipeline), so switching back stays easy. Model: GLM 5.3 Flash
+(owner: cheaper and better than Qwen 3.7 Plus for verification).
+
+- Agent `gentle-ai-verify-lean`, `opencode-go/glm-5.3-flash`: `sandbox_bash` and the read-only sandbox tools; no
+  edit, write, apply or finish; task tool on with `explore` the only allowed subagent; `gentle-orchestrator` may
+  dispatch it.
+- Instructions: run the full suite, manifest check and numstat against the unit cap; mutate each fix and confirm
+  its new test fails; diff against the base for removed protections (B3c's writer dropped `O_NONBLOCK`); call
+  `explore` whenever a check needs detailed code reading.
+- Guard: `shouldBlockGeneric` (`systematic-routing-guard.ts:736-755`) blocks `explore` whose task text classifies
+  as research/review when the inherited workflow has such specialists. Exempt `explore` dispatched by
+  `gentle-ai-verify-lean`, with tests (a positive control that the block still fires for other callers).
+- The three places that must agree: guard `ROUTE_STAGES`/generic block, `opencode.json` task permissions, the
+  `workflow-*` route skills.
+- Risk: permissions and guard, so Codex reviews with SECURITY. Deploy by V2 `derive --apply`; restart is the owner's.
+- Follow-on (not this item): replacing the pipeline (orchestrator to writer directly, no `pm-odd` hop, guard
+  `:1158` writing-specialist block, `ROUTE_STAGES`, tests, `WORKFLOW.md`, `roles/`) after the trial.
+
 ### Q178. Native review relay broken by OpenCode 2.3.2 background subagents; adapt to gentle-ai 5.0.0
 - **Status:** S0 PROBE (2026-11-24). Route A (r2/r3) REJECTED: magic-context indexes and injects into reviewer sessions, parented or parentless (probe + audit 2026-11-23). OWNER DECISION 2026-11-23: option 3, a separate owner-installed minimal OpenCode V2 reviewer server (disjoint config/data/state/cache roots, no magic-context, authenticated loopback, refuse-on-failure, relay and gentle-ai frame unchanged). Plan `docs/specs/q178-option3-plan-r1.md` + Opus changes `q178-option3-plan-r2-changes.md` (ACCEPT WITH CHANGES). S0 owner probe kit `docs/specs/q178-s0-reviewer-probe/` (throwaway server on 4198, six checks). Next: S0 results -> plan r3 -> Codex r4 spec -> ~6 slices (all S17 but the workflow `derive-v2-config.py` slice). Blocks Q176 merge (held) and every native review on the machine.
 - **Was:** DISPATCHED (2026-11-22): Codex D1 spec in worktree `sandboxctl-exit`, branch `fix/q178-relay-background-capture` from sandbox `master` `eb3abc0`.
