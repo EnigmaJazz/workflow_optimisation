@@ -30,13 +30,13 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
 2. **Bind every dispatch to the Run** (`--run`), so `worker_done` and questions reach the watcher. A session
    started without a Run cannot report; read its terminal (`orca terminal read`) after launch and say so.
 3. **Brief what, not how.** Outcome, repository and worktree, the spec `S#` or queue item, constraints and
-   the Risk class. The role contract (`roles/tier-5.md`, `roles/tier-4.md`) carries the procedure.
+   the Risk class, and the unit's `Threat model:` line (D41) in every Codex brief. The role contract (`roles/tier-5.md`, `roles/tier-4.md`) carries the procedure.
 4. **Review by risk.** A change that touches a security guard, a permission, a protected path or a contract
    others consume gets a Tier 4 (Codex) review against the spec, with a SECURITY section, before it is merged.
    Dispatch it Run-bound at the worktree holding the unapplied diff; Codex reviews and does not run tests.
 5. **Questions come to you.** Answer a Tier 5 or Tier 4 question from the spec and the queue; take the
    advisor when it is not clear (advice is evidence, not approval); hold for the owner only for a product,
-   consent or protected-path decision. Reply on the channel it used; if it is blocked in a terminal, send the
+   consent, protected-path or unclear threat-model (D41) decision. Reply on the channel it used; if it is blocked in a terminal, send the
    answer there (`orca terminal send --text`, then `--enter` as a separate call).
 6. **Wait with the watcher** (`scripts/orca-watch.py`, background), then run
    `scripts/release-settled-workers.py` and retain the OpenCode 2 masters.
