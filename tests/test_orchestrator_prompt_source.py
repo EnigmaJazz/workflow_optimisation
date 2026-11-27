@@ -33,7 +33,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "1ca9844b4692d106554e2b7160e3df7804fb3087bb16c99c0b83ec9902bf2196"
+CURRENT_PROMPT_SHA256 = "cf96c26d25a9b9561eca68c87fd33b04b78ec5fc6baece48d9f5d83a1bd1b37c"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -41,7 +41,8 @@ CURRENT_PROMPT_SHA256 = "1ca9844b4692d106554e2b7160e3df7804fb3087bb16c99c0b83ec9
 # Q157 rewrote the planner description/prompt and the pm-odd, pm-systematic and advisor-spec-pre prompts.
 # 2026-11-20 owner seats: planner, the four 4R lens pairs and the routine verifier (model, variant, label).
 # 2026-11-22 owner seat swap: Sol and Astra moved to the 6.2 model ids.
-NONPROMPT_CONFIG_SHA256 = "3dcf0883638e494f1f924bd43fde7133889d74cb25966247ec2631f207a158bc"
+# Q181 (D41) added the threat-model line to the pm-odd and pm-systematic prompts.
+NONPROMPT_CONFIG_SHA256 = "a6d4f57447040a780c80c13c0114470cd01c1357f47a2054c2505bcd3b68d9a8"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",
