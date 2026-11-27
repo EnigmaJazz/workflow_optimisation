@@ -3694,8 +3694,9 @@ class ReviewerPublishBinding(unittest.TestCase):
                 self.assertEqual(json.loads(self.cfg.read_bytes())["agent"][REVIEWER_IDS[0]]["description"], "changed")
 
     def run_verifying(self, before=None, after=None, source=None):
-        """Run --apply with `fn` injected before/after the Nth `_verify_approved` call (1 start, 2 decision, then per file:
-        pre-write, then per rename a check before and an identity-only check after; the sidecar is published first)."""
+        """Run --apply with `fn` injected before/after the Nth `_verify_approved` call (1 start, 2 decision, 3 the
+        group's pre-staging check, then per commit step a check before and an identity-only check after; the sidecar's
+        backup, the config's backup, the sidecar and the config are committed in that order)."""
         real, count, hits, err = self.m._verify_approved, [0], [], io.StringIO()
 
         def wrapped(*args, **kwargs):
@@ -3725,9 +3726,9 @@ class ReviewerPublishBinding(unittest.TestCase):
                 self.assertEqual(self.state(), self.after_hook)  # no write, no backup
                 self.fresh(True)  # control: no injection publishes
                 self.assertEqual(self.run_verifying(source=self.src_b)[0], 0)
-        with self.subTest("between the first and second renames"):
+        with self.subTest("between the sidecar and the config"):
             self.fresh(True)
-            code, err = self.run_verifying(before={8: stale}, source=self.src_b)
+            code, err = self.run_verifying(before={10: stale}, source=self.src_b)
             self.assertEqual(code, 2, err)
             self.assertIn(repr(str(self.side)), err)  # the published file, escaped once
             self.assertIn("already published", err)
@@ -3839,7 +3840,7 @@ class ReviewerPublishBinding(unittest.TestCase):
                 with self.subTest(label, owned=owned):
                     self.fresh(owned)
                     before = self.state()
-                    leaf = "old" if owned else "new"  # the first rename of the run
+                    leaf = SIDECAR + ".old" if owned else SIDECAR  # the first commit step's staged leaf
                     code, err = self.run_verifying(before={4: lambda: tamper(next(self.target.glob(".derive-v2-*")) / leaf)}, source=self.src_b)
                     self.assertEqual(code, 2, err)
                     self.assertIn("changed before publish", err)
@@ -3873,12 +3874,211 @@ class ReviewerPublishBinding(unittest.TestCase):
                 self.assertIn("changed before publish", err)
                 self.assertEqual(self.state(), before)
                 moved = sorted((self.tmp / "elsewhere").iterdir())
+                names = ([SIDECAR, SIDECAR + ".old", "opencode.json", "opencode.json.old"] if owned
+                         else [SIDECAR, "opencode.json"])
                 self.assertEqual([(p.name, p.read_bytes()) for p in moved],  # exactly the foreign entries survive, bytes unchanged
-                                 [(name, b"MARKER") for name in (["new", "old"] if owned else ["new"])])
+                                 [(name, b"MARKER") for name in names])
                 self.assertIn("left in place", err)
                 self.assertNotIn(seen[0], err)  # the detached work dir's old path is not reported as where entries are
                 self.fresh(owned)
                 self.assertEqual(self.run_verifying(source=self.src_b)[0], 0)  # control
+
+    def test_b3c_t0_a_prepare_failure_renames_nothing(self):
+        self.fresh(True)
+        before, opened, real = self.state(), [], os.open
+
+        def failing(name, flags, *args, **kwargs):
+            if flags & os.O_EXCL:
+                opened.append(name)
+                if len(opened) == 4:  # the config leaf, while every leaf is still being staged
+                    raise OSError(28, "No space left on device")
+            return real(name, flags, *args, **kwargs)
+        with mock.patch.object(os, "open", failing):
+            code, err = self.run_main(self.src_b)
+        self.assertEqual(len(opened), 4, "the injection fired on a staged leaf")  # no vacuous pass
+        self.assertEqual(code, 2, err)
+        self.assertIn("nothing was published", err)
+        self.assertEqual(self.state(), before)  # ZERO renames: both live files are unchanged
+        self.assertFalse([name for name in self.state() if ".bak-" in name])
+        self.assertEqual(list(self.target.glob(".derive-v2-*")), [])  # prepare cleaned its own scratch up
+
+    def test_b3c_t1_a_backup_only_failure_leaves_the_live_pair_and_a_later_run_succeeds(self):
+        self.fresh(True)
+        before, fired, real = self.state(), [], os.replace
+
+        def failing(src, dst, *args, **kwargs):
+            if kwargs.get("dst_dir_fd") is not None and str(dst).startswith("opencode.json.bak-") and not fired:
+                fired.append(True)
+                raise OSError(5, "Input/output error")
+            return real(src, dst, *args, **kwargs)
+        with mock.patch.object(os, "replace", failing):
+            code, err = self.run_main(self.src_b)
+        self.assertTrue(fired)
+        self.assertEqual(code, 2, err)
+        self.assertEqual({name: value for name, value in self.state().items() if ".bak-" not in name}, before)
+        self.assertIn("live files are unchanged", err)
+        self.assertIn(SIDECAR + ".bak-", err)  # lists the sidecar backup that DID complete
+        self.assertEqual(self.run_main(self.src_b)[0], 0)  # a later run succeeds (the .bak is an allowed entry)
+        self.assertEqual(self.run_main(self.src_b)[0], 0)  # and the next one is a no-op
+
+    def test_b3c_t2_a_failure_before_the_config_rename_on_a_fresh_target_refuses_the_next_run(self):
+        self.fresh(False)  # CONTROL (outcome table): a fresh target, no approved pair
+        fired, real = [], os.replace
+
+        def failing(src, dst, *args, **kwargs):
+            if kwargs.get("dst_dir_fd") is not None and str(dst) == "opencode.json" and not fired:
+                fired.append(True)
+                raise OSError(5, "Input/output error")
+            return real(src, dst, *args, **kwargs)
+        with mock.patch.object(os, "replace", failing):
+            code, err = self.run_main()
+        self.assertTrue(fired)
+        self.assertEqual(code, 2, err)
+        self.assertIn("nothing further was published", err)
+        self.assertTrue(self.side.is_file())  # the new sidecar was already renamed into place
+        self.assertFalse(self.cfg.exists())  # the config was not
+        self.assertEqual(self.run_main()[0], 2)  # the orphan sidecar is refused by discovery
+
+    def test_b3c_t3_a_failure_before_the_config_rename_during_b1_migration_refuses_the_next_run(self):
+        fresh = self.tmp / "legacy"
+        self.m.build_reviewer(self.src, fresh)
+        legacy = self.m._b1_reviewer_bytes(json.loads((fresh / "opencode.json").read_bytes()))[0]
+        self.fresh(False)  # CONTROL (outcome table): the B1 migration shape, no sidecar before
+        self.cfg.write_bytes(legacy)
+        fired, real = [], os.replace
+
+        def failing(src, dst, *args, **kwargs):
+            if kwargs.get("dst_dir_fd") is not None and str(dst) == "opencode.json" and not fired:
+                fired.append(True)
+                raise OSError(5, "Input/output error")
+            return real(src, dst, *args, **kwargs)
+        with mock.patch.object(os, "replace", failing):
+            code, err = self.run_main()
+        self.assertTrue(fired)
+        self.assertEqual(code, 2, err)
+        self.assertTrue(self.side.is_file())
+        self.assertEqual(self.cfg.read_bytes(), legacy)  # the B1 bytes were not replaced
+        self.assertEqual(self.run_main()[0], 2)  # sidecar present + non-matching config is refused
+
+    def test_b3c_t4_an_orphan_sidecar_is_refused_and_left_alone(self):
+        self.fresh(False)  # CONTROL: pins the outcome table
+        self.side.write_text("0" * 64 + "\n")
+        before = self.state()
+        code, err = self.run_main()
+        self.assertEqual(code, 2, err)
+        self.assertIn(repr(str(self.side)), err)
+        self.assertFalse(self.cfg.exists())
+        self.assertEqual(self.state(), before)
+
+    def test_b3c_t5_a_sidecar_swapped_after_its_rename_refuses_and_keeps_the_old_config(self):
+        self.fresh(True)
+        before, fired, real = self.state(), [], os.replace
+        decoy = self.tmp / "decoy-sidecar"
+        decoy.write_text("f" * 64 + "\n")
+
+        def swapping(src, dst, *args, **kwargs):
+            result = real(src, dst, *args, **kwargs)
+            if kwargs.get("dst_dir_fd") is not None and str(dst) == SIDECAR and not fired:
+                fired.append(True)
+                os.replace(decoy, self.side)  # a different inode with different bytes at the published name
+            return result
+        with mock.patch.object(os, "replace", swapping):
+            code, err = self.run_main(self.src_b)
+        self.assertTrue(fired)
+        self.assertEqual(code, 2, err)
+        self.assertIn("the config was not published", err)
+        self.assertEqual(self.cfg.read_bytes(), before["opencode.json"][2])  # the old config is intact
+        self.assertEqual(self.side.read_bytes(), b"f" * 64 + b"\n")  # the swapped file, never the new sidecar
+        self.assertEqual(list(self.target.glob(".derive-v2-*")), [])
+
+    def test_b3c_t5b_a_fifo_planted_after_the_sidecar_rename_is_refused_without_blocking(self):
+        """A fifo has no bytes: the recheck must open it O_NONBLOCK, prove it is not a regular file and refuse, not hang."""
+        self.fresh(True)
+        before = self.cfg.read_bytes()
+        driver = self.tmp / "fifo_driver.py"
+        driver.write_text("\n".join([
+            "import importlib.util as u, os, sys",
+            "spec = u.spec_from_file_location('derive_v2', sys.argv[1])",
+            "m = u.module_from_spec(spec)",
+            "spec.loader.exec_module(m)",
+            "real, fired = os.replace, []",
+            "def planting(src, dst, *args, **kwargs):",
+            "    result = real(src, dst, *args, **kwargs)",
+            "    work = kwargs.get('dst_dir_fd')",
+            "    if work is not None and str(dst) == sys.argv[4] and not fired:",
+            "        fired.append(True)",
+            "        os.unlink(dst, dir_fd=work)",
+            "        os.mkfifo(dst, dir_fd=work)",
+            "    return result",
+            "os.replace = planting",
+            "sys.exit(m.main(['--source', sys.argv[2], '--reviewer', '--target', sys.argv[3], '--apply']))",
+        ]) + "\n")
+        # A subprocess, not main() in-process: today the recheck's open blocks forever and only the timeout ends it.
+        r = subprocess.run([sys.executable, str(driver), str(SCRIPT), str(self.src_b), str(self.target), SIDECAR],
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("not a regular file", r.stderr)
+        self.assertIn("the config was not published", r.stderr)
+        self.assertEqual(self.cfg.read_bytes(), before)  # the old config is intact: the pair was not completed
+        self.assertTrue(stat.S_ISFIFO(os.lstat(self.side).st_mode))  # the planted fifo stays where it was put
+        self.assertEqual(list(self.target.glob(".derive-v2-*")), [])  # cleanup removed only its own scratch
+
+    def test_b3c_t5c_a_sidecar_swapped_between_the_read_and_the_recheck_is_refused(self):
+        """The descriptor proves what was READ; the pathname must still name that same inode afterwards."""
+        self.fresh(True)
+        before = self.cfg.read_bytes()
+        twin = self.tmp / "twin-sidecar"
+        twin.write_bytes(self.side.read_bytes())
+        os.chmod(twin, stat.S_IMODE(os.lstat(self.side).st_mode))
+        twin_ino = os.lstat(twin).st_ino
+        published, fired = [], []
+        real_replace, real_lstat = os.replace, os.lstat
+
+        def publishing(src, dst, *args, **kwargs):
+            result = real_replace(src, dst, *args, **kwargs)
+            if kwargs.get("dst_dir_fd") is not None and str(dst) == SIDECAR:
+                published.append(True)  # the sidecar now sits at its final name in the pinned root
+            return result
+
+        def swap_before_recheck(path, *args, **kwargs):
+            # After the sidecar's rename the only relative-name lstat of it in the pinned root is the recheck's own.
+            if published and not fired and path == SIDECAR and kwargs.get("dir_fd") is not None:
+                fired.append(True)
+                real_replace(twin, self.side)  # a DIFFERENT inode, identical bytes, after the descriptor read
+            return real_lstat(path, *args, **kwargs)
+
+        with mock.patch.object(os, "replace", publishing), mock.patch.object(os, "lstat", swap_before_recheck):
+            code, err = self.run_main(self.src_b)
+        self.assertEqual(code, 2, err)  # RED: without the recheck the swap is ACCEPTED and the config published
+        self.assertTrue(fired)  # the injection fired: no vacuous pass
+        self.assertIn("the config was not published", err)
+        self.assertEqual(self.cfg.read_bytes(), before)  # the old config is intact
+        self.assertEqual(os.lstat(self.side).st_ino, twin_ino)  # the swapped inode, never the staged sidecar
+        self.assertEqual(list(self.target.glob(".derive-v2-*")), [])
+
+    def test_b3c_t6_a_successful_pair_publish_keeps_both_backups_and_leaves_no_scratch(self):
+        self.fresh(True)  # CONTROL: the undisturbed success shape
+        old_cfg, old_side = self.cfg.read_bytes(), self.side.read_bytes()
+        self.assertEqual(self.run_main(self.src_b)[0], 0)
+        config_backups = list(self.target.glob("opencode.json.bak-*"))
+        sidecar_backups = list(self.target.glob(SIDECAR + ".bak-*"))
+        self.assertEqual([p.read_bytes() for p in config_backups], [old_cfg])
+        self.assertEqual([p.read_bytes() for p in sidecar_backups], [old_side])
+        self.assertEqual([stat.S_IMODE(p.lstat().st_mode) & 0o077 for p in config_backups + sidecar_backups], [0, 0])
+        self.assertEqual(stat.S_IMODE(self.cfg.lstat().st_mode), 0o600)
+        self.assertEqual(list(self.target.glob(".derive-v2-*")), [])
+
+    def test_b3c_t7_an_absent_sidecar_gets_only_the_config_backup_and_the_config_is_last(self):
+        fresh = self.tmp / "legacy"
+        self.m.build_reviewer(self.src, fresh)
+        legacy = self.m._b1_reviewer_bytes(json.loads((fresh / "opencode.json").read_bytes()))[0]
+        self.fresh(False)  # CONTROL: absent sidecar
+        self.cfg.write_bytes(legacy)
+        self.assertEqual(self.run_main()[0], 0)
+        backups = [p for p in self.target.iterdir() if ".bak-" in p.name]
+        self.assertEqual([(p.name.startswith("opencode.json.bak-"), p.read_bytes()) for p in backups], [(True, legacy)])
+        self.assertTrue(self.side.is_file())
+        self.assertEqual(self.side.read_bytes(), hashlib.sha256(self.cfg.read_bytes()).hexdigest().encode("ascii") + b"\n")
 
     def test_a_work_dir_detached_between_two_leaf_unlinks_stops_the_cleanup(self):
         real, seen, calls = os.unlink, [], []
@@ -3901,7 +4101,8 @@ class ReviewerPublishBinding(unittest.TestCase):
             code, err = self.run_verifying(before={4: refuse_with_a_foreign_entry}, source=self.src_b)
         self.assertTrue(calls)
         self.assertEqual(code, 2, err)
-        self.assertEqual(sorted(p.name for p in (self.tmp / "elsewhere").iterdir()), ["foreign", "old"])  # nothing deleted after the detach
+        self.assertEqual(sorted(p.name for p in (self.tmp / "elsewhere").iterdir()),
+                         [SIDECAR, "foreign", "opencode.json", "opencode.json.old"])  # nothing further deleted after the detach
         self.assertEqual((self.tmp / "elsewhere" / "foreign").read_bytes(), b"FOREIGN")
         self.assertIn("location unknown", err)
         self.assertNotIn(seen[0], err)  # the old path is not reported
@@ -4124,6 +4325,53 @@ class ReviewerPublishBinding(unittest.TestCase):
             os.chmod(home_cfg.parent, 0o755)
             self.assertEqual(code, 2, err)
         self.assertEqual(self.run_main(target=target)[0], 0)  # control again once cleared
+
+
+class LeftoverScratchDir(unittest.TestCase):
+    """B3c P2: a leftover `.derive-v2-<16 hex>` work directory is still REFUSED (never allowlisted); only its message is
+    targeted manual remediation, and derive never deletes it."""
+
+    def setUp(self):
+        self.m = load()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.src = reviewer_source(self.tmp)
+        self.target = self.tmp / "t"
+        self.target.mkdir()
+
+    def run_main(self):
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(io.StringIO()):
+            code = self.m.main(["--source", str(self.src), "--reviewer", "--target", str(self.target), "--apply"])
+        return code, err.getvalue()
+
+    def test_t8_a_leftover_scratch_dir_is_refused_with_manual_remediation(self):
+        scratch = self.target / (".derive-v2-" + "0123456789abcdef")
+        scratch.mkdir(mode=0o700)
+        os.chmod(scratch, 0o700)  # empty and 0700: still not owned by this run
+        code, err = self.run_main()
+        self.assertEqual(code, 2, err)
+        self.assertIn(repr(str(scratch)), err)  # the path is escaped exactly once
+        self.assertIn("leftover scratch directory", err)
+        self.assertIn("interrupted derive run", err)
+        self.assertIn("remove", err)
+        self.assertIn("not running", err)
+        self.assertTrue(scratch.is_dir())  # derive never deletes it
+        self.assertEqual(sorted(p.name for p in self.target.iterdir()), [scratch.name])
+
+    def test_t9_a_plain_stray_directory_keeps_the_generic_message(self):
+        stray = self.target / "agent"
+        stray.mkdir()
+        code, err = self.run_main()
+        self.assertEqual(code, 2, err)
+        self.assertIn(repr(str(stray)), err)
+        self.assertIn("unexpected pre-existing config discovery entries", err)
+        self.assertNotIn("leftover scratch directory", err)
+
+    def test_t10_two_successive_runs_leave_no_scratch(self):
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertEqual(list(self.target.glob(".derive-v2-*")), [])
 
 
 if __name__ == "__main__":
