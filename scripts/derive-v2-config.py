@@ -38,6 +38,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import stat
 import sys
@@ -787,25 +788,81 @@ def _inspect(path):
     return "regular"
 
 
+def _read_nofollow(name, dir_fd=None):
+    """-> None when `name` is absent, else (st_dev, st_ino, size, mode, st_nlink, bytes) of the REGULAR file read through one
+    descriptor opened without following a final-component link. Anything else (a link, a fifo, a directory, an error) raises
+    OSError, so the caller refuses rather than reading it as absent. `dir_fd` makes `name` relative to an opened directory."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dir_fd)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "rb") as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError(f"not a regular file: {name!r}")
+        return (info.st_dev, info.st_ino, info.st_size, stat.S_IMODE(info.st_mode), info.st_nlink, handle.read())
+
+
+def _pin_root(target, ident, pin):
+    """B3b: pin the reviewer root EXACTLY ONCE per run, at the point its identity is known: `ident` is the inode discovery
+    saw, or the inode this run's own mkdir created. Opened O_DIRECTORY|O_NOFOLLOW and fstat-compared; a different directory
+    refuses. The pin is never re-acquired by path, and `_verify_approved` never opens anything."""
+    try:
+        fd = os.open(str(target), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError as err:
+        raise DeriveError(f"reviewer root {_render_path([target])} cannot be pinned ({err.strerror})") from None
+    info = os.fstat(fd)
+    if (info.st_dev, info.st_ino) != ident:
+        os.close(fd)
+        raise DeriveError(f"reviewer root {_render_path([target])} is not the directory this run approved or created")
+    pin.update(fd=fd, ident=ident)
+
+
+def _verify_approved(target, approved, names, pin):
+    """B3b: refuse (DeriveError) unless the pin exists (or this is a dry run over an absent root), the named `target` still
+    lstats to the pinned inode, and every file in `names` is still EXACTLY its discovery snapshot: `approved` maps a file name
+    to None (planned absence) or its `_read_nofollow` tuple. Reads go through the pinned descriptor; a file must be a
+    single-link regular file with the same inode, size, mode and bytes. `names=[]` checks the root identity only."""
+    dir_fd = pin.get("fd")
+    if dir_fd is None and not pin.get("dry"):
+        raise DeriveError(f"reviewer root {_render_path([target])} is not pinned")
+    if dir_fd is not None:
+        try:
+            now = os.lstat(target)
+            same = stat.S_ISDIR(now.st_mode) and (now.st_dev, now.st_ino) == pin["ident"]
+        except OSError:
+            same = False
+        if not same:
+            raise DeriveError(f"reviewer root {_render_path([target])} is no longer the directory pinned for this run")
+    for name in names:
+        try:
+            have = None if dir_fd is None else _read_nofollow(name, dir_fd)
+        except OSError:
+            have = "unreadable"
+        if have != approved[name] or (have is not None and have[4] != 1):
+            raise DeriveError(f"{_render_path([Path(target) / name])} changed after discovery (not the approved "
+                              "single-link file or planned absence)")
+
+
 def _config_name_offences(target):
     """B3a (R-M3): the config names the runtime would MERGE from outside the owned `opencode.json`, as RAW path strings (escaped once, in `build_reviewer`).
 
     Screened: both names at the target's parent, `opencode.jsonc` at the target, a non-regular `opencode.json` at the target,
     and both names in the launcher HOME's config dir. The launcher layout is XDG_CONFIG_HOME=<root>/config and
-    HOME=<root>/home (docs/specs/q178-s0-reviewer-probe/env.sh), so a target shaped `<root>/config/opencode` implies
-    `<root>/home/.config/opencode`. A target of any other shape implies no HOME and none is guessed; the operator's own HOME
+    HOME=<root>/home (docs/specs/q178-s0-reviewer-probe/env.sh); the production launcher sets HOME=<root>/config/home. A
+    target shaped `<root>/config/opencode` implies both `<root>/home/.config/opencode` and `<root>/config/home/.config/opencode`. A target of any other shape implies no HOME and none is guessed; the operator's own HOME
     (os.environ / Path.home()) is never consulted."""
     names = ("opencode.json", "opencode.jsonc")
-    paths = [target.parent / name for name in names] + [target / "opencode.jsonc"]
+    shape = Path(os.path.abspath(target))  # lexical only (no symlink resolution): so `opencode`, `./opencode`, `.` and `../x/opencode` agree
+    paths = [shape.parent / name for name in names] + [target / "opencode.jsonc"]
     if _inspect(target / "opencode.json") not in ("absent", "regular"):  # a plain file there is the owned config
         paths.append(target / "opencode.json")
-    shape = Path(os.path.abspath(target))  # lexical only (no symlink resolution): so `opencode`, `./opencode` and `../x/opencode` agree
-    if shape.name == "opencode" and shape.parent.name == "config":
-        paths += [shape.parent.parent / "home" / ".config" / "opencode" / name for name in names]
+    if shape.name == "opencode" and shape.parent.name == "config":  # probe layout <root>/home, production launcher <root>/config/home
+        paths += [home / ".config" / "opencode" / name for home in (shape.parent.parent / "home", shape.parent / "home") for name in names]
     return [str(path) for path in paths if _occupied(path)]
 
 
-def reviewer_discovery_offences(target, legacy=()):
+def reviewer_discovery_offences(target, legacy=(), snapshot=None):
     """Pre-existing discovery entries the projection never writes would be silently merged by the runtime.
 
     A symlink counts even when it dangles AND even when it resolves: `.exists()`/`.is_file()` follow it, so a dangling link
@@ -820,19 +877,31 @@ def reviewer_discovery_offences(target, legacy=()):
     OWNERSHIP IS BY BYTES, never by shape: `opencode.json` is this projection's own only when its sha256 equals the digest
     recorded in the sidecar published with it. A config with NO sidecar is accepted only when it is byte-identical to one
     of `legacy` - the exact bytes B1 (a43fa99) would have written for these inputs - and is then migrated to the current
-    shape and gains a sidecar. Everything else is refused with both files left unchanged."""
+    shape and gains a sidecar. Everything else is refused with both files left unchanged.
+
+    `snapshot`, when given, is filled with the APPROVED pair-or-absence: `{opencode.json: s, sidecar: s}` where `s` is None
+    (absent) or the `_read_nofollow` tuple of the bytes this decision was made on. `publish` binds its writes to it (B3b)."""
     target = Path(target)
-    bases = [target, target.parent]
+    parent = Path(os.path.abspath(target)).parent  # lexical: `--target .` screens the real parent, not `.` again
+    snapshot = {} if snapshot is None else snapshot
+    snapshot.update({"opencode.json": None, REVIEWER_SIDECAR_NAME: None, "root": None})  # "root": the target's (st_dev, st_ino), None if absent
+    bases = [target, parent]
     if target == REVIEWER_ROOT or REVIEWER_ROOT in target.parents:
         bases.append(REVIEWER_ROOT / ".config" / "opencode")  # a reviewer HOME may also discover this dir
     # Probe first: a path whose stat fails must be refused as such, before any pathlib call can raise or call it absent.
-    probes = [target, target.parent / "opencode.json", target / "opencode.json", target / REVIEWER_SIDECAR_NAME]
+    probes = [target, parent / "opencode.json", target / "opencode.json", target / REVIEWER_SIDECAR_NAME]
     probes += [Path(base) / name for base in dict.fromkeys(bases) for name in REVIEWER_DISCOVERY]
     blind = [str(path) for path in probes if _uninspectable(path)]
     if blind:
         return list(dict.fromkeys(blind))
     offences = []
     tstate = _inspect(target)
+    if tstate == "other":
+        try:
+            info = os.lstat(target)
+            snapshot["root"] = (info.st_dev, info.st_ino) if stat.S_ISDIR(info.st_mode) else None
+        except OSError:
+            pass
     if tstate in ("link", "error"):  # a link is what a write would follow; an error cannot be shown clean
         offences.append(str(target))
     for base in dict.fromkeys(bases):
@@ -854,7 +923,7 @@ def reviewer_discovery_offences(target, legacy=()):
             if REVIEWER_BACKUP_NAME.match(entry.name) and _inspect(entry) == "regular":
                 continue  # a timestamped backup `sync` wrote on a previous apply
             offences.append(str(entry))
-    sibling = target.parent / "opencode.json"
+    sibling = parent / "opencode.json"
     if _inspect(sibling) != "absent":
         offences.append(str(sibling))
     existing = target / "opencode.json"
@@ -872,23 +941,26 @@ def reviewer_discovery_offences(target, legacy=()):
         offences.append(str(existing))
     elif states["existing"] == "regular":  # ownership is the recorded hash, or exact B1 bytes when there is no record
         try:
-            current = existing.read_bytes()
+            current = _read_nofollow(str(existing))
         except OSError:
             current = None
         malformed, owned = False, False
         if current is not None:
             if record:  # CANONICAL RECORD: exactly 64 lowercase hex and one newline, compared as BYTES
                 try:
-                    raw = sidecar.read_bytes()
+                    held = _read_nofollow(str(sidecar))
                 except OSError:
-                    raw = None
-                if raw is None:
+                    held = None
+                if held is None:
                     malformed = True
                 else:
+                    raw = held[5]
                     malformed = re.fullmatch(rb"[0-9a-f]{64}\n", raw) is None
-                    owned = not malformed and raw[:-1] == hashlib.sha256(current).hexdigest().encode("ascii")
+                    owned = not malformed and raw[:-1] == hashlib.sha256(current[5]).hexdigest().encode("ascii")
+                    snapshot[REVIEWER_SIDECAR_NAME] = held
             elif states["sidecar"] == "absent":
-                owned = current in legacy  # EXACT B1 bytes only; any other no-sidecar config is refused
+                owned = current[5] in legacy  # EXACT B1 bytes only; any other no-sidecar config is refused
+            snapshot["opencode.json"] = current
         if malformed:  # a noncanonical record names no owner: report the ESCAPED path, never its bytes
             offences.append(str(sidecar))
         elif not owned:
@@ -1156,10 +1228,11 @@ def _require_prompt(owner, agent):
                       "defaults and synthesizes none")
 
 
-def build_reviewer(source_dir, staging, target=None):
+def build_reviewer(source_dir, staging, target=None, approved=None):
     """Derive ONLY the six asi-review-* identities and the provider/model entries they reference into a reviewer root.
     Deliberately not build(): no plugin fork/vendor, no COPY_FILES/COPY_DIRS, no fallback/Astra aliases, no MCP, no skills.
-    Every refusal runs before the first write, so a poisoned canonical config leaves no tree."""
+    Every refusal runs before the first write, so a poisoned canonical config leaves no tree.
+    `approved`, when a dict, receives the discovery snapshot `publish` is then bound to (B3b)."""
     source_dir, staging = Path(source_dir), Path(staging)
     target = Path(target or staging)
     source = json.loads((source_dir / "opencode.json").read_text(encoding="utf-8"))
@@ -1275,7 +1348,7 @@ def build_reviewer(source_dir, staging, target=None):
     _refuse_unsafe_root(staging)
     refuse_unsafe_destination(staging / "opencode.json")
     refuse_unsafe_destination(staging / REVIEWER_SIDECAR_NAME)
-    offences = reviewer_discovery_offences(target, _b1_reviewer_bytes(config))
+    offences = reviewer_discovery_offences(target, _b1_reviewer_bytes(config), approved)
     if offences:
         raise DeriveError("unexpected pre-existing config discovery entries in the reviewer root (remove them; "
                           "the projection owns only opencode.json and its ownership record): " + ", ".join(_render_path([offence]) for offence in offences))
@@ -1432,7 +1505,11 @@ def _unsafe_staged_dir_reason(path):
     return None
 
 
-def _publish_file(src, dest, fresh_mode=None, backup=None, staging_root=None, target_root=None):
+_UNAPPROVED = object()  # `_publish_file` default: no discovery snapshot, the destination is read from disk as before
+
+
+def _publish_file(src, dest, fresh_mode=None, backup=None, staging_root=None, target_root=None, old=_UNAPPROVED,
+                  verify=None, published=None, pin=None):
     """Publish `src` at `dest` with one atomic `os.replace`, staging inside the already-validated target parent.
 
     `publish` validates every destination before the first write, but a link can appear between that pass and this write,
@@ -1453,20 +1530,30 @@ def _publish_file(src, dest, fresh_mode=None, backup=None, staging_root=None, ta
     creates take their staging counterparts' modes (see _create_missing_parent_dirs); existing ones are left untouched.
     -> the (directory, (st_dev, st_ino), final_mode) records created here, for `publish` to finalise once every file is in
     place.
+
+    `old` (B3b) is the approved snapshot of `dest` (None = planned absence, else its `_read_nofollow` tuple): the backup then
+    holds the CAPTURED bytes and mode, never a fresh read of what is on disk now. With a snapshot the publish is `_publish_pinned`:
+    descriptors only, inside the pinned parent from `pin`; each path renamed into place is appended to `published`.
     """
     # Validate BEFORE creating anything: `mkdir(parents=True)` would itself follow a link on any existing ancestor.
     refuse_unsafe_destination(dest)
-    created = _create_missing_parent_dirs(dest.parent, staging_root, target_root)
+    # A reviewer publish (a snapshot) never creates or re-creates the root: it is pinned, or the run refuses.
+    created = _create_missing_parent_dirs(dest.parent, staging_root, target_root) if old is _UNAPPROVED else []
     # Re-check NOW, after the mkdir: a parent created just above, or a link that appeared between the two calls, must be
     # refused here instead of being followed by the rename.
     refuse_unsafe_destination(dest)
     kind = _destination_kind(dest)  # lstat-grade: a link is "other", so its mode is never read through
+    if old is not _UNAPPROVED:  # B3b: the approved snapshot, not the disk, decides what exists and what to back up
+        kind = "absent" if old is None else "file"
     if kind == "file":
-        mode = stat.S_IMODE(dest.lstat().st_mode)
+        mode = stat.S_IMODE(dest.lstat().st_mode) if old is _UNAPPROVED else old[3]
     elif fresh_mode is not None:
         mode = fresh_mode
     else:
         mode = stat.S_IMODE(Path(src).lstat().st_mode)
+    if old is not _UNAPPROVED:
+        _publish_pinned(src, dest, kind, mode, backup, old, verify, published, pin, target_root)
+        return created
     work = Path(tempfile.mkdtemp(prefix=".derive-v2-", dir=str(dest.parent)))
     try:
         staged_new = work / "new"
@@ -1483,6 +1570,134 @@ def _publish_file(src, dest, fresh_mode=None, backup=None, staging_root=None, ta
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return created
+
+
+def _publish_pinned(src, dest, kind, mode, backup, old, verify, published, pin, target_root):
+    """B3b: publish one reviewer file with DESCRIPTORS ONLY, inside the pinned root (`pin["fd"]`).
+
+    The work dir is created inside the pinned inode (`mkdir` with dir_fd), each leaf is staged through the work dir's
+    descriptor and kept open, and before each rename `verify()` (root and unpublished files) and `check_staged` (work dir,
+    leaf identity, link count and bytes) must hold. The rename is `os.replace(leaf, name, src_dir_fd=work_fd,
+    dst_dir_fd=root_fd)`: both operands are descriptors, so a replacement tree can supply neither the content nor the place
+    it lands. The leaves are the SNAPSHOT bytes for the backup (owner-only: the snapshot cannot carry the original's
+    ACL/xattrs, so group and other bits are never granted) and the staged file's bytes for the new file."""
+    if Path(dest.parent) != Path(target_root):  # a basename rename is only valid against the named root's own pin
+        raise DeriveError(f"{_render_path([dest])} is not directly under the pinned root")
+    root_fd = pin.get("fd")
+    if root_fd is None:  # a bare basename with no descriptor would resolve against the caller's cwd
+        raise DeriveError(f"no pinned directory for {_render_path([dest])}; nothing was published")
+    leaves = {"new": (Path(src).read_bytes(), mode)}
+    steps = [("new", dest)]
+    if backup is not None and kind == "file":
+        leaves["old"] = (old[5], old[3] & 0o700)
+        steps.insert(0, ("old", backup))
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    work_name = work_fd = work_id = None
+    staged = {}  # leaf -> (fd, (st_dev, st_ino), expected bytes)
+
+    def ident(info):
+        return (info.st_dev, info.st_ino)
+
+    def check_staged(leaf):
+        fd, leaf_id, data = staged[leaf]
+        try:
+            fine = (ident(os.lstat(work_name, dir_fd=root_fd)) == work_id and ident(os.lstat(leaf, dir_fd=work_fd)) == leaf_id
+                    and os.fstat(fd).st_nlink == 1 and os.pread(fd, len(data) + 1, 0) == data)
+        except OSError:
+            fine = False
+        if not fine:
+            raise DeriveError(f"staged file for {_render_path([dest])} changed before publish; nothing further was published")
+    try:
+        for _ in range(16):
+            work_name = ".derive-v2-" + secrets.token_hex(8)
+            try:
+                os.mkdir(work_name, 0o700, dir_fd=root_fd)
+                break
+            except FileExistsError:
+                work_name = None
+        if work_name is None:
+            raise DeriveError("could not create a work directory inside the reviewer root")
+        work_fd = os.open(work_name, flags, dir_fd=root_fd)
+        work_id = ident(os.fstat(work_fd))
+        for leaf, (data, leaf_mode) in leaves.items():
+            fd = os.open(leaf, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, leaf_mode, dir_fd=work_fd)
+            staged[leaf] = (fd, ident(os.fstat(fd)), data)
+            os.fchmod(fd, leaf_mode)  # the umask must not change it
+            view, done = memoryview(data), 0
+            while done < len(data):
+                done += os.write(fd, view[done:])
+            os.fsync(fd)
+        for leaf, final in steps:
+            verify()
+            check_staged(leaf)
+            # The intended behaviour: a root detached just BEFORE this rename and one detached just AFTER it leave the same
+            # end state (the approved bytes in the approved inode), and the after-case can never be prevented, so the
+            # before-case is REPORTED after the fact below, not refused. Every path-resolved operand would let a
+            # replacement tree supply the content or the place it lands (522a7fe published a decoy into the named root);
+            # only fd/fd keeps unverified content out of every tree. RESIDUAL: POSIX has no compare-and-swap rename, so a
+            # same-UID process can still change `dest` between the checks and the rename; outside derive's control (B3c).
+            try:
+                os.replace(leaf, final.name, src_dir_fd=work_fd, dst_dir_fd=root_fd)
+            except OSError as err:
+                verify([])  # a detached or replaced root is reported as such, with what was already published
+                raise DeriveError(f"renaming {_render_path([final])} failed ({err.strerror}); nothing further was published") from None
+            published.append(final)
+            try:
+                verify([])  # the root must still be the pinned directory
+            except DeriveError:
+                raise DeriveError(f"{_render_path([final])} was already published into the pinned root, which was moved away "
+                                  f"from {_render_path([target_root])} during publish; the pair may be inconsistent") from None
+    except OSError as err:  # staging failed (for instance the root vanished): refuse, with the accurate late message
+        verify()
+        raise DeriveError(f"staging for {_render_path([dest])} failed ({err.strerror})") from None
+    finally:
+        # Cleanup deletes only what this run PROVABLY created, with every descriptor held open until the end. Straight
+        # before EACH mutation (a leaf unlink, the rmdir) the work name under the pinned root must still lstat to `work_id`
+        # and the named root must still lstat to the pin; the leaf must still be its staged inode. Once an attachment check
+        # fails nothing more is mutated and the rest is reported as left behind. The gap between a check and its syscall
+        # remains: POSIX has no compare-and-swap unlink (B3c, non-CAS).
+        left = []
+
+        def attached():
+            try:
+                return (ident(os.lstat(work_name, dir_fd=root_fd)) == work_id and ident(os.lstat(target_root)) == pin["ident"])
+            except (OSError, KeyError, TypeError):
+                return False
+        leaf_ids = {leaf: record[1] for leaf, record in staged.items()}
+        mutating = work_fd is not None
+        if mutating:
+            for leaf in leaves:
+                try:
+                    here = ident(os.stat(leaf, dir_fd=work_fd, follow_symlinks=False))
+                except OSError:
+                    continue  # already gone (renamed into place)
+                mutating = mutating and attached()
+                if mutating and here == leaf_ids.get(leaf):
+                    try:
+                        os.unlink(leaf, dir_fd=work_fd)
+                        continue
+                    except OSError:
+                        pass
+                left.append(leaf)
+        removed = False
+        if mutating and attached():
+            try:
+                os.rmdir(work_name, dir_fd=root_fd)
+                removed = True
+            except OSError:
+                pass
+        still_attached = work_id is not None and attached()
+        for fd, _ident, _data in staged.values():  # closed last: the identity comparisons above need them held
+            os.close(fd)
+        if work_fd is not None:
+            os.close(work_fd)
+        failing = sys.exc_info()[1]
+        if work_id is not None and not removed and isinstance(failing, DeriveError):
+            if still_attached:
+                where = ", ".join(_render_path([Path(target_root) / work_name / leaf]) for leaf in left) or _render_path([Path(target_root) / work_name])
+                failing.args = (f"{failing}; left in place: {where}",)
+            else:  # the work dir no longer sits where it was made: its old path is not where anything is
+                failing.args = (f"{failing}; left in place in a work directory moved during publish (location unknown)",)
 
 
 def _claim_path(path):
@@ -1525,7 +1740,17 @@ def _overlapping_publish_paths(planned):
     return "; ".join(refusals) or None
 
 
-def publish(pairs, apply, stamp=None, fresh_mode=None, mirror_dirs=False):
+def publish(pairs, apply, stamp=None, fresh_mode=None, mirror_dirs=False, approved=None):
+    """See `_publish`. Owns the pinned-parent descriptor of a reviewer run (B3b) and closes it on every exit."""
+    pin = {}
+    try:
+        return _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin)
+    finally:
+        if pin.get("fd") is not None:
+            os.close(pin["fd"])
+
+
+def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
     """Plan EVERY destination of the run in one preflight, then publish it: one stamp, one refusal point.
 
     `pairs` is [(staging_root, target_root)] for every tree the run publishes into (the primary V2 root, the computed
@@ -1552,8 +1777,37 @@ def publish(pairs, apply, stamp=None, fresh_mode=None, mirror_dirs=False):
     Nothing is deleted: a destination the staging tree does not carry is left alone. Each publish is executed by
     `_publish_file`, which stages inside its own destination parent because `os.replace` requires the same filesystem -
     one shared temp dir would break across trees or mounts - and which takes its backup path FROZEN from this plan.
+
+    `approved` (B3b, reviewer only, one pair) is the discovery snapshot of the two owned files. It is re-verified through
+    `_verify_approved` before planning, before the no-op decisions, and before each write; the no-op test and the backup use
+    its CAPTURED bytes and modes, so a pair that matches only now is never an approved replacement.
     """
     stamp = stamp or datetime.now().strftime("%Y%m%dT%H%M%S.%f")
+    written = []  # paths already renamed into place by this run (the reviewer pair), escaped in a late refusal
+
+    owned = [name for name in approved if name != "root"] if approved is not None else []
+
+    def check(names=None):
+        """Verify `names`, by default EVERY approved file this run has not yet published (skipped ones included)."""
+        if approved is None:
+            return
+        if names is None:
+            done = {path.name for path in written}
+            names = [name for name in owned if name not in done]
+        try:
+            _verify_approved(pairs[0][1], approved, names, pin)
+        except DeriveError as err:
+            if written:
+                raise DeriveError(f"{err}; already published: {', '.join(_render_path([path]) for path in written)}; the "
+                                  "pair may be inconsistent until the next derive run, which fails closed") from None
+            raise DeriveError(f"{err}; nothing was published") from None
+    if approved is not None:
+        if approved["root"] is not None:
+            _pin_root(pairs[0][1], approved["root"], pin)  # the one pin: the inode discovery saw
+        elif not apply:
+            pin["dry"] = True  # nothing exists and nothing is written
+        if "fd" in pin or pin.get("dry"):  # an absent root is pinned after this run's own mkdir, below
+            check()
     planned, refusals, directories = [], [], []
     for staging, target in pairs:
         for rel in files(staging):
@@ -1563,6 +1817,8 @@ def publish(pairs, apply, stamp=None, fresh_mode=None, mirror_dirs=False):
                 refusals.append(reason)
                 continue
             kind = _destination_kind(dest)  # lstat-grade: a link is "other", so it is replaced not followed
+            if approved is not None:  # B3b: the APPROVED snapshot plans the backup, never a transient live state
+                kind = "absent" if approved[dest.name] is None else "file"
             backup = None
             if kind == "file":  # only a replaced file gets a backup beside it, and only the PLAN may name it
                 backup = dest.with_name(dest.name + ".bak-" + stamp)
@@ -1593,7 +1849,15 @@ def publish(pairs, apply, stamp=None, fresh_mode=None, mirror_dirs=False):
         # installed in one last pass, deepest-first. Only directories this run CREATES are finalised; one that already
         # existed keeps its own mode whatever it is (see the docstring above).
         for staging, target in pairs:
-            pending_dirs += _create_missing_parent_dirs(Path(target), Path(staging), Path(target))
+            if approved is not None and approved["root"] is not None:
+                continue  # a pinned root is never re-created
+            created = _create_missing_parent_dirs(Path(target), Path(staging), Path(target))
+            pending_dirs += created
+            if approved is not None:  # the one pin for a root absent at discovery: the inode this run's mkdir created
+                mine = [record for record in created if Path(record[0]) == Path(target)]
+                if not mine:
+                    raise DeriveError(f"reviewer root {_render_path([target])} was not created by this run (it appeared after discovery)")
+                _pin_root(target, mine[0][1], pin)
         for directory, _planned, mode in directories:
             reason = _unsafe_staged_dir_reason(directory)  # lstat-grade: re-checked next to the write
             if reason is not None:
@@ -1601,18 +1865,28 @@ def publish(pairs, apply, stamp=None, fresh_mode=None, mirror_dirs=False):
             if not os.path.lexists(directory):  # existence decided BEFORE the mkdir: never chmod another run's directory
                 directory.mkdir(mode=0o700)
                 pending_dirs.append(_dir_identity(directory, mode))
+    check()
     entries = []
     for entry in planned:
         src, dest, _staging, _target, kind, _backup = entry
-        if kind == "file" and dest.read_bytes() == src.read_bytes():
+        if approved is not None:
+            kind = "absent" if approved[dest.name] is None else "file"
+            if kind == "file" and approved[dest.name][5] == src.read_bytes():
+                continue  # identical to the APPROVED bytes: no write, no backup
+        elif kind == "file" and dest.read_bytes() == src.read_bytes():
             continue  # identical bytes: no write, and so no backup either
         entries.append(entry)
-    for src, dest, staging, target, kind, backup in entries:
+    for index, (src, dest, staging, target, kind, backup) in enumerate(entries):
         action = "replace" if kind == "file" else "write"
-        print(f"[derive-v2] {'would ' if not apply else ''}{action} {dest}")
+        print(f"[derive-v2] {'would ' if not apply else ''}{action} {_render_path([dest]) if approved is not None else dest}")
         if apply:
-            pending_dirs += _publish_file(src, dest, fresh_mode=fresh_mode, backup=backup,
-                                          staging_root=staging, target_root=target)
+            old = _UNAPPROVED
+            if approved is not None:
+                check()
+                old = approved[dest.name]
+            pending_dirs += _publish_file(src, dest, fresh_mode=fresh_mode, backup=backup, staging_root=staging,
+                                          target_root=target, old=old, verify=check, published=written,
+                                          pin=pin)
     if apply:
         # Only now: every directory this run CREATED takes its staged mode, DEEPEST-FIRST (children before parents) so a
         # directory its own mode leaves read-only has already received its files and its own finalisation. The mode is
@@ -1719,12 +1993,13 @@ def main(argv=None):
                 # R-H1: `--out` stages into a temporary directory and publishes through `publish`/`_publish_file`, exactly
                 # like `--target`. Writing in place would truncate the destination and follow a final-component link, so a
                 # `--out` onto a symlinked opencode.json could write through it; the publish path refuses the link instead.
-                notes = build_reviewer(args.source, tmp, Path(chosen))
+                approved = {}
+                notes = build_reviewer(args.source, tmp, Path(chosen), approved)
                 for line in notes:
                     print(f"[derive-v2] note: {line}")
                 # A reviewer config root holds review credentials' shape and is secret-adjacent, so a file created where
                 # nothing existed is written 0600 instead of inheriting 0644 from the staging copy under umask 022.
-                publish([(tmp, Path(chosen))], True if args.out else args.apply, fresh_mode=0o600)
+                publish([(tmp, Path(chosen))], True if args.out else args.apply, fresh_mode=0o600, approved=approved)
             print(f"[derive-v2] ok: reviewer projection staged in {chosen} (six identities, seven neutralized built-ins and a wildcard; no plugins, mcp, prompts or skills)")
             return 0
         except DeriveError as err:
