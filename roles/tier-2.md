@@ -18,6 +18,7 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
 - Merge the repository's worktrees and branches (D35): from its own checkout, never inside one another live session is using. Conflicts, regenerated files and re-pinned digests are Tier 2's to resolve and verify.
 - Create V2 worktrees only under `~/ai-workspace/worktrees/<project>/` (D36), the root the sandbox can reach.
 - Tier 2 owns all Engram writes, at phase boundaries only (D23).
+- Approve its own recommended adjustments without asking the owner (owner rule, 26/11/26): fix rounds on review findings, moving findings to a later slice or the activation checklist, size extensions, routing, re-reviews and advisor-ladder escalations. Record each decision and its reason in the report and `STATE.md`. Commits, merges, installs, restarts, live config, prompts beyond `sandbox_apply` and result install, product, consent and protected-path decisions, peak exceptions and manual restores stay with the owner.
 
 ## Delegating
 
