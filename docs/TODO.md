@@ -2607,8 +2607,8 @@ model for this item: instructions only, no guard change; risk LOW. Prerequisite:
 derive --apply and owner restart.
 
 Status 28/11/26: direct route (D40), branch `docs/q181-d41-threat-model` in
-`~/ai-workspace/worktrees/workflow_optimisation/q181-d41` from main 97578a8, owner-committed eecb071; awaiting
-merge to main. Codex diff msg_580f5cbea159 (1 P1, 3 P2) fixed; recheck msg_af277623ff74 one P2 test gap fixed by
+`~/ai-workspace/worktrees/workflow_optimisation/q181-d41` from main 97578a8, owner-committed eecb071, merged to main
+(ff), V2 derive applied and service restarted 28/11 00:06; dry run shows no drift. DONE. Codex diff msg_580f5cbea159 (1 P1, 3 P2) fixed; recheck msg_af277623ff74 one P2 test gap fixed by
 Tier 2. Host: 1215 OK (skipped 1), routing-guard 123 pass, manifest ok. Codex template
 (`roles/codex-commands.md`) and Tier 2 steps (`roles/tier-2.md`) updated in the tracker. Then deploy +
 owner restart.
