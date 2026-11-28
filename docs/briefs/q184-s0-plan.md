@@ -1,58 +1,79 @@
-# Q184 S0: V2 independence from V1 state (Tier 2 initial plan, 28/11/26)
+# Q184 S0: V2 independence from V1 state (Tier 2 initial plan, rev 2, 28/11/26)
 
 Repository: workflow (`~/ai-workspace/workflow_optimisation-main`, main `2862c3b`).
-Inventory: tracker `docs/inventories/q184-v1-removal.md`.
+Inventory: tracker `docs/inventories/q184-v1-removal.md`. Rev 2 folds in the Opus plan review
+(verdict REVISE; claims spot-checked by Tier 2 on the host).
 
 **Threat model (owner accepted 28/11/26):** in scope, accidental breakage of the live V2 stack
 (derive, verifier, plugins) and loss of a working rollback; V2's known-good point is the rollback, so
-the unit must leave V2 derive and verify green. Out of scope: hostile actors, multi-user or enterprise
+each unit must leave V2 derive and verify green. Out of scope: hostile actors, multi-user or enterprise
 concerns. Findings beyond it go under OUT_OF_SCOPE and do not block.
 
 **Risk:** high (verifier gating, derive inputs, digest pin). Route: lean (master plans, Codex reviews
-the plan, one writer, `gentle-ai-verify-lean`, Codex diff review). Budget: under ~400 authored lines.
+the plan, one writer, `gentle-ai-verify-lean`, Codex diff review). Two units, each under ~400 authored lines.
 
 ## Outcome
 
-After S0, V2 derive (`scripts/derive-v2-config.py --apply`) and the V2 verifier run correctly with
-the V1 tree (`~/.config/opencode`) and the V1 binary absent. No V1 code is removed in S0; V1 branches
-stay as they are, so S0 is purely additive or redirecting on the V2 path.
+After S0, V2 derive and the V2 verifier never read or write the V1 *config* (`~/.config/opencode`
+`opencode.json`, `tui.json`, `plugins/` mirror, `commands/`) and never run the V1 binary. No V1 code
+is removed; the V1 branches keep working when V1 is selected explicitly.
 
-## Changes
+Three assets under `~/.config/opencode` are **not** V1 config and stay where they are in S0, each read
+through one named setting so S4 can re-home it: the gentle-ai skills dir (`skills/`, which
+`gentle-ai sync` still writes for agent `opencode`), the rate-limit fork
+(`plugins/opencode-rate-limit-fallback-mapped`, local git, no remote, head `94a04fb`), and
+`github-review.env` (read by the V2 unit drop-in, `changesets/opencode-v2-units/github-review.conf:2`).
 
-1. **Skills.** `derive-v2-config.py:134-162` copies gentle-ai skills `work-unit-commits` and
-   `chained-pr` from the live V1 root. Carry them in `global-config/skills/` (repo-owned copy, with
-   their source recorded) so derive never needs the V1 root for them. Keep the existing refusal when a
-   required skill is missing everywhere.
-2. **`{file:./x}` refs.** `derive-v2-config.py:168-183`, `:438` may resolve refs from the live V1 root.
-   Resolve from `global-config/` only; a ref that exists only in the V1 root becomes a derive error.
-3. **Major detection.** `verify/21-opencode-major.sh:5-24` reads `opencode --version`, which is V1 on
-   this host. Prefer `opencode2 --version` when present; with neither binary, stop with a typed error
-   on V2-only hosts rather than behaving as V1. `WORKFLOW_VERIFY_OPENCODE_MAJOR` override stays.
-   (Whether unknown should still mean V1 until S1 is a planning question for the master; S1 removes V1.)
-4. **Verifier reads of V1 files on the V2 path** (each redirected to V2 state, V1 branch untouched):
-   - `write_cache_prune_approval` (`verify/30-recover-config.sh:1-59`, caller `62:9`) reads
-     `$OPENCODE_CONFIG_FILE` and `$TUI_CONFIG_FILE`.
-   - probe-list extraction (`verify/59:113-118`) reads the runtime-agent checker copy written by V1
-     module 42 (`42:1`).
-   - `CAN_RUNTIME_PROBE` gating (`verify/59:34`) is fed by the V1 health-plugin re-check
-     (`57:361-375`, `$SELF_SHA` from `57:40`, `$HEALTH_PLUGIN_DEPLOYED` from `10:84`).
-   - retired-model grep (`verify/50:183-190`) reads `$OPENCODE_CONFIG_FILE` unguarded.
-5. **Health plugin verifier path.** `global-config/plugins/workflow-health-check.ts:84` points at the
-   stale checkout `~/ai-workspace/workflow_optimisation`. Point the V2 launch at the deployable source,
-   consistent with how `21-opencode-major.sh:27-36` derives the V2 workspace (absorbs cancelled Q143).
-6. Regenerate the manifest and pin (`python3 scripts/verifier_manifest.py update`).
+## S0a: derive (`scripts/derive-v2-config.py`)
+
+1. **gentle-ai skills** (`:134-162`, `:437`): do not vendor (a repo copy would win at `:145-146` and
+   freeze V2 against gentle-ai updates). Read from the gentle-ai skills dir first; fall back to the
+   existing copy in the V2 target root with a note; refuse only when neither has the skill.
+2. **`{file:./x}` refs** (`:168-183`, `:438`): resolve from `global-config/` only (dormant today:
+   all three refs exist in the repo).
+3. **Rate-limit fork** (`:411-418`, plugin entry `global-config/opencode.json:2857`): the source path
+   becomes one named setting (default unchanged) instead of being derived from the V1 root.
+
+## S0b: verifier
+
+4. **Major detection** (`verify/21-opencode-major.sh:5-24`): the override wins; else if
+   `$V2_BASE_DIR/prefix/node_modules/.bin/opencode --version` reports 2, set major 2 and put that
+   directory first on PATH (so `oc-probe.sh`, `59:36`, `61:7` run V2); else if `opencode` on PATH
+   reports 1, major 1; else exit 2 with `OPENCODE_MAJOR_UNKNOWN`. Never treat unknown as V1. Do not
+   use `~/.local/bin/opencode2` (attach wrapper). A V1 rollback run then needs
+   `WORKFLOW_VERIFY_OPENCODE_MAJOR=1`: record it in the rollback docs.
+5. **Module 57 on V2** (`57:51-212` unguarded): stop copying plugins into the V1 `$PLUGINS_DIR`
+   (`:79`, `:97`, `:129`, `:151`), the load check there (`:158`) and the lock removal (`:206`) when
+   major is 2; feed `CAN_RUNTIME_PROBE` (`57:361-375`) from V2 state, not `$PLUGINS_DIR`
+   (`10:40`, `10:84`).
+6. **Smaller V2 reads of V1 state:** retired-model grep (`50:183-190`) reads `$RUNTIME_CONFIG_FILE`
+   on V2; `20-helpers.sh:134` advisory load check and `55:70` `$COMMANDS_DIR` (`10:38`) skip or
+   use V2 paths on V2.
+7. Regenerate manifest and pin (`python3 scripts/verifier_manifest.py update`).
+
+## Dropped from S0 (with reason)
+
+- `write_cache_prune_approval` (`30:1-59`): unreachable on V2 (`59:173` skips, `62:5` exits before
+  `62:9`) and its output has no V2 reader. S1/S3.
+- Probe-list extraction via module 42 (`59:113-118`): code coupling to a repo file, not V1 state. S1.
+- Health plugin `VERIFY_SCRIPT` (`workflow-health-check.ts:84`): `setupV2` launches only with
+  `WORKFLOW_HEALTH_CHECK_V2=1` (`:308`), which the V2 unit does not set; the path is shared with
+  `serverV1`. S2.
 
 ## Verification (Tier 2 on the host)
 
 - `python3 -m unittest discover -s tests`, `HOME="$(mktemp -d)" bun test tests/routing-guard`,
   `python3 scripts/verifier_manifest.py check`.
-- New tests per change, each with a positive control: derive with a fixture V1 root absent succeeds
-  and carries both skills; a `{file:}` ref present only in a fixture V1 root fails derive; major
-  detection picks V2 when both binaries exist (fixture PATH); each of the four verifier reads uses V2
-  paths under `OC_MAJOR=2` with fixture V1 files absent.
-- Live: derive dry-run against the real target reports no drift beyond the two skills' source note;
-  the V2 verifier run passes.
+- Tests set `WORKFLOW_VERIFY_V2_BASE_DIR` (the `10:72` default points at the real install).
+- New tests with positive controls: derive with a fixture V1 config absent succeeds; skills fall
+  back to the V2 root copy and refuse when both are missing; a `{file:}` ref only in a fixture V1
+  root fails; fork path setting honoured; detection picks 2 from a fixture V2 prefix with a V1
+  `opencode` on PATH, picks 1 only by override or with no V2 prefix, exits 2 when neither; module 57
+  writes nothing under a fixture V1 dir on V2; retired-model grep reads the V2 file.
+- Live: derive dry-run shows no drift; a bare V2 verifier run passes and touches nothing under
+  `~/.config/opencode` (mtime check before/after).
 
-## Not in S0
+## S4 additions (owner host cleanup, later)
 
-Removing any V1 branch, module, plugin `server` export, test or doc (S1-S3); host cleanup (S4).
+Re-home the gentle-ai skills dir (or point gentle-ai at V2), the rate-limit fork and
+`github-review.env` before archiving `~/.config/opencode`.
