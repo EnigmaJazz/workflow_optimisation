@@ -71,6 +71,9 @@ else
     CAN_RUNTIME_PROBE=0
   fi
 
+  if [ "${OC_MAJOR:-0}" = "2" ]; then
+    echo "   info: deployed workflow-health-check.ts mirror repair skipped on V2; derive and section 0 own the V2 plugin tree"
+  else
   if [ "$SOURCE_PIN" = "$SELF_SHA" ] && grep -q 'WORKFLOW_HEALTH_CHECK_PROBE' "$HEALTH_PLUGIN_SOURCE"; then
     if [ -f "$HEALTH_PLUGIN_DEPLOYED" ] && cmp -s "$HEALTH_PLUGIN_SOURCE" "$HEALTH_PLUGIN_DEPLOYED"; then
       echo "   ok: workflow-health-check.ts mirror is current"
@@ -84,8 +87,14 @@ else
       fi
     fi
   fi
+  fi
 fi
 
+# The V1 mirror surface below (routing guard, plugin library tree, Astra and the factory probes) is V1 state: on V2 the
+# plugins live in the V2 config root, which section 0's derive owns and section 6's sandbox check compares there.
+if [ "${OC_MAJOR:-0}" = "2" ]; then
+  echo "   info: V1 routing-guard, plugin-library and Astra mirrors are not written on V2; derive and section 0 own the V2 plugin tree"
+else
 # New runtime routing guard: reviewed workspace copy is authoritative.
 if [ ! -f "$ROUTING_GUARD_SOURCE" ]; then
   fail "routing guard source missing: $ROUTING_GUARD_SOURCE"
@@ -158,7 +167,11 @@ else
     check_plugin_loads "$PLUGINS_DIR" factory
   fi
 fi
+fi
 
+if [ "${OC_MAJOR:-0}" = "2" ]; then
+  echo "   info: V1 obsolete-tiering and auto-update-lock checks skipped on V2"
+else
 # The superseded model-tiering plugin must remain disabled. Having both active
 # would create overlapping mutations/diagnostics at the task hook boundary.
 if [ -e "$OLD_TIERING_PLUGIN_ACTIVE" ]; then
@@ -210,7 +223,11 @@ else
     fi
   fi
 fi
+fi
 
+if [ "${OC_MAJOR:-0}" = "2" ]; then
+  echo "   info: V1 secure-runtime-generation check skipped on V2"
+else
 # Disk configuration is only the desired state. OpenCode and updater plugins
 # may atomically rewrite or merely touch unchanged files during startup, making
 # mtime > service-start permanently true. Bind file content hashes to a systemd
@@ -356,17 +373,25 @@ PY_RUNTIME_WITNESS
     fi
   fi
 fi
+fi
+
+# The probe below re-checks the deployed health plugin the running OpenCode loads. V2 loads it from its own config
+# root, so read that copy on major 2 instead of the V1 mirror this section no longer repairs there.
+RUNTIME_HEALTH_PLUGIN="$HEALTH_PLUGIN_DEPLOYED"
+if [ "${OC_MAJOR:-0}" = "2" ]; then
+  RUNTIME_HEALTH_PLUGIN="$V2_CONFIG_ROOT/plugins/workflow-health-check.ts"
+fi
 
 # Re-check the deployed health plugin before permitting a nested OpenCode probe.
 if [ "$CAN_RUNTIME_PROBE" -eq 1 ]; then
-  if [ ! -f "$HEALTH_PLUGIN_DEPLOYED" ]; then
+  if [ ! -f "$RUNTIME_HEALTH_PLUGIN" ]; then
     fail "deployed workflow-health-check.ts missing"
     CAN_RUNTIME_PROBE=0
-  elif ! grep -q 'WORKFLOW_HEALTH_CHECK_PROBE' "$HEALTH_PLUGIN_DEPLOYED"; then
+  elif ! grep -q 'WORKFLOW_HEALTH_CHECK_PROBE' "$RUNTIME_HEALTH_PLUGIN"; then
     fail "deployed workflow-health-check.ts lacks recursion guard; runtime probe skipped safely"
     CAN_RUNTIME_PROBE=0
   else
-    DEPLOYED_PIN=$(read_verify_script_pin "$HEALTH_PLUGIN_DEPLOYED" 2>/dev/null || true)
+    DEPLOYED_PIN=$(read_verify_script_pin "$RUNTIME_HEALTH_PLUGIN" 2>/dev/null || true)
     if [ "$DEPLOYED_PIN" != "$SELF_SHA" ]; then
       fail "deployed workflow-health-check.ts pins a different verifier digest; runtime probe skipped safely"
       CAN_RUNTIME_PROBE=0

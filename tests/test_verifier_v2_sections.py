@@ -1,4 +1,7 @@
 import json
+import os
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -125,5 +128,153 @@ class ManifestHasNoBytecode(unittest.TestCase):
     def test_manifest_has_no_python_bytecode_row(self):
         source = (REPO / "verify-workflow.sh").read_text(); block = source[source.index("# BEGIN VERIFY_MODULES"):source.index("# END VERIFY_MODULES")]
         self.assertIn('"checkers/v2-runtime-config.py ', block); self.assertNotIn("__pycache__", block); self.assertNotIn(".pyc", block)
+
+TEST_SHA = "a" * 64
+WRONG_SHA = "b" * 64
+ASTRA_MARKERS = ("SOL_MODEL = \"openai/gpt-6.2-sol\"", "ASTRA_MODEL = \"openai/gpt-6.2-astra\"", "ASTRA_SUFFIX = \"-astra\"",
+                 "isImplementationRoute", "systematic-implementer", "bug-reproduction-validator")
+
+
+def plugin_text(pin, probe):
+    guard = "const GUARD = 'WORKFLOW_HEALTH_CHECK_PROBE'" if probe else "const GUARD = 'none'"
+    return f'const VERIFY_SCRIPT_SHA256 = "{pin}";\n{guard}\n'
+
+
+class SectionSixPluginMirrors(unittest.TestCase):
+    """Section 57 on major 2 must leave the V1 tree untouched and read the V2 deployed health plugin."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.ws, self.v1, self.v2 = self.root / "workspace", self.root / "v1", self.root / "v2"
+        self.home, self.shim, self.tmp = self.root / "home", self.root / "bin", self.root / "tmp"
+        for path in (self.ws / "global-config/plugins/lib", self.ws / "tests/routing-guard", self.v1 / "plugins/lib",
+                     self.v2 / "plugins", self.home, self.shim, self.tmp):
+            path.mkdir(parents=True, exist_ok=True)
+        (self.ws / "global-config/plugins/systematic-routing-guard.ts").write_text("guard\n")
+        (self.ws / "global-config/plugins/astra-sol-upgrade.ts").write_text("\n".join(ASTRA_MARKERS) + "\n")
+        (self.ws / "global-config/plugins/lib/helper.ts").write_text("helper\n")
+        for name in ("sandbox-tools.ts", "routing-guard.ts", "reviewer-relay-transport.ts", "lib/broker-client.ts",
+                     "lib/host-tool-approval.ts"):
+            (self.v1 / "plugins" / name).write_text("plugin\n")
+        for name in ("bun", "systemctl"):
+            (self.shim / name).write_text("#!/bin/sh\nexit 0\n")
+            (self.shim / name).chmod(0o755)
+
+    def v1_files(self):
+        """Path and bytes of every entry, so a V2 run that overwrites an existing V1 file is caught, not only one that adds a file."""
+        return {str(p.relative_to(self.v1)): (p.read_bytes() if p.is_file() else None) for p in sorted(self.v1.rglob("*"))}
+
+    def build(self, *, major, source_pin=TEST_SHA, source_probe=True, v1_pin=TEST_SHA, v1_probe=True,
+              v2_pin=TEST_SHA, v2_probe=True):
+        if source_pin is not None:
+            (self.ws / "global-config/plugins/workflow-health-check.ts").write_text(plugin_text(source_pin, source_probe))
+        (self.v1 / "plugins/workflow-health-check.ts").write_text(plugin_text(v1_pin, v1_probe))
+        (self.v2 / "plugins/workflow-health-check.ts").write_text(plugin_text(v2_pin, v2_probe))
+        self.before = self.v1_files()
+        # V2 only: a nonexistent repo keeps the sandbox check off the real checkout. V1 gets an explicit empty value, which
+        # 10-env.sh keeps empty for SANDBOX_INTEGRATION_REPO, so V1's source comparison stays off as on the baseline.
+        sandbox_repo = shlex.quote(str(self.root / "no-sandbox-repo")) if major == 2 else "''"
+        script = f"""set -u
+export WORKFLOW_VERIFY_WORKSPACE={shlex.quote(str(self.ws))}
+export WORKFLOW_VERIFY_OPENCODE_CONFIG_DIR={shlex.quote(str(self.v1))}
+export WORKFLOW_VERIFY_V2_BASE_DIR={shlex.quote(str(self.root))}
+export WORKFLOW_VERIFY_V2_CONFIG_ROOT={shlex.quote(str(self.v2))}
+export WORKFLOW_VERIFY_SANDBOX_REPO={sandbox_repo}
+export WORKFLOW_VERIFY_SECURE_RUNTIME_WITNESS={shlex.quote(str(self.root / "witness.json"))}
+export HOME={shlex.quote(str(self.home))}
+export TMPDIR={shlex.quote(str(self.tmp))}
+source {shlex.quote(str(REPO / "verify/10-env.sh"))}
+OC_MAJOR={major}
+VERIFY_MODULE_DIR={shlex.quote(str(REPO / "verify"))}
+CAN_RUNTIME_PROBE=1
+TEST_SELF_SHA={TEST_SHA}
+sha256_file() {{ printf '%s\\n' "$TEST_SELF_SHA"; }}
+command_exists() {{ command -v "$1" >/dev/null 2>&1; }}
+read_verify_script_pin() {{ sed -nE 's/.*VERIFY_SCRIPT_SHA256[^0-9a-f]*([0-9a-f]{{64}}).*/\\1/p' "$1" | head -1; }}
+check_plugin_loads() {{ printf 'PLUGIN_LOADS_CALLED %s %s\\n' "$1" "${{2:-}}"; }}
+fail() {{ FAIL=1; FAIL_MESSAGES+=("$*"); printf 'FAIL:%s\\n' "$*"; }}
+repair_note() {{ AUTO_REPAIRED=1; printf 'REPAIR:%s\\n' "$*"; }}
+skip() {{ SKIPPED_MESSAGES+=("$*"); printf '   SKIPPED (V2: %s)\\n' "$*"; }}
+source {shlex.quote(str(REPO / "verify/57-section-6-plugin-mirrors.sh"))}
+printf 'RESULT FAIL=%s SKIPS=%s\\n' "$FAIL" "${{#SKIPPED_MESSAGES[@]}}"
+"""
+        env = {k: v for k, v in os.environ.items() if not k.startswith("WORKFLOW_VERIFY_")}
+        env.update(PATH=f"{self.shim}:{env.get('PATH', '')}")
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+
+    def test_t3_v2_writes_nothing_into_the_v1_tree_and_does_not_fail_on_v1_state(self):
+        # A stale V1 health copy: the V1 repair path would overwrite it with the source, so a leaked repair changes its bytes.
+        result = self.build(major=2, v1_pin=WRONG_SHA)
+        self.assertIn("RESULT FAIL=0 SKIPS=0", result.stdout)
+        self.assertEqual(self.v1_files(), self.before, "a V2 run must not write into the V1 tree")
+        self.assertNotIn("SKIPPED (V2:", result.stdout)
+        for message in ("mirror repair skipped on V2", "routing-guard, plugin-library and Astra mirrors are not written on V2",
+                        "obsolete-tiering and auto-update-lock checks skipped on V2", "secure-runtime-generation check skipped on V2"):
+            self.assertIn(message, result.stdout)
+
+    def test_t3b_every_retained_guard_reads_the_v2_deployed_copy(self):
+        result = self.build(major=2, v2_pin=WRONG_SHA, v1_pin=WRONG_SHA, v1_probe=False)
+        self.assertIn("RESULT FAIL=1", result.stdout)
+        self.assertIn("pins a different verifier digest", result.stdout)
+        self.assertNotIn("lacks recursion guard", result.stdout)
+        result = self.build(major=2, v2_probe=False, v1_pin=WRONG_SHA, v1_probe=True)
+        self.assertIn("RESULT FAIL=1", result.stdout)
+        self.assertIn("lacks recursion guard", result.stdout)
+        self.assertNotIn("pins a different verifier digest", result.stdout)
+
+    def test_t5_v1_missing_health_source_still_runs_the_routing_lib_and_astra_surface(self):
+        result = self.build(major=1, source_pin=None)
+        failures = [line for line in result.stdout.splitlines() if line.startswith("FAIL:")]
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("health plugin source missing", failures[0])
+        self.assertIn("RESULT FAIL=1", result.stdout)
+        self.assertIn("PLUGIN_LOADS_CALLED", result.stdout)
+        self.assertTrue((self.v1 / "plugins/lib/helper.ts").is_file())
+
+
+class SectionThreeRetiredCommandsOnV2(unittest.TestCase):
+    """Section 55 must never call skip() for the retired SDD command scan: one skip makes the summary exit 3."""
+
+    COMMENT = "gentle-ai v4 also retired"
+
+    def run_block(self, major, with_retired_command):
+        source = (REPO / "verify/55-section-3-skills.sh").read_text()
+        head, sep, tail = source.partition(self.COMMENT)
+        self.assertEqual(sep, self.COMMENT)
+        block = "# " + sep + tail  # keep the comment marker: it must never run as a command
+        scratch = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, scratch, ignore_errors=True)
+        skills, commands, home, tmp = scratch / "skills", scratch / "commands", scratch / "home", scratch / "tmp"
+        for path in (skills, commands, home, tmp):
+            path.mkdir()
+        if with_retired_command:
+            (commands / "sdd-apply.md").write_text("retired\n")
+        script = (f"set -u\nOC_MAJOR={major}\nSKILLS_DIR={shlex.quote(str(skills))}\n"
+                  f"COMMANDS_DIR={shlex.quote(str(commands))}\n"
+                  "ACTIVE_SKILLS=\nREQUIRED_SKILLS=()\nFAIL=0\nFAIL_MESSAGES=()\nSKIPPED_MESSAGES=()\n"
+                  "AUTO_REPAIRED=0\nC_RED=\nC_RESET=\n"
+                  'fail() { FAIL=1; FAIL_MESSAGES+=("$*"); printf "FAIL:%s\\n" "$*"; }\n'
+                  'skip() { SKIPPED_MESSAGES+=("$*"); printf "   SKIPPED (V2: %s)\\n" "$*"; }\n'
+                  'repair_note() { AUTO_REPAIRED=1; printf "   !! %s\\n" "$*"; }\n'
+                  + block +
+                  '\nprintf "RESULT FAIL=%s SKIPS=%s\\n" "$FAIL" "${#SKIPPED_MESSAGES[@]}"\n')
+        env = {k: v for k, v in os.environ.items() if not k.startswith("WORKFLOW_VERIFY_")}
+        env.update(HOME=str(home), TMPDIR=str(tmp))
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+
+    def test_t3c_v2_retired_command_scan_is_a_single_info_line_never_a_skip(self):
+        result = self.run_block(2, with_retired_command=True)
+        self.assertNotIn("command not found", result.stderr)
+        self.assertIn("RESULT FAIL=0 SKIPS=0", result.stdout)
+        self.assertNotIn("SKIPPED (V2:", result.stdout)
+        self.assertNotIn("RETIRED_SDD_COMMAND_PRESENT", result.stdout)
+        self.assertNotIn("ok: no retired SDD commands present", result.stdout)
+        self.assertEqual(result.stdout.count("info:"), 1)
+        result = self.run_block(1, with_retired_command=True)
+        self.assertNotIn("command not found", result.stderr)
+        self.assertIn("RESULT FAIL=1 SKIPS=0", result.stdout)
+        self.assertIn("RETIRED_SDD_COMMAND_PRESENT", result.stdout)
+
 
 if __name__ == "__main__": unittest.main()
