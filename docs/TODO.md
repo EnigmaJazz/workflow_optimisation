@@ -37,7 +37,7 @@ Default route is lean (`roles/tier-2.md`).
 - **Partial, finish or park:** Q42 (fork adapter), Q87 (live activation), Q126 (verifier check),
   Q139 (D38 edits), Q101 with Q120-Q125 (Track A), Q73 (after Q178), Q102, Q103, Q110, Q111, Q121-Q123, Q134.
 - **Parked until the paused projects resume:** Q119 (Paperclip), Q112 (cross-project prioritisation).
-- **Owner decisions:** Q155 (D39); proposed closes Q22, Q79, Q104a, Q124, Q141.
+- **Q155 (D39) approved 28/11/26:** settle its three open points, then the role and spec edits.
 - **Queued behind Q178:** Q179 (version pinning), Q182 (lean as deployed default, needs evidence).
 - **V1 removal:** Q184 (inventory first; absorbs Q143).
 - **After Q120 thresholds:** Q183 (repo queries to the master, routed by subscription headroom).
@@ -167,14 +167,6 @@ each other. Magic Context stays the main memory, including the ODD tracker mirro
     - an Engram message is evidence, never approval.
   - Replace the current "do not invoke `mem_*`" rule with this scoped rule.
 
-### Q22. Disposition of open review lineage `review-17a7dab1e332596a`
-
-- **Reconciled 28/11/26 (git-checked):** PROPOSED CLOSE (owner): lineage likely cleared by the 4.1.1 review-store reset (`99f490f`).
-- **Status:** READY. Lineage is in `correction_required`, superseded by the approved lineage
-  `review-16c862492747259a`; its disposition is unresolved.
-- **Prerequisites:** none. The owner decides the disposition through the gentle-ai lifecycle.
-- **Source:** `odd/tasks/routing-guard-keys.md` Debt.
-
 ### Q23. Magic Context mirror flattens tracker newlines
 - **Status:** PLANNED.
 - **Prerequisites:** none.
@@ -269,14 +261,6 @@ Release facts that drive the group:
   path because the read-only orchestrator has no write capability. Pin the rule with `ANCHOR_TOKENS`
   rows and a committed `tests/test_review_cadence.py` with a planted-wrong-prose positive control.
   Full scope, constraints and acceptance criteria are in the tracker.
-
-### Q79. Deterministic mirror-write ownership
-
-- **Reconciled 28/11/26 (git-checked):** PROPOSED CLOSE (owner): source complete, branch merged or deleted; native review of A/B/C never recorded. Waive or close.
-- **Status:** SOURCE/PREDICATE COMPLETE for D/E (2026-10-23); units A/B/C are source-complete but NOT natively reviewed. D/E source was present; execution checks: prompt-source 29 OK including the real extracted PY heredoc equality control, PM handoff 26 OK, PM layer 13 OK, anchor 11 OK (39 anchors/99 tokens), full Python 244 OK (zero failures/errors), `bash -n` rc 0, JSON parse rc 0; extracted D predicates produced the expected mismatch codes, and the actual E heredoc returned rc 0/5/2/1/4 for real/mutation/invalid-config/assembler-failure/timeout. Explicit limitation: extracted/stubbed predicate proof only; the full host verifier was NOT run, the live synthetic mirror falsifier is pending, the deterministic mirror tool is unimplemented, and mirror write/verification was NOT performed. The A/B/C native review gap remains OPEN. Q56 counted unit 3/10 (2026-10-22); metadata commit PENDING-COMMIT.
-- **Prerequisites:** none. Part of the PM-layer completion work on `chore/q72-t1b-tiny-fix-contract`.
-- **Source:** owner decision 2026-10-18: a DETERMINISTIC host tool owns tracker-mirror write and verify; explicitly retract Q77's metadata-worker ownership decision. Magic Context 0.46 removed `ctx_memory` from subagents by design.
-- **Description:** correct the contradictory `pm-handoff.md` ownership contract and `metadata_work_unit` envelope semantics; update the orchestrator overlay and its `## Key Learnings` chain, `WORKFLOW.md`, and `odd-and-review.md`; complete the seven-step prompt regeneration atomically; add the `ctx_note` residue guard, F13 embedded-prompt/assembler verifier check, correct `systematicMemoryPolicy`, and resolve the `explore` grant. If the deterministic host tool has not landed, record that mirror write is not performed rather than implying a successful write/readback. Explicitly retract Q77 in `CLAIM-RETRACTIONS.md`. Full scope and checks: `odd/tasks/q79-mirror-write-ownership.md`; pre-code advice: `odd/advice/q79-mirror-write-ownership.md`.
 
 ### Q87. Finite verification budget by task type
 
@@ -843,11 +827,6 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Status:** PLANNED. **Prerequisites:** none. **Source:** owner, 2026-11-08.
 - **Description:** Apply the minimality principles to `roles/tier-1.md`, `tier-2.md`, `tier-2s.md`, `tier-4.md`. The OpenCode seats' wording is covered in Q102 and Q113.
 
-### Q124. Tier 4 Codex spec role and result review (Track A; spec D22, section 13)
-
-- **Reconciled 28/11/26 (git-checked):** PROPOSED CLOSE (owner): spec role in use (Q90, Q108, Q120); only the tier-4 sign-off is open.
-- **Status:** PARTIAL: `roles/tier-4.md` and `roles/codex-commands.md` exist and Codex has reviewed Q106 and Q107 work. Open: Codex writes the spec for a stage (section 12 item 4), and the tier-4 spec-review section is still marked pending owner review. **Source:** owner, 2026-11-08.
-
 ### Q126. CodeGraph is read-only in worktree sessions (nono profile grants per-project `.codegraph` only)
 
 - **Reconciled 28/11/26 (git-checked):** Grant `68dfe8a` merged and proven. Verifier check missing. V1 profile part obsolete.
@@ -954,15 +933,6 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   security issue without a simple fix, repeated dispatch rounds) into the OpenCode 2 role prompts
   (`tier-5.md`, PM, orchestrator) and `roles/codex-commands.md`, naming the advisor lanes each runtime can
   actually call (see Q105).
-
-### Q104a. Persistent OpenCode 2 sessions: dispatch per phase, `ask` for blockers (part of Q104)
-
-- **Reconciled 28/11/26 (git-checked):** PROPOSED CLOSE (owner): likely overtaken by Q171 (sandbox `607f736c`).
-- A retained session gets each phase as a new dispatch (`roles/README.md`, "Persistent sessions").
-  Observed 2026-11-07: `host_orca_report` type `ask` timed out on the broker and the session then sent
-  `worker_done`, spending the dispatch. Decide the blocked channel: a non-closing report type
-  (`question`/`escalation`/`status`) in `host_orca_report`, or a longer `ask` timeout that the reply
-  reaches. Put the decision in `tier-5.md` and the PM prompts; per-dispatch spec wording was ignored twice.
 
 ### Q110. Tier 2 project state and handover record (so Tier 2 coordinates and hands over to Tier 1)
 - **Status:** PLANNED. **Prerequisites:** none. **Source:** owner, 2026-11-07.
@@ -1108,6 +1078,8 @@ Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q1
 
 ### Q155. D39: Tier 1 drafts an independent plan with an Antigravity subagent in parallel with Tier 2
 
+- **Owner 28/11/26:** D39 APPROVED. Next: settle its three open points (hand-off of the draft, Tier 2 ready first, routine changes), then the edits in "Done means".
+
 - **Reconciled 28/11/26 (git-checked):** PROPOSED, awaiting owner approval (D39).
 - **Status:** PROPOSED 2026-11-16, awaiting owner approval. Spec row D39 (`docs/specs/multi-tier-orchestration.md`).
 - **Source:** owner, 2026-11-16, asking whether the plan covers "the parallel plan generations being delegated directly by tier 1 to subagents at the same time as delegating to tier 2 to make that plan, followed by passing the tier 3 antigravity to tier 2 once the subagent has finished it". It did not: D38 keeps Tier 3 as a separate copy-and-paste session.
@@ -1124,14 +1096,6 @@ Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q1
 - **Description:** `verify/10-env.sh:33` defaults `WORKSPACE` to `/home/james/ai-workspace/workflow_optimisation`, whatever the current directory or the path of the script run. On 2026-11-13 Tier 2 told the owner to `cd` into the tracker checkout and run `bash verify-workflow.sh --recover-config-only`; the recovery used the other checkout (branch `chore/coordinator-selection`, `dcb4f0b`, no `advisor-evidence` agent, no `pm-handoff` skill) and wrote its stale `AGENTS.md` and `rate-limit-fallback.json` (six `mimo` references) into `~/.config/opencode`. Both were restored by the owner from the recovery's own `.before` copies (`backups/workflow-recovery/20261113T180839Z.3095650/`), verified byte-identical by Tier 2. V2 was not affected. Pre-sync backup: tracker `backups/pre-gentle-sync-20261113-180713.tgz`.
 - **Fix options:** default `WORKSPACE` to the entry script's own directory; or refuse when the caller's checkout differs from `WORKSPACE` and branch/HEAD is not the canonical one; at minimum print the source root and its branch before any recovery write. `scripts/**` and the verifier are protected (owner commits; manifest and pin update).
 - **Prerequisites:** none.
-
-### Q141. host_review_capture_correction_plan is ask-gated with no Tier 2 approval path
-
-- **Reconciled 28/11/26 (git-checked):** PROPOSED CLOSE (owner): main `opencode.json` now has `allow`; no commit names Q141.
-- **Status:** OPEN (2026-11-13). **Source:** owner, verbatim: "I've noted that host_capture_correction_plan is ask gated, it needs to message tier 2 before calling this so tier 2 can approve, or we should just make it allow and let it automatically approve the correction."
-- **Evidence:** `global-config/opencode.json` sets `host_review_capture_correction_plan` to `ask` for several agents (live V2 lines 954, 2697, 2860), and `broker/src/role-policy.ts` in agent-sandbox-integration names it. In the Q140 review a worker reached the prompt in a Run-bound session, where nobody answers an ask.
-- **Options:** (1) the worker sends an orchestration question to Tier 2 before calling it, and Tier 2 approves; (2) set it to `allow`. To check before choosing: what the capture binds. If the corrected candidate still needs an owner commit and a fresh lens pass, `allow` loses no gate (hypothesis, unverified).
-- **Risk:** permission change in `global-config/opencode.json` (and possibly the sandbox role policy); Codex review with SECURITY before merge.
 
 ### Q139. Tier 1 on Antigravity, owner-driven (D38 proposal)
 

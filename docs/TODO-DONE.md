@@ -2308,3 +2308,50 @@ Tier 4 F1 (MEDIUM) on the t3 merge `44825b1` (sandbox repo): `broker/src/sdd-ser
   - Branch fixed (2026-11-02): `chore/coordinator-selection` commit `7599b56` puts `gentle-ai-verify` back on Sol and pins it with a test. That commit also swept in another session's uncommitted Luna → Haiku edits to `tests/test_verify_routine.py`.
   - Add a verifier check and a test: Grok may appear only on `review-refuter` and `asi-review-refuter`, in V1 and in the derived V2 config. Include a positive control.
 
+### Q22. Disposition of open review lineage `review-17a7dab1e332596a`
+
+- **Closed 28/11/26 (owner approved):** lineage superseded and cleared by the 4.1.1 review-store reset (`99f490f`).
+
+- **Reconciled 28/11/26 (git-checked):** PROPOSED CLOSE (owner): lineage likely cleared by the 4.1.1 review-store reset (`99f490f`).
+- **Status:** READY. Lineage is in `correction_required`, superseded by the approved lineage
+  `review-16c862492747259a`; its disposition is unresolved.
+- **Prerequisites:** none. The owner decides the disposition through the gentle-ai lifecycle.
+- **Source:** `odd/tasks/routing-guard-keys.md` Debt.
+
+### Q79. Deterministic mirror-write ownership
+
+- **Closed 28/11/26 (owner approved):** source complete and merged; native review of units A/B/C waived (PM layer goes with Q182).
+
+- **Reconciled 28/11/26 (git-checked):** PROPOSED CLOSE (owner): source complete, branch merged or deleted; native review of A/B/C never recorded. Waive or close.
+- **Status:** SOURCE/PREDICATE COMPLETE for D/E (2026-10-23); units A/B/C are source-complete but NOT natively reviewed. D/E source was present; execution checks: prompt-source 29 OK including the real extracted PY heredoc equality control, PM handoff 26 OK, PM layer 13 OK, anchor 11 OK (39 anchors/99 tokens), full Python 244 OK (zero failures/errors), `bash -n` rc 0, JSON parse rc 0; extracted D predicates produced the expected mismatch codes, and the actual E heredoc returned rc 0/5/2/1/4 for real/mutation/invalid-config/assembler-failure/timeout. Explicit limitation: extracted/stubbed predicate proof only; the full host verifier was NOT run, the live synthetic mirror falsifier is pending, the deterministic mirror tool is unimplemented, and mirror write/verification was NOT performed. The A/B/C native review gap remains OPEN. Q56 counted unit 3/10 (2026-10-22); metadata commit PENDING-COMMIT.
+- **Prerequisites:** none. Part of the PM-layer completion work on `chore/q72-t1b-tiny-fix-contract`.
+- **Source:** owner decision 2026-10-18: a DETERMINISTIC host tool owns tracker-mirror write and verify; explicitly retract Q77's metadata-worker ownership decision. Magic Context 0.46 removed `ctx_memory` from subagents by design.
+- **Description:** correct the contradictory `pm-handoff.md` ownership contract and `metadata_work_unit` envelope semantics; update the orchestrator overlay and its `## Key Learnings` chain, `WORKFLOW.md`, and `odd-and-review.md`; complete the seven-step prompt regeneration atomically; add the `ctx_note` residue guard, F13 embedded-prompt/assembler verifier check, correct `systematicMemoryPolicy`, and resolve the `explore` grant. If the deterministic host tool has not landed, record that mirror write is not performed rather than implying a successful write/readback. Explicitly retract Q77 in `CLAIM-RETRACTIONS.md`. Full scope and checks: `odd/tasks/q79-mirror-write-ownership.md`; pre-code advice: `odd/advice/q79-mirror-write-ownership.md`.
+
+### Q104a. Persistent OpenCode 2 sessions: dispatch per phase, `ask` for blockers (part of Q104)
+
+- **Closed 28/11/26 (owner approved):** overtaken by Q171 (sandbox `607f736c`: a timed-out ask becomes awaiting_reply).
+
+- **Reconciled 28/11/26 (git-checked):** PROPOSED CLOSE (owner): likely overtaken by Q171 (sandbox `607f736c`).
+- A retained session gets each phase as a new dispatch (`roles/README.md`, "Persistent sessions").
+  Observed 2026-11-07: `host_orca_report` type `ask` timed out on the broker and the session then sent
+  `worker_done`, spending the dispatch. Decide the blocked channel: a non-closing report type
+  (`question`/`escalation`/`status`) in `host_orca_report`, or a longer `ask` timeout that the reply
+  reaches. Put the decision in `tier-5.md` and the PM prompts; per-dispatch spec wording was ignored twice.
+
+### Q124. Tier 4 Codex spec role and result review (Track A; spec D22, section 13)
+
+- **Closed 28/11/26 (owner approved):** Codex spec role in use (Q90, Q108, Q120); owner accepts the `roles/tier-4.md` spec-review section as written.
+
+- **Reconciled 28/11/26 (git-checked):** PROPOSED CLOSE (owner): spec role in use (Q90, Q108, Q120); only the tier-4 sign-off is open.
+- **Status:** PARTIAL: `roles/tier-4.md` and `roles/codex-commands.md` exist and Codex has reviewed Q106 and Q107 work. Open: Codex writes the spec for a stage (section 12 item 4), and the tier-4 spec-review section is still marked pending owner review. **Source:** owner, 2026-11-08.
+
+### Q141. host_review_capture_correction_plan is ask-gated with no Tier 2 approval path
+
+- **Closed 28/11/26 (owner approved):** done in config: `host_review_capture_correction_plan` is `allow` for three agents and `deny` for one on main, no `ask` left.
+
+- **Reconciled 28/11/26 (git-checked):** PROPOSED CLOSE (owner): main `opencode.json` now has `allow`; no commit names Q141.
+- **Status:** OPEN (2026-11-13). **Source:** owner, verbatim: "I've noted that host_capture_correction_plan is ask gated, it needs to message tier 2 before calling this so tier 2 can approve, or we should just make it allow and let it automatically approve the correction."
+- **Evidence:** `global-config/opencode.json` sets `host_review_capture_correction_plan` to `ask` for several agents (live V2 lines 954, 2697, 2860), and `broker/src/role-policy.ts` in agent-sandbox-integration names it. In the Q140 review a worker reached the prompt in a Run-bound session, where nobody answers an ask.
+- **Options:** (1) the worker sends an orchestration question to Tier 2 before calling it, and Tier 2 approves; (2) set it to `allow`. To check before choosing: what the capture binds. If the corrected candidate still needs an owner commit and a fresh lens pass, `allow` loses no gate (hypothesis, unverified).
+- **Risk:** permission change in `global-config/opencode.json` (and possibly the sandbox role policy); Codex review with SECURITY before merge.
