@@ -2615,6 +2615,11 @@ owner restart.
 
 ### Q180. Lean-route verifier: `gentle-ai-verify-lean` on GLM 5.3 Flash with `explore` access
 
+Status 28/11/26: built on the lean flow in `~/ai-workspace/worktrees/workflow_optimisation/q180-verify-lean`
+(`feat/q180-verify-lean` from eecb071), option B (owner: no guard exemption; F1 showed the generic block cannot
+fire in the verifier's fresh child session). Codex diff recheck msg_85a389afc002 APPROVE. Uncommitted, awaiting
+owner commit, then merge, derive --apply, restart, and a live verifier run.
+
 Owner decision 27/11/26: the lean flow (master plans, one same-model writer, Codex plan and diff review) is
 planned to replace the multistep pipeline. During the trial, add a NEW subagent instead of repointing
 `gentle-ai-verify` (GPT, kept for the full pipeline), so switching back stays easy. Model: GLM 5.3 Flash
