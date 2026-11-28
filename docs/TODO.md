@@ -2597,6 +2597,16 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Done means:** (1) exact versions pinned in workflow `global-config/opencode.json` and carried by `derive-v2-config.py`; `"automations": false` unless the owner opts in; (2) a recurring maintenance schedule agreed with the owner (cadence, trigger, which session runs it), each session producing a short report: release notes read, binary/types diffs for the hooks and APIs we depend on (subagent report gate, session create, tool editor, permission.assert, context and model.request hooks), magic-context and gentle-ai contract checks, a proposed upgrade set with risk, owner-run commands; (3) a checklist doc in the tracker that each session follows; (4) the first session run and recorded. Coordinate with the workflow session (shared gentle-ai and OpenCode).
 - **Inputs:** 2026-11-23 OpenCode 2.4.0/2.4.1 review (`~/orca/STATE-sandbox.md`); Q178 probe (`docs/specs/q178-probe/`) as the template for live host checks.
 
+### Q182. Make the lean route the deployed default (owner, 28/11/26)
+
+Owner decision 28/11/26: lean becomes the default route. Cheap step DONE the same day: Tier 2 briefing
+rule in `roles/tier-2.md` "Lean route (default)"; masters are briefed lean and opt in to
+`gentle-ai-verify-lean`. This item is the full change, planned for later: `WORKFLOW.md` default tiers,
+`workflow-*` route skills, orchestrator and `pm-odd` prompts, routing-guard `ROUTE_STAGES` and the
+tests that pin the current flow, so the deployed workflow selects lean without a brief. Prerequisite:
+evidence from lean units run under the cheap step (Q180 was one plan round and two diff rounds).
+Threat model: to be set at plan time (D41). Risk: high (guard and route contract). Status: QUEUED.
+
 ### Q181. D41 threat model + YAGNI in every system prompt and route step
 
 Owner standing rule 27/11/26 (D41, `docs/PLAN.md`). Already in force for Tier 2/Tier 4 (`roles/`). This

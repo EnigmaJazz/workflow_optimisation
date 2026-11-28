@@ -94,6 +94,20 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
 9. **Commit** with a `ROUTED: <class>@direct (<date>)` trailer; the owner commits protected paths;
    native review assesses every direct commit from the last reviewed boundary, recorded in the row.
 
+## Lean route (default, owner 28/11/26)
+
+Every OpenCode-route unit runs lean unless the owner asks otherwise or the unit hits a D40
+exclusion that needs the full tiers. This is a Tier 2 briefing rule; the deployed guard, tests and
+route skills are unchanged until Q182.
+
+1. **The master plans**, in the repository's retained master; Codex reviews the plan (D1, D41 line).
+2. **One `pm-odd`, one writer** (`gentle-ai-worker`) for the change, fix cycles included.
+3. **The brief opts in to `gentle-ai-verify-lean`** by name (`WORKFLOW.md` "Lean-flow verifier
+   trial"). A unit that owes `gentle-ai-verify` still gets it.
+4. **Tier 2 verifies on the host** (tests, manifest, mutation controls); Codex reviews the diff and
+   rechecks its own findings.
+5. **Owner commits, merges, derives and restarts**, as on every route.
+
 ## Must not
 
 - Write code outside the direct route (D40) without an explicit owner override (D5). A change made
