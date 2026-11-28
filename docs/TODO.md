@@ -1007,6 +1007,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q184. Remove V1-specific code and checks (owner, 28/11/26)
 
+- **Inventory 28/11/26:** done, `docs/inventories/q184-v1-removal.md`. Slices S0 (V2 independence: derive still copies two gentle-ai skills from the V1 root; verifier detects V1 from plain `opencode`) → S1a/S1b verifier → S2 plugins → S3 scripts/docs → S4 owner host cleanup. Threat model proposed there.
 - **Status:** PLANNED. Owner 28/11/26: "V1 work is not required now V2 is proven stable. We should look to remove anything specific to V1 as we have a known safe V2 rollback point."
 - **Scope:** V1-only verifier sections and modules (the V1 runtime-agent checker, V1 HTTP `/agent` and V1 config mirror and recovery into `~/.config/opencode`), V1 branches in the dual-mode plugins, `secure-opencode.service` and `ai-proxy.service` references, V1-only tests, and docs that describe V1 as the rollback. Absorbs Q143 (cancelled) and the V1 parts of Q42, Q52, Q126.
 - **First step:** an inventory of every V1-only path with its consumer, so nothing V2 depends on is removed (for example shared helpers in `verify/10-env.sh`, digest pins, `derive-v2-config.py` inputs read from V1-era files).
