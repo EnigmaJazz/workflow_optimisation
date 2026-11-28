@@ -105,6 +105,6 @@ Each plugin exports `{id, setup (V2), server (V1)}`; the host picks by key. Remo
 - **S4, owner host cleanup** (owner actions only, after S0-S3 deploy): disable the V1 units, archive `~/.config/opencode`,
   remove `~/.opencode/bin/opencode`.
 
-Threat model (proposed, D41): in scope, accidental breakage of the live V2 stack (derive, verifier, plugins) and
+Threat model (owner accepted 28/11/26, D41): in scope, accidental breakage of the live V2 stack (derive, verifier, plugins) and
 loss of a working rollback; V2's known-good point is the rollback, so each slice must leave V2 deploy and verify green.
 Out of scope: hostile actors, multi-user or enterprise concerns.
