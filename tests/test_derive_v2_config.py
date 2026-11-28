@@ -6,7 +6,9 @@ a single-file path; the auto-update fork and V1-only packages dropped) and the f
 Permissions are NOT rewritten (the V1 policy denies the sandbox and host tools globally and grants them per agent; the
 V2 fragment would weaken that), but the V2 rule "a tool with no rule is silently allowed" is enforced as a check.
 """
+import contextlib
 import importlib.util
+import io
 import json
 import re
 import shutil
@@ -19,6 +21,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "scripts" / "derive-v2-config.py"
 SANDBOX = Path.home() / "agent-sandbox-integration"
+CHECKER = REPO / "verify" / "checkers" / "v2-config-check.py"
 
 
 def load():
@@ -37,6 +40,16 @@ COPIED_FROM_LIVE_ROOT = "copied from the live V1 root"
 Q116_COPIED_NOTE_RE = re.compile(
     r"note: skill (?:%s): %s" % ("|".join(Q116_COPIED_SKILLS), COPIED_FROM_LIVE_ROOT)
 )
+
+
+def run_cli(m, src, sandbox, *argv):
+    """Drive the script through main() with both streams captured; the caller patches the module globals first."""
+    buff = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buff), contextlib.redirect_stderr(buff):
+            return m.main(["--source", str(src), "--sandbox-repo", str(sandbox), *argv]), buff.getvalue()
+    except SystemExit as exit:  # argparse rejects an unknown flag this way; keep it a return code, not an exception
+        return (exit.code if isinstance(exit.code, int) else 2), buff.getvalue()
 
 
 def copied_note_offences(stdout):
@@ -625,34 +638,6 @@ class V2Unsupported(unittest.TestCase):
         self.assertEqual(config, before)
 
 
-class FileRefs(unittest.TestCase):
-    def setUp(self):
-        self.m = load()
-        self.tmp = Path(tempfile.mkdtemp())
-        self.src, self.live, self.stage = self.tmp / "src", self.tmp / "live", self.tmp / "stage"
-        for d in (self.src / "prompts", self.live / "prompts", self.stage):
-            d.mkdir(parents=True)
-
-    def test_a_reference_found_in_the_source_needs_nothing(self):
-        (self.src / "prompts/a.md").write_text("A")
-        self.assertEqual(self.m.resolve_file_refs('{"p": "{file:./prompts/a.md}"}', self.src, self.live, self.stage), [])
-
-    def test_a_live_only_file_is_copied_and_reported(self):
-        (self.live / "prompts/b.md").write_text("B")
-        notes = self.m.resolve_file_refs('{"p": "{file:./prompts/b.md}"}', self.src, self.live, self.stage)
-        self.assertEqual((self.stage / "prompts/b.md").read_text(), "B")
-        self.assertEqual(len(notes), 1)
-        self.assertIn("live", notes[0])
-
-    def test_a_reference_found_nowhere_is_an_error(self):
-        with self.assertRaisesRegex(self.m.DeriveError, "prompts/missing.md"):
-            self.m.resolve_file_refs('{"p": "{file:./prompts/missing.md}"}', self.src, self.live, self.stage)
-
-    def test_a_reference_that_escapes_the_root_is_refused(self):
-        with self.assertRaises(self.m.DeriveError):
-            self.m.resolve_file_refs('{"p": "{file:./../../etc/passwd}"}', self.src, self.live, self.stage)
-
-
 class GentleAiSkills(unittest.TestCase):
     def setUp(self):
         self.m = load()
@@ -699,6 +684,8 @@ class GentleAiSkills(unittest.TestCase):
         self.assertIn("install gentle-ai, or add the skill under global-config/skills", message)
 
     def test_repo_owned_skill_wins_over_the_live_v1_copy(self):
+        # Positive control: both fallback roots DO carry a different copy below, so either a note or changed bytes would
+        # prove the repo lost. Without them these assertions would also pass on a tree where nothing could have been copied.
         name = self.m.GENTLE_AI_SKILLS[0]
         repo_skill = self.src / "skills" / name
         repo_skill.mkdir()
@@ -706,12 +693,13 @@ class GentleAiSkills(unittest.TestCase):
         staged_skill = self.stage / "skills" / name
         staged_skill.mkdir(parents=True)
         (staged_skill / "SKILL.md").write_text("repo-owned")
-        live_skill = self.live / "skills" / name
-        live_skill.mkdir()
-        (live_skill / "SKILL.md").write_text("live")
-        notes = self.m.carry_gentle_ai_skills(self.src, self.live, self.stage, names=(name,))
+        for root in (self.live, self.tmp / "target"):
+            other = root / "skills" / name
+            other.mkdir(parents=True)
+            (other / "SKILL.md").write_text("other")
+        notes = self.m.carry_gentle_ai_skills(self.src, self.live, self.stage, names=(name,), target_root=self.tmp / "target")
         self.assertEqual((self.stage / "skills" / name / "SKILL.md").read_text(), "repo-owned")
-        self.assertFalse(any("copied from the live V1 root" in note and name in note for note in notes))
+        self.assertFalse(any(name in note for note in notes))
 
     def test_a_skill_absent_everywhere_raises_with_both_search_paths(self):
         name = "absent-skill"
@@ -721,6 +709,268 @@ class GentleAiSkills(unittest.TestCase):
         self.assertIn(name, message)
         self.assertIn(str(self.src / "skills" / name / "SKILL.md"), message)
         self.assertIn(str(self.live / "skills" / name / "SKILL.md"), message)
+
+
+class CliTree(unittest.TestCase):
+    """Temp fixture trees only: after load() the module globals point at this test's tree, so nothing reads the real HOME.
+    build() and main() read those globals at call time, which is also what lets a baseline run be observed against them."""
+
+    def setUp(self):
+        self.m = load()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.src = self.tmp / "src"
+        self.sandbox = self.tmp / "sandbox"
+        self.gentle = self.tmp / "gentle"
+        self.v1 = self.tmp / "v1"
+        self.target = self.tmp / "target"
+        self.out = self.tmp / "out"
+        lib = self.sandbox / "opencode/plugins/lib"
+        lib.mkdir(parents=True)
+        (lib / "tool-specs-x.ts").write_text(
+            "export const x = {\n  tool_plain: defineTool({\n    execute: async () => 'x',\n  }),\n};\n"
+        )
+        for directory in (self.src / "skills", self.v1 / "skills", self.gentle):
+            directory.mkdir(parents=True)
+        self.write_config({"plugin": [], "permission": {"tool_plain": "deny"}})
+        self.m.HOME = self.tmp
+        self.m.V1_ROOTS = (self.v1,)
+        self.m.DEFAULT_ROOT = self.tmp / "default-root"
+        self.m.GENTLE_AI_SKILLS_DIR = self.gentle
+        self.m.RATE_LIMIT_FORK_SOURCE = self.tmp / "no-fork"
+
+    def write_config(self, config):
+        (self.src / "opencode.json").write_text(json.dumps(config))
+
+    def stage_skills(self, root, body="body"):
+        """A skill source is <root>/skills/<name>/SKILL.md, the shape every fallback source shares."""
+        for name in self.m.GENTLE_AI_SKILLS:
+            skill = Path(root) / "skills" / name
+            skill.mkdir(parents=True, exist_ok=True)
+            (skill / "SKILL.md").write_text(body)
+
+    def run_cli(self, *argv):
+        return run_cli(self.m, self.src, self.sandbox, *argv)
+
+    def fork_at(self, root, body):
+        fork = Path(root) / self.m.FORK_NAME
+        fork.mkdir(parents=True)
+        (fork / "package.json").write_text(json.dumps({"name": "x", "exports": "./index.ts"}))
+        (fork / "index.ts").write_text(body)
+
+
+class GentleAiSkillFallback(CliTree):
+    def test_skills_come_from_the_gentle_ai_dir_when_no_v1_root_carries_them(self):
+        # POSITIVE CONTROL: green on the baseline too. The old default (V1_ROOTS[0]) and the new GENTLE_AI_SKILLS_DIR both name
+        # this one fixture dir, so this pins the unchanged copy and its unchanged note wording across the change.
+        self.stage_skills(self.gentle)
+        self.m.V1_ROOTS = (self.gentle,)
+        rc, out = self.run_cli("--out", str(self.out))
+        self.assertEqual(rc, 0, out)
+        for name in self.m.GENTLE_AI_SKILLS:
+            self.assertEqual((self.out / "skills" / name / "SKILL.md").read_text(), "body")
+            self.assertIn(f"skill {name}: copied from the live V1 root ({self.gentle})", out)
+
+    def test_a_skill_only_in_the_existing_v2_root_is_kept_from_it(self):
+        self.stage_skills(self.target, "v2-body")
+        notes, _warnings, _count = self.m.build(
+            self.src, self.sandbox, self.out, self.m.DEFAULT_ROOT, target_root=self.target
+        )
+        for name in self.m.GENTLE_AI_SKILLS:
+            self.assertEqual((self.out / "skills" / name / "SKILL.md").read_text(), "v2-body")
+            self.assertIn(
+                f"kept skill {name} from the existing V2 root {self.target}; not in the gentle-ai skills dir, not vendored",
+                notes,
+            )
+
+    def test_existing_v2_skill_symlinks_into_v1_are_refused(self):
+        for link_skill in (True, False):
+            with self.subTest(link_skill=link_skill):
+                self.stage_skills(self.v1, "v1-body")
+                root = self.tmp / ("target-skill-link" if link_skill else "target-file-link")
+                self.stage_skills(root, "v2-body")
+                name = self.m.GENTLE_AI_SKILLS[0]
+                target_skill = root / "skills" / name
+                (target_skill / "SKILL.md").unlink()
+                if link_skill:
+                    target_skill.rmdir()
+                    target_skill.symlink_to(self.v1 / "skills" / name, target_is_directory=True)
+                else:
+                    (target_skill / "SKILL.md").symlink_to(self.v1 / "skills" / name / "SKILL.md")
+                rc, out = self.run_cli("--target", str(root))
+                self.assertEqual(rc, 2, out)
+                self.assertIn(name, out)
+                self.assertIn("symlink", out)
+                self.assertIn(str(self.v1 / "skills" / name), out)
+
+    def test_staging_inside_a_copy_source_is_refused(self):
+        self.stage_skills(self.gentle)
+        rc, out = self.run_cli("--out", str(self.gentle / "staged"))
+        self.assertEqual(rc, 2, out)
+        self.assertIn("inside the copy source", out)
+
+    def test_the_refusal_names_the_repo_the_gentle_ai_dir_and_the_v2_root(self):
+        # RED on the baseline: its message names the repo and the V1 root only, never the V2 root.
+        self.target.mkdir()
+        rc, out = self.run_cli("--target", str(self.target))
+        self.assertEqual(rc, 2, out)
+        name = self.m.GENTLE_AI_SKILLS[0]
+        for root in (self.src, self.gentle, self.target):
+            self.assertIn(str(root / "skills" / name / "SKILL.md"), out, f"the refusal must name the candidate under {root}")
+        self.assertIn("install gentle-ai, or add the skill under global-config/skills", out)
+
+    def test_out_mode_has_no_v2_root_fallback(self):
+        # RED on the baseline: with both skills sitting in its own V1 root (made the target here) it stages them and exits 0,
+        # so only the refusal separates. --out has no existing V2 root, so there is nothing to keep a skill from.
+        self.stage_skills(self.target)
+        self.m.V1_ROOTS = (self.target,)
+        self.m.DEFAULT_ROOT = self.target
+        rc, out = self.run_cli("--out", str(self.out))
+        self.assertEqual(rc, 2, out)
+        self.assertIn(str(self.gentle / "skills" / self.m.GENTLE_AI_SKILLS[0] / "SKILL.md"), out)
+
+    def test_a_fallback_source_inside_the_staging_tree_is_refused(self):
+        # RED on the baseline: a real skill dir nested in the staging tree at a different path is copied from happily, so only
+        # this refusal separates. Nothing may be staged from the tree being written.
+        self.stage_skills(self.out / "nested")
+        self.m.GENTLE_AI_SKILLS_DIR = self.out / "nested"
+        self.m.V1_ROOTS = (self.out / "nested",)
+        rc, out = self.run_cli("--out", str(self.out))
+        self.assertEqual(rc, 2, out)
+        self.assertIn("inside the staging tree", out)
+
+    def test_the_flags_supply_the_gentle_ai_dir_and_the_fork_source(self):
+        self.stage_skills(self.gentle)
+        empty = self.tmp / "empty-default"
+        self.m.GENTLE_AI_SKILLS_DIR = empty
+        self.m.V1_ROOTS = (empty,)
+        flag_fork = self.tmp / "flag-fork"
+        self.fork_at(flag_fork, "flag")
+        (flag_fork / self.m.FORK_NAME / "marker.txt").write_text("from-flag")
+        self.write_config({"plugin": [f"file://{flag_fork}/{self.m.FORK_NAME}/index.ts"], "permission": {"tool_plain": "deny"}})
+        rc, out = self.run_cli("--out", str(self.out), "--gentle-ai-skills-dir", str(self.gentle),
+                               "--rate-limit-fork-source", str(flag_fork / self.m.FORK_NAME))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.out / "skills" / self.m.GENTLE_AI_SKILLS[0] / "SKILL.md").read_text(), "body")
+        self.assertEqual((self.out / "vendor" / self.m.FORK_NAME / "marker.txt").read_text(), "from-flag")
+
+        default_fork = self.tmp / "default-fork"
+        self.fork_at(default_fork, "default")
+        (default_fork / self.m.FORK_NAME / "marker.txt").write_text("from-default")
+        self.m.RATE_LIMIT_FORK_SOURCE = default_fork / self.m.FORK_NAME
+        second_out = self.tmp / "second-out"
+        rc, out = self.run_cli("--out", str(second_out), "--gentle-ai-skills-dir", str(self.gentle))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((second_out / "vendor" / self.m.FORK_NAME / "marker.txt").read_text(), "from-default")
+
+    def test_the_repo_copy_wins_over_the_gentle_ai_dir_and_the_v2_root(self):
+        # POSITIVE CONTROL, the no-vendoring rule: with repo bytes present neither fallback is consulted, so an older staged copy
+        # or an installed skill can never shadow the source of truth.
+        self.stage_skills(self.src, "repo")
+        self.stage_skills(self.gentle, "gentle")
+        self.stage_skills(self.target, "v2")
+        rc, out = self.run_cli("--out", str(self.out))
+        self.assertEqual(rc, 0, out)
+        for name in self.m.GENTLE_AI_SKILLS:
+            self.assertEqual((self.out / "skills" / name / "SKILL.md").read_text(), "repo")
+        self.assertNotIn("copied from the live V1 root", out)
+        self.assertNotIn("kept skill", out)
+
+
+class FileRefSource(CliTree):
+    """The {file:} rules, driven through main() so every refusal is a behaviour and not a signature."""
+
+    def derive_with_reference(self, reference):
+        (self.src / "prompts").mkdir(exist_ok=True)
+        self.stage_skills(self.src, "repo")  # keep the skill stage from being what these tests trip over
+        self.write_config({"plugin": [], "permission": {"tool_plain": "deny"}, "prompt": f"{{file:{reference}}}"})
+        return self.run_cli("--out", str(self.out))
+
+    def test_a_reference_only_in_the_v1_tree_is_refused(self):
+        # RED on the baseline: V1_ROOTS is patched to a fixture root carrying the file, so the baseline copies it and reports;
+        # the GREEN refusal is the point (the V1 tree is never a copy source for a {file:} reference any more).
+        (self.v1 / "prompts").mkdir()
+        (self.v1 / "prompts/b.md").write_text("B")
+        rc, out = self.derive_with_reference("./prompts/b.md")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("prompts/b.md", out)
+        self.assertFalse((self.out / "prompts/b.md").exists())
+
+    def test_a_reference_in_global_config_is_staged(self):
+        # POSITIVE CONTROL, green before and after: the repo carries the file, so nothing needs a fallback.
+        (self.src / "prompts").mkdir()
+        (self.src / "prompts/a.md").write_text("A")
+        rc, out = self.derive_with_reference("./prompts/a.md")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.out / "prompts/a.md").read_text(), "A")
+
+    def test_a_reference_found_nowhere_is_an_error(self):
+        rc, out = self.derive_with_reference("./prompts/missing.md")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("prompts/missing.md", out)
+
+    def test_a_reference_that_escapes_the_root_is_refused(self):
+        rc, out = self.derive_with_reference("./../../etc/passwd")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("escapes the config root", out)
+
+
+class ForkCopySource(CliTree):
+    """C4: the spec URI only recognises the fork and names the entry; the bytes come from the source."""
+
+    def test_staging_inside_fork_copy_source_is_refused(self):
+        fork_root = self.tmp / "fork-root"
+        self.fork_at(fork_root, "fork")
+        fork = fork_root / self.m.FORK_NAME
+        self.m.RATE_LIMIT_FORK_SOURCE = fork
+        self.stage_skills(self.src, "repo")
+        self.write_config({"plugin": [f"file://{fork_root}/{self.m.FORK_NAME}/index.ts"], "permission": {"tool_plain": "deny"}})
+        rc, out = self.run_cli("--out", str(fork / "staged"))
+        self.assertEqual(rc, 2, out)
+        self.assertIn("inside the copy source", out)
+
+    def derive_with_fork(self, uri_root, uri_body, source_body):
+        # Driven through the module global build() reads at call time, so the baseline runs its real path instead of failing on
+        # an unknown option: its RED is the URI-derived refusal or the URI's bytes, which is the defect this change removes.
+        self.stage_skills(self.src, "repo")
+        self.m.RATE_LIMIT_FORK_SOURCE = self.tmp / "flag" / self.m.FORK_NAME
+        self.fork_at(self.tmp / "flag", source_body)
+        if uri_body is not None:
+            self.fork_at(uri_root, uri_body)
+        self.write_config({"plugin": [f"file://{uri_root}/{self.m.FORK_NAME}/index.ts"], "permission": {"tool_plain": "deny"}})
+        return self.run_cli("--out", str(self.out))
+
+    def test_the_fork_copy_source_is_used_when_the_spec_uri_is_unusable(self):
+        # RED on the baseline: the URI names a path that does not exist, so it raises "the rate-limit fork is not at ...".
+        rc, out = self.derive_with_fork(self.tmp / "gone", None, "from-flag")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.out / "vendor" / self.m.FORK_NAME / "index.ts").read_text(), "from-flag")
+
+    def test_the_fork_copy_source_wins_over_a_disagreeing_uri_and_the_uri_still_names_the_entry(self):
+        # RED on the baseline: the vendored bytes come from the URI. The URI keeps naming the entry; only the bytes move.
+        rc, out = self.derive_with_fork(self.tmp / "uri", "from-uri", "from-flag")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.out / "vendor" / self.m.FORK_NAME / "index.ts").read_text(), "from-flag")
+        staged = json.loads((self.out / "opencode.json").read_text())["plugins"]
+        self.assertEqual(staged, [f"file://{self.m.DEFAULT_ROOT}/vendor/{self.m.FORK_NAME}"])
+
+
+class CheckerSurfacesKeptNote(unittest.TestCase):
+    def test_the_checker_surfaces_the_kept_skill_note_on_a_clean_run(self):
+        # POSITIVE CONTROL, observed: v2-config-check.py:53 already surfaces notes starting "kept ", so the baseline passes too.
+        # This pins the new wording inside the surface the checker reads (the wording itself is asserted by the --target test),
+        # which is why the note may not say "copied from the live V1 root".
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "scripts").mkdir()
+        (tmp / "root").mkdir()
+        (tmp / "scripts/derive-v2-config.py").write_text(
+            'print("[derive-v2] note: kept skill chained-pr from the existing V2 root /x; '
+            'not in the gentle-ai skills dir, not vendored")\n'
+            'print("[derive-v2] dry-run - nothing was written. Re-run with --apply to write.")\n'
+        )
+        r = subprocess.run([sys.executable, str(CHECKER), str(tmp), str(tmp), str(tmp / "root")],
+                           capture_output=True, text=True)
+        self.assertIn("clean", r.stdout)
+        self.assertIn("note: kept skill chained-pr from the existing V2 root /x", r.stdout)
 
 
 class Apply(unittest.TestCase):
