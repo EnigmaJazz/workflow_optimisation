@@ -3,6 +3,7 @@
 
 Reports queue items whose Status still says not-started or waiting although a merged commit
 names them (STALE), and Q-numbers named by merged commits with no queue heading (MISSING).
+Closed items are read from the sibling TODO-DONE.md (`--done`); the open queue wins on overlap.
 Limits: merges whose subject names no Q-number are invisible; other statuses (DONE, PARTIAL,
 IN PROGRESS, COMMITTED...) are accepted, so multi-slice items are not flagged.
 """
@@ -35,11 +36,14 @@ def parse_todo(text):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--todo", default=str(Path(__file__).resolve().parents[1] / "docs" / "TODO.md"))
+    ap.add_argument("--done", help="closed-items file (default: TODO-DONE.md beside --todo; skipped if absent)")
     ap.add_argument("--repo", action="append", help="PATH:BRANCH, repeatable")
     ap.add_argument("--since", default="30 days ago")
     ap.add_argument("--ignore", action="append", default=[], help="QID to skip, repeatable")
     a = ap.parse_args()
-    status = parse_todo(Path(a.todo).read_text())
+    done = Path(a.done) if a.done else Path(a.todo).with_name("TODO-DONE.md")
+    status = parse_todo(done.read_text()) if done.is_file() else {}
+    status.update(parse_todo(Path(a.todo).read_text()))
     ignore = {i[:1].upper() + i[1:].lower() for i in a.ignore}
     seen, out = set(), []
     for spec in a.repo or DEFAULT_REPOS:

@@ -109,6 +109,7 @@ action.
 | `WORKFLOW.md` | The routing recipe: task classes, ODD/SDD, advice mandate, review rules |
 | `docs/TODO.md` | The ordered queue. Q-numbers are stable IDs; the Phases block is the order |
 | `docs/PLAN.md` | Objective, sequence, constraints and recorded design decisions |
+| `docs/TODO-DONE.md` | Closed queue items, moved whole from `docs/TODO.md` |
 | `docs/TODO-HISTORY.md` | Dated reasoning and retired item bodies |
 | `odd/tasks/<feature>.md` | One tracker per substantial feature, with task evidence and advice records |
 | `ROUTER-LOG.md` | One row per routed task and review outcome |
