@@ -37,7 +37,7 @@ Default route is lean (`roles/tier-2.md`).
 - **Partial, finish or park:** Q42 (fork adapter), Q87 (live activation), Q126 (verifier check),
   Q139 (D38 edits), Q101 with Q120-Q125 (Track A), Q73 (after Q178), Q102, Q103, Q110, Q111, Q121-Q123, Q134.
 - **Parked until the paused projects resume:** Q119 (Paperclip), Q112 (cross-project prioritisation).
-- **Q155 (D39) approved 28/11/26:** settle its three open points, then the role and spec edits.
+- **Q155 (D39) done 28/11/26:** open points settled, roles and spec updated.
 - **Queued behind Q178:** Q179 (version pinning), Q182 (lean as deployed default, needs evidence).
 - **V1 removal:** Q184 (inventory first; absorbs Q143).
 - **After Q120 thresholds:** Q183 (repo queries to the master, routed by subscription headroom).
@@ -1078,7 +1078,7 @@ Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q1
 
 ### Q155. D39: Tier 1 drafts an independent plan with an Antigravity subagent in parallel with Tier 2
 
-- **Owner 28/11/26:** D39 APPROVED. Next: settle its three open points (hand-off of the draft, Tier 2 ready first, routine changes), then the edits in "Done means".
+- **Owner 28/11/26:** D39 APPROVED; open points settled: (1) draft file at `~/orca/plan-drafts/<repo>/<change-id>.md`, path named in Tier 1's delegation; (2) Tier 2 waits up to 30 min, then proceeds, a late draft is advice; (3) routine changes skip the draft. Spec sections 3, 5 and the D17 subsection, `roles/tier-1.md` and `roles/tier-2.md` updated. DONE.
 
 - **Reconciled 28/11/26 (git-checked):** PROPOSED, awaiting owner approval (D39).
 - **Status:** PROPOSED 2026-11-16, awaiting owner approval. Spec row D39 (`docs/specs/multi-tier-orchestration.md`).

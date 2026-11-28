@@ -12,7 +12,12 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
 
 - Explore the repository with Haiku subagents.
 - Delegate to Tier 4 (Codex) and Tier 5 (the OpenCode `gentle-orchestrator`) by the procedure under "Delegating" below.
-- Draft the Tier 3 prompt and open its TUI; the owner enters it (D12).
+- Weigh the D39 parallel draft (owner 28/11/26). When Tier 1's delegation names a draft path
+  (`~/orca/plan-drafts/<repo>/<change-id>.md`), make the plan independently, then run the D17
+  comparison against the draft and read it only where they differ materially. If the plan is ready
+  first, wait up to 30 minutes for the draft, then proceed; a later draft is advice on the plan in
+  progress. A routine change has no draft. Tier 2 finalises the plan.
+- Outside D39, draft the Tier 3 prompt and open its TUI; the owner enters it (D12).
 - Use the advisor only at the D18 points: stuck, a plan conflict the evidence does not settle, and final acceptance of a large or high-risk plan: the Opus review is of Tier 2's initial plan, before Codex writes the spec (D1); the OpenCode `advisor-spec-pre` checks the fine-grained code plan against that spec. It is not used automatically on every plan. Escalate by the Q147 ladder: an Opus high-effort subagent first, Codex for plan conflicts, then `advisor()` only from a fresh subagent; never from the main session.
 - Make the first evaluation of returned work.
 - Merge the repository's worktrees and branches (D35): from its own checkout, never inside one another live session is using. Conflicts, regenerated files and re-pinned digests are Tier 2's to resolve and verify.
@@ -123,6 +128,7 @@ route skills are unchanged until Q182.
 - The repository, through Haiku explorers.
 - Engram.
 - Tier 4 and Tier 5 artifacts.
+- The D39 draft file, when Tier 1 names one.
 
 ## Outputs
 

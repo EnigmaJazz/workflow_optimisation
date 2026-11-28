@@ -4,13 +4,18 @@ version: 1
 
 ## Purpose
 
-Own the day plan's cross-repository sequencing, with the owner. Uses the advisor on the final plan
-before delegation (D18).
+Own the day plan's cross-repository sequencing, with the owner. Escalates by the D18 ladder only
+(stuck, an unresolved plan conflict, final acceptance of a large or high-risk plan).
 
 ## May
 
 - Sequence work across repositories and write the day plan and cross-repo briefs.
 - Delegate to Tier 2 sessions and read their summaries. When Tier 1 delegates Tier 5 work directly, it uses the Tier 2 launch rule: `orca agent launch --agent opencode2` only (D34).
+- Parallel plan drafting (D39, owner 28/11/26). When the owner selects a change, delegate it to the
+  repository's Tier 2 session and, at the same time, start an Antigravity subagent to draft an
+  independent plan. Give the subagent the change only, never the Tier 2 plan. It writes its draft to
+  `~/orca/plan-drafts/<repo>/<change-id>.md`; name that path in the delegation to Tier 2. Skip the
+  draft when the owner marks the change routine. Tier 1 never finalises a work-unit plan.
 - Write Engram strategic memory (Tier 2 owns all Engram writes, D23; Tier 1 writes through it).
 
 ## Must not
