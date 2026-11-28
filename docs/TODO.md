@@ -39,6 +39,7 @@ Default route is lean (`roles/tier-2.md`).
 - **Owner decisions:** Q155 (D39); proposed closes Q22, Q24, Q51, Q79, Q93, Q104a, Q124, Q141;
   Q14b; Q27.
 - **Queued behind Q178:** Q179 (version pinning), Q182 (lean as deployed default, needs evidence).
+- **V1 removal:** Q184 (inventory first; absorbs Q143).
 - **After Q120 thresholds:** Q183 (repo queries to the master, routed by subscription headroom).
 - **PLANNED, not yet triaged against V2:** the remaining PLANNED items (Q05-Q20, Q52, Q57-Q63,
   Q68-Q75, Q77, Q80-Q84, Q91, Q97, Q99, Q102-Q105, Q110-Q113, Q117-Q118, Q127, Q129-Q130,
@@ -195,6 +196,8 @@ waits on an owner decision.
   the `ROUTED:` trailer sits on the subject line until that is fixed in the host tooling.
 
 ### Q14. Engram as the inter-agent communication channel (Magic Context stays main memory)
+
+- **Owner 28/11/26:** Q14b answered: Engram is shared memory between the agents, for saving key information so it need not always be asked for. It is not the main communication route between agents (that stays Orca dispatch and reply).
 
 - **Reconciled 28/11/26 (git-checked):** NOT STARTED. Q14a not run; Q14b waits on an owner adoption decision.
 Owner direction (2026-10-01): Engram is a candidate channel for information that agents pass to
@@ -1608,6 +1611,13 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Done means:** (1) exact versions pinned in workflow `global-config/opencode.json` and carried by `derive-v2-config.py`; `"automations": false` unless the owner opts in; (2) a recurring maintenance schedule agreed with the owner (cadence, trigger, which session runs it), each session producing a short report: release notes read, binary/types diffs for the hooks and APIs we depend on (subagent report gate, session create, tool editor, permission.assert, context and model.request hooks), magic-context and gentle-ai contract checks, a proposed upgrade set with risk, owner-run commands; (3) a checklist doc in the tracker that each session follows; (4) the first session run and recorded. Coordinate with the workflow session (shared gentle-ai and OpenCode).
 - **Inputs:** 2026-11-23 OpenCode 2.4.0/2.4.1 review (`~/orca/STATE-sandbox.md`); Q178 probe (`docs/specs/q178-probe/`) as the template for live host checks.
 
+### Q184. Remove V1-specific code and checks (owner, 28/11/26)
+
+- **Status:** PLANNED. Owner 28/11/26: "V1 work is not required now V2 is proven stable. We should look to remove anything specific to V1 as we have a known safe V2 rollback point."
+- **Scope:** V1-only verifier sections and modules (the V1 runtime-agent checker, V1 HTTP `/agent` and V1 config mirror and recovery into `~/.config/opencode`), V1 branches in the dual-mode plugins, `secure-opencode.service` and `ai-proxy.service` references, V1-only tests, and docs that describe V1 as the rollback. Absorbs Q143 (cancelled) and the V1 parts of Q42, Q52, Q126.
+- **First step:** an inventory of every V1-only path with its consumer, so nothing V2 depends on is removed (for example shared helpers in `verify/10-env.sh`, digest pins, `derive-v2-config.py` inputs read from V1-era files).
+- **Threat model:** to be set at plan time (D41). Risk: high (verifier and plugin logic, digest pins). Route: lean, sliced under ~400 lines per unit.
+
 ### Q183. Repo queries go to the master with evidence, routed by subscription headroom (owner, 28/11/26)
 
 - **Status:** PLANNED. Prerequisite: Q120 thresholds (baseline week ends 29/11/26).
@@ -1688,6 +1698,8 @@ Threat model: to be set at plan time (D41). Risk: high (guard and route contract
 - **Prerequisites:** none. Related: the Planner Systematic-route deadlock seen on the P1b master (to be filed).
 
 ### Q143. The V1 verifier restores from a hard-coded checkout, not the one it is run from
+
+- **Owner 28/11/26:** CANCELLED. V1 work is no longer wanted now V2 is proven stable with a known safe V2 rollback point; V2 already derives the workspace from the entry path (`verify/21-opencode-major.sh:27-36`). Master plan (lean, ~80 lines) was ready; no worker dispatched. Folded into Q184.
 
 - **Reconciled 28/11/26 (git-checked):** OPEN, NOT STARTED: `verify/10-env.sh:33` still defaults to `ai-workspace/workflow_optimisation`.
 
@@ -1800,6 +1812,8 @@ Threat model: to be set at plan time (D41). Risk: high (guard and route contract
   - Add a verifier check and a test: Grok may appear only on `review-refuter` and `asi-review-refuter`, in V1 and in the derived V2 config. Include a positive control.
 
 ### Q132. Trial a no-tool Gemini model as a review lens (owner, 2026-11-08)
+
+- **Owner 28/11/26:** The Gemini review lens is already active. Keep it for now: review has been out of action, so measure its real use once native review works again (Q178), then decide whether a month of reviews justifies it.
 - **Status:** PLANNED; not part of Q131 and must not widen it.
 - **Prerequisites:** Google API quota restored; AND a verified (not assumed) answer to how the `asi-review-*` lanes receive the immutable candidate tree, confirming a lens can be fed the frozen candidate context without file tools.
 - **Source:** owner direction, 2026-11-08.
