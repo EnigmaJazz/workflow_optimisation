@@ -33,17 +33,17 @@ Default route is lean (`roles/tier-2.md`).
   activation and the workflow S2w merge (`a1376d3`). Unblocks Q176 merge, Q90-D1 U1b, Q108.
 - **Ready in the sandbox repo:** Q174 (Q108 S0), then Q175 (Q108 S1); then Q108 W1 merges.
 - **Due 29/11/26:** Q120 baseline week ends; set thresholds, then `docs/q120-u4b`.
-- **Ready in the workflow repo (small):** Q25, Q143, Q144, Q48, Q12, Q50, Q28.
+- **Workflow repo, open and small:** Q12 (recheck on V2 workers), Q62, Q68, Q70, Q118; Q10.2-.4 (recheck first).
 - **Partial, finish or park:** Q42 (fork adapter), Q87 (live activation), Q126 (verifier check),
-  Q139 (D38 edits), Q101/Q119-Q125 (Track A), Q10.2-.4.
-- **Owner decisions:** Q155 (D39); proposed closes Q22, Q24, Q51, Q79, Q93, Q104a, Q124, Q141;
-  Q14b; Q27.
+  Q139 (D38 edits), Q101 with Q120-Q125 (Track A), Q73 (after Q178), Q102, Q103, Q110, Q111, Q121-Q123, Q134.
+- **Parked until the paused projects resume:** Q119 (Paperclip), Q112 (cross-project prioritisation).
+- **Owner decisions:** Q155 (D39); proposed closes Q22, Q79, Q104a, Q124, Q141.
 - **Queued behind Q178:** Q179 (version pinning), Q182 (lean as deployed default, needs evidence).
 - **V1 removal:** Q184 (inventory first; absorbs Q143).
 - **After Q120 thresholds:** Q183 (repo queries to the master, routed by subscription headroom).
-- **PLANNED, not yet triaged against V2:** the remaining PLANNED items (Q05-Q20, Q52, Q57-Q63,
-  Q68-Q75, Q77, Q80-Q84, Q91, Q97, Q99, Q102-Q105, Q110-Q113, Q117-Q118, Q127, Q129-Q130,
-  Q132, Q134). Many predate V2 and the D40 and lean routes.
+- **Triaged 28/11/26 (owner approved):** 29 items merged into Q182, 20 closed (advisor lane, finished
+  upgrades, V1-only, adopted or deployed); bodies in `docs/TODO-DONE.md`. Q132 (Gemini lens) runs on
+  until native review returns; Q14b answered.
 
 **Phases (2026-10-02, historical).** Q-numbers are stable IDs; the phases gave the execution order, and
 `docs/PLAN.md` Sequence follows them.
@@ -87,59 +87,6 @@ in listed order; then, when the owner decides to upgrade: Q29 → Q30–Q33 deli
 gated) → Q34. OpenCode V2 (Q40-Q47) follows the v4 upgrade. Every source change then needs the deploy step: verifier mirror, then restart (V1; on V2 the sequence is `derive --apply` then restart, see `docs/upgrades/opencode-v2-operations.md`). Q27
 waits on an owner decision.
 
-### Q05. Workflow policy (old item 5)
-- **Status:** PLANNED.
-- **Prerequisites:** Q02.
-- **Source:** `docs/TODO-HISTORY.md` item 5; `docs/PLAN.md` Sequence 4; B0 fix 4 and the B1
-  selection table in `docs/advisor/handoff-workflow-optimisation.md`.
-- **Description:** policy across task classes and the ODD/SDD/advisor layers; the
-  complexity-and-impact axis, where impact decides how much advice (B0 fix 4); the per-project
-  impact-surface declaration delivered by the host; the heavier route always governs; the B1
-  selection table.
-
-### Q06. B3 — activate the external advisor lane
-- **Status:** BLOCKED.
-- **Prerequisites:** agent-sandbox-integration plan A slices A3, A5, A6 and A7/A8 installed
-  (external); Q04.
-- **Source:** `docs/advisor/handoff-workflow-optimisation.md` B3; `docs/advisor/interface-contract.md`.
-- **Description:** grant the orchestrator `host_advisor_ask`, `host_advisor_get`,
-  `host_advisor_list` in `global-config/opencode.json`, deny them to workers, `advisor-*` and
-  relay lanes; add verifier checks (grants, no non-user launcher references `advisor-open`, and no
-  agent or skill starts a review with `externalLenses: true`); flip the external lane from PLANNED to mandatory.
-  Initial state on activation is `pair-default`: both hosts per non-trivial unit (owner,
-  2026-10-01). Also activate `post-code-pair`: both hosts review the committed unit before
-  `ce:review` and the native review. Prerequisite with the sandbox side: an advisory request
-  kind for post-code review (proposed `advisory-review`; interim fallback `pre-code-advice` with
-  `binding.step: "post-code"` and a commit snapshot). Verify that the broker's `group` gives first-pass independence for the pair. Pass condition:
-  after host A submits, `host_advisor_get` on B's request (and B's advisor view) shows no
-  `response` from A until B has submitted. Then both responses are visible, and each carries the
-  same `group` and its own `resolvedHost`.
-
-### Q07. B4 — routing guard integration (warn-only)
-- **Status:** BLOCKED.
-- **Prerequisites:** Q06; Q03 (R2-001 fixed before another stage relies on `allowsSpecialists`).
-- **Source:** `docs/advisor/handoff-workflow-optimisation.md` B4.
-- **Description:** optional `advice` stage satisfied only by an observed `host_advisor_get`
-  result (`status: submitted`, matching `binding.task`) and, in the interim, an observed
-  `advisor-*-pre` or `advisor-*-post` dispatch result. Owner decides whether the stage exists.
-  (The external-lens capture warning was dropped: reviews stay on the in-OpenCode agents.)
-
-### Q08. B5 — advisor handoff document
-- **Status:** BLOCKED.
-- **Prerequisites:** Q06.
-- **Source:** `docs/advisor/handoff-workflow-optimisation.md` B5; `docs/ADVISOR-HANDOFF.md` "Requested".
-- **Description:** answer the two "Requested" items with plan A's verified contracts
-  (cross-project read-only inspection; workspace isolation) and describe the external lane next
-  to the ten registered split advisors.
-
-### Q09. Tracking contract in the recipe (old item 6)
-- **Status:** PLANNED.
-- **Prerequisites:** Q05 (same `WORKFLOW.md` policy area; avoids conflicting edits).
-- **Source:** `docs/TODO-HISTORY.md` item 6; `docs/PLAN.md` "Tracking contract".
-- **Description:** state in `WORKFLOW.md` that the orchestrator maintains this file, the plan and
-  an in-agent list; updating them gates starting a NEW unit; a unit paused awaiting user input
-  does not block.
-
 ### Q10. Recipe drift and gaps (old item 7), one unit per bullet
 
 - **Reconciled 28/11/26 (git-checked):** Q10.1 DONE; Q10.2-.4 NOT STARTED. Recheck their relevance to V2 before scheduling.
@@ -156,14 +103,6 @@ waits on an owner decision.
 - **Q10.4 `ce:review` helper pipeline needs a sandbox worker.** Status: PLANNED. Prerequisites:
   Q12. The read path re-probe passed on 2026-10-01; re-assess whether the helper pipeline now
   runs once Q12 records the revised worker rules.
-
-### Q11. Emergency fix route (old item 9)
-- **Status:** PLANNED.
-- **Prerequisites:** Q05 (the open question, a seventh task class versus an orthogonal session
-  mode, is settled when the policy is defined).
-- **Source:** `docs/PLAN.md` "Emergency fix route (design — to implement)"; `docs/TODO-HISTORY.md` item 9.
-- **Description:** user-declared priority lane that parks the current unit, minimum ceremony,
-  bounded diff, review debts recorded as named follow-ups.
 
 ### Q12. Worker contract — sandbox tool rules (old item 10, amended per B0 fix 1)
 
@@ -228,44 +167,6 @@ each other. Magic Context stays the main memory, including the ODD tracker mirro
     - an Engram message is evidence, never approval.
   - Replace the current "do not invoke `mem_*`" rule with this scoped rule.
 
-### Q16. Routing guard T7 — review-due marker from the assessment output
-- **Status:** PLANNED.
-- **Prerequisites:** Q03.
-- **Source:** `odd/tasks/routing-guard-keys.md` T7c "Implementation order" 4 and "Review stage semantics".
-
-### Q17. Routing guard T7 — durable project-scoped signal and project-aware markers
-- **Status:** BLOCKED.
-- **Prerequisites:** Q13 (project-scoped signal channel and ledger move, agent-sandbox-integration).
-- **Source:** `odd/tasks/routing-guard-keys.md` T7c "Implementation order" 5 and Debt
-  (project-blindness: no trustworthy session-project source).
-
-### Q18. Routing guard T8 — bug-fix route with its own stages and no ODD tracker
-- **Status:** PLANNED.
-- **Prerequisites:** Q03, Q05.
-- **Source:** `odd/tasks/routing-guard-keys.md` T8 and T7c stage tables (reproduce-bug, `ce:work`, `ce:review`).
-
-### Q19. Routing guard — learnings stage
-- **Status:** PARKED.
-- **Prerequisites:** the post-archive condition must become observable (external condition).
-- **Source:** `odd/tasks/routing-guard-keys.md` T7c "Implementation order" 2.
-
-### Q20. Routing guard — advisory findings of `review-10d26170c9d40efc` not covered by Q03
-- **Status:** PLANNED. Verified 2026-10-01 against `systematic-routing-guard.ts` at `069cc4b` (no
-  later guard commit fixes any of them):
-  - R2-003: undetermined. Only its id and line are recorded; the review text is needed to act.
-  - R3-child-regex-format: OPEN (`:904`, strict `id="(ses_...)"` match).
-  - R3-console-warning-dedup: MOVED to Q03 (2026-10-02).
-  - R3-copy-path-gap: MOVED to Q03, and confirmed OPEN (2026-10-02): copy-out checks
-    `workerPath` (the source), not `hostTarget`.
-  - R3-systematic-apply-marker-gap: OPEN. `sandbox_apply` is excluded from `pathKnown`, and
-    `patchTrackerPath` at `:805` is dead code.
-  - R4-001 (verifier factory): treated as OPEN per the tracker; the verifier code was not read.
-- **Prerequisites:** Q03.
-- **Source:** `odd/tasks/routing-guard-keys.md` review `review-10d26170c9d40efc`.
-- **Findings remaining here:** R2-003 (tracker wording, `routing-guard-keys.md:133`);
-  R3-child-regex-format; R3-systematic-apply-marker-gap; R4-001
-  (verifier, partially fixed: factory required but not invoked).
-
 ### Q22. Disposition of open review lineage `review-17a7dab1e332596a`
 
 - **Reconciled 28/11/26 (git-checked):** PROPOSED CLOSE (owner): lineage likely cleared by the 4.1.1 review-store reset (`99f490f`).
@@ -281,220 +182,11 @@ each other. Magic Context stays the main memory, including the ODD tracker mirro
 - **Description:** the mirror stores the tracker body newline-flattened, so a verbatim write-back
   collapses markdown structure; restore from git and re-apply sections as real multi-line text.
 
-### Q24. gentle-ai sync overwrites the live OpenCode config
-
-- **Reconciled 28/11/26 (git-checked):** PROPOSED CLOSE (owner): V1 incident; V2 live config is derived by `derive --apply`.
-- **Status:** READY.
-- **Prerequisites:** none. Coordinate with Q14b (part of the sync diff is the `engram` MCP).
-- **Source:** observation 2026-10-01, Q01.
-- **Description:** a `gentle-ai sync` at 20:28 on 2026-10-01 rewrote `~/.config/opencode/opencode.json`
-  and `AGENTS.md`. It:
-  - reset `gentle-orchestrator`'s `permission.task` to `{"*": "deny"}`, dropping the `advisor-*`,
-    `asi-review-*` and Systematic specialists;
-  - reverted 12 agent models (e.g. `review-validator` back to `glm-5.2`);
-  - dropped search-contract prompts and `github_ro`;
-  - added the `sdd-*-local` agents and the `engram` MCP.
-
-  The verifier recovers all of this, but only when it is run; a restart before it would have
-  loaded the drift. Make it detectable or self-correcting: run the verifier after every
-  gentle-ai sync (`WORKFLOW.md` "After Updates"), and/or have the health plugin flag drift at
-  OpenCode start.
-
-### Q25. `docs/ADVISOR-HANDOFF.md` corrections
-
-- **Reconciled 28/11/26 (git-checked):** READY, NOT STARTED: small doc fix.
-- **Status:** READY.
-- **Prerequisites:** none. Small and factual. It matters because the sandbox project builds against
-  this document.
-- **Source:** advisor-integration (`docs/TODO-HISTORY.md` "2026-10-01 — Advisor dispatch verification PASSED").
-- **Description:**
-  - `sandbox_finish` and `sandbox_apply` are not registered on the advisor surface; they are not
-    permission-denied. Say so.
-  - State that the read tools require an active worker.
-  - Replace "cannot return results": `sandbox_bash` output and `sandbox_diff` return in-tool; only
-    the persisted export needs `finish`.
-  - Keep the isolation caveat (advisor-security): the boundary is designed in, not proven, until
-    the isolation guarantees are verified.
-  - Drop the file-mode defect if listed (fixed).
-
-### Q27. Advisor worker lifecycle — owner decision
-- **Status:** BLOCKED on an owner decision.
-- **Prerequisites:** owner decides who owns export and teardown of an advisor's workspace.
-- **Source:** advisor-integration (`docs/TODO-HISTORY.md` "2026-10-01 — Advisor dispatch verification PASSED"); design gap introduced by the workspace-tool split
-  (`8570dc6`).
-- **Description:** the granted mutation tools activate a single-lifecycle worker that an advisor
-  can never finish or tear down: it is mutable but cannot be exported. Options to decide between:
-  - the orchestrator tears down (discards) every advisor worker after the advice is recorded;
-  - a narrow advisor-side `sandbox_discard` grant;
-  - withdraw the mutation tools and route all execution through structured test requests.
-  Record the choice in `WORKFLOW.md` and `docs/ADVISOR-HANDOFF.md`.
-
-### Q28. Deployment gating matrix
-
-- **Reconciled 28/11/26 (git-checked):** READY, NOT STARTED.
-- **Status:** READY.
-- **Prerequisites:** none for the matrix itself. Implementing the gates depends on Q03, Q07, Q26.
-- **Source:** owner requirement, 2026-10-01: "All changes to workflow will ultimately have to be
-  correctly gated when deployed." `docs/PLAN.md` Constraints.
-- **Description:** a table mapping every workflow rule to its enforcement point (routing-guard
-  stage or check, verifier check, native gentle-ai gate) and a status: enforced, planned, or
-  advisory-only (with the reason). At minimum these rules:
-  - pre-code advice record (interim `advisor-*-pre` and `pair-default`);
-  - post-code advisory review (interim `advisor-*-post` when no `ce:review`; `post-code-pair`).
-    Concrete check for the interim branch: after a non-trivial unit's work-unit commit, before
-    the native review starts, warn if neither a `ce-review` skill marker nor an observed
-    `advisor-*-post` dispatch with step `post-code` exists for the session. When a `ce-review`
-    marker exists, no advisor dispatch is required. Implementation is a guard stage (with Q03
-    namespacing and Q07). Until then the rule is advisory-only, recorded here as such;
-  - `ce:review` before the native review where owed;
-  - native review lanes only `asi-review-*`, and no `externalLenses: true`;
-  - ODD tracker before the first source write;
-  - external sessions only user-opened;
-  - Engram channel scope (once adopted).
-
-  Each gap becomes a named follow-up item in this file.
-
-### Q50. Propose the interface-contract amendment to agent-sandbox-integration
-
-- **Reconciled 28/11/26 (git-checked):** READY, NOT STARTED: no amendment sent to agent-sandbox-integration.
-- **Status:** READY.
-- **Prerequisites:** none. The contract changes only by agreement of both sides
-  (`docs/advisor/interface-contract.md` intro).
-- **Source:** external review, 2026-10-02 (finding 4); owner decisions recorded in the handoff
-  amendments.
-- **Description:** send agent-sandbox-integration a proposed contract revision that:
-  - withdraws the `review-lens` request kind, §4 external-lens lineages,
-    `host_review_start externalLenses` and `host_review_capture_result inputFromAdvisorResponse`
-    from this side's needs;
-  - adds an `advisory-review` request kind for the post-code advisory review (same mechanics as
-    `pre-code-advice`, with a commit or `resultRef` snapshot);
-  - records `pair-default`/`post-code-pair` group use.
-  Until it is agreed, this repo's copy stays as published, and the handoff amendments state the
-  divergence.
-- **Incident 2026-10-02 11:28:** an external sync overwrote both `docs/advisor/` files here. It
-  deleted the three owner amendments, and added the external-lens capture path as "implemented in
-  `broker/src/advisor-relay.ts`, verified live". Owner resolution:
-  - the amendments are restored;
-  - the contract keeps the sandbox side's implementation text, annotated "not used by
-    workflow_optimisation".
-  Raise it in the Q50 proposal, and ask agent-sandbox-integration not to sync over this repo's
-  copies. These files diverge by design until the contract is agreed.
-
-### Q51. Scripted advisor dispatch is unreliable
-
-- **Reconciled 28/11/26 (git-checked):** PROPOSED CLOSE (owner): V1 `opencode run` failure; recheck on V2 or close.
-- **Status:** READY.
-- **Prerequisites:** none.
-- **Source:** `odd/tasks/auto-update-partial-install.md` T0 (2026-10-02).
-- **Description:**
-  - `opencode run --agent advisor-*` silently falls back to the default primary agent ("is a
-    subagent, not a primary agent"). The advisor never receives the brief.
-  - A run that asks `gentle-orchestrator` to dispatch the advisor by Task stalled at instance
-    `init` for 900 s, with no session created. A 4 s run just before it had completed. The cause
-    is unknown.
-  - Needed for any automated advice record, including the verifier's.
-  - Investigate with `--print-logs --log-level DEBUG`, and with concurrent and sequential runs.
-  - Until fixed, the advice step is dispatched from the TUI.
-
-### Q52. Auto-update partial-install follow-ups
-- **Status:** PLANNED.
-- **Prerequisites:** Q04 for T4.
-- **Source:** `odd/tasks/auto-update-partial-install.md` (DONE except T4); reviews
-  `review-f0d7d1d1572a4195` and the follow-up review.
-- **Description:**
-  - T4: shell-level integration test for the verifier's §2c mapping and the pin-preservation
-    fallback.
-  - Comment at `verify-workflow.sh` §2c noting that the quiet period comes from the helper's
-    `QUIET_PERIOD_SECONDS`.
-  - Plugin fork: the lock is not atomic (`lock.ts` read-then-write), and the history log's
-    "Updated X" regex never matches. Both are owned by the local fork.
-
 ## Project-manager layer (owner decision 2026-10-04)
 
 Source for the whole group: `docs/handoffs/2026-10-04-pm-layer-workflow-optimisation.md`
 (Handover B: design, verified facts, acceptance per item). Tracker: `odd/tasks/pm-layer.md`.
 One PM subagent session per work unit; the orchestrator dispatches only `explore` and `pm-*`.
-
-### Q56. PM layer: pilot `pm-odd`
-- **Status:** BLOCKED on Q55's remaining acceptance work, deployment, and owner disposition of the
-  explicitly limited removal evidence.
-- **Prerequisites:** Q55 post-code advisory review is done; its other acceptance items remain open.
-  The verifier mirror and restarts of `sandbox-broker.service` and `secure-opencode.service` are
-  recorded as completed for the existing smoke/removal observations. In one `pm-odd` session,
-  retain `host_register_project` as absent from the registered tool set (registration-layer
-  control, not broker refusal) and the permitted-operation smoke evidence. Removal check (c)
-  PASSED: dispatch to `pm-probe` failed with `Unknown agent type: pm-probe is not a valid agent
-  type`. Checks (a) and (b) are PARTIALLY PASSED, not outstanding wholesale: permitted calls
-  demonstrate authorization passed and the installed `READ_ONLY_AGENTS` list omits `pm-probe`;
-  the broker deny path is unobservable because `host_register_project` is not registered, and the
-  broker's separate identity list is unverifiable from this workspace. Preserve those caveats and
-  do not label the three-check set fully passed. Evidence: `odd/tasks/pm-layer.md`, “Q58 bootstrap
-  prerequisites — observed evidence”.
-- **Description:** run global-tooling units here through `pm-odd`, with
-  `gentle-orchestrator-legacy` kept selectable. Ten consecutive units without route escape. Q58
-  may run through `pm-odd` as the pilot's bootstrap unit only; it does not count toward the ten-unit
-  criterion because its route-key enforcement is not yet live during its own execution. Start the
-  count only after Q58's enforcement is live. Q58's review must be driven independently by the
-  orchestrator or another coordinator, not by the implementing `pm-odd` session: the unit that
-  establishes review independence must not itself be reviewed without it.
-- **Pilot smoke (2026-10-19):** one standalone tiny-fix unit completed end to end through `pm-odd` and returned `DONE`; implementation `47781da`, metadata `a104abc`; both assessments passive; orchestrator readback matched. This does not start the ten-unit count, which begins only after Q58's enforcement is live. Q59's implementation is not a Q56 pilot unit and earns no pilot credit; no new pilot validation is inferred.
-- **Counted unit 1/10 (2026-10-22):** Q85 ce:review pipeline host permissions — verified through pm-odd; route workflow-odd-secure; no route escape; source already complete; metadata commit 916a4f5e3291f42507bfb47b429bcea5c6d65e4c; assessment passive (3 paths / 33 lines, review_due=false). Owner count authorization on 2026-10-22 supersedes the earlier blocked-count timing for this unit; it does not assert that Q58 enforcement or broker runtime registration is live.
-- **Counted unit 2/10 (2026-10-22):** Q85a PM unit-start deterministic anchor — verified through pm-odd; route workflow-odd-secure; no route escape; source already complete; metadata commit 1ab7647be851e2930c23023c87daa42564086066; assessment passive (4 paths / 29 lines, review_due=false).
-- Counted unit 3/10 (2026-10-22): Q79 D/E mirror-write ownership — verified through pm-odd; route workflow-odd-secure; no route escape; source verified; metadata commit PENDING-COMMIT.
-- Counted unit 4/10 (2026-10-23): Q86 ce:review 16-parameter contract revision — SOURCE COMPLETE; route workflow-odd-secure; PM-dispatched `odd-apply`; source commit `83bdeeab3d9f3bf430c54d4ffbb00e097e1856cd`; PM accepted PM01–PM05; correction_rounds_used 1; source assessment medium / `under_budget` / `review_due=false` with boundary `77b4df8` retained; metadata closure PENDING-PM-COMMIT/assessment. Reviewer delivery and helper byte custody BOTH UNRESOLVED; ASTRA caller aliases OPEN. Process exceptions: orchestrator-run pre-advice `ses_e98032642ffeiI5jf9yzRYlKki` and post-code `ses_e97ed133effeHLcEpI7U9gAhhl` are not PM checks; no PM pre-advice compliance or clean/no-process-defect claim. No route escape claimed.
-- **Counted unit 5/10 (2026-10-23):** Q89 multi-agent v2 phase 1 planning — route
-  workflow-odd-secure; PM-dispatched `odd-apply`; planning artifact committed as
-  `28d4a43` and assessed medium/`under_budget`; count
-  explicitly authorized by the dispatch brief even though earlier planning units were not counted;
-  no implementation, deployment, or native review claimed.
-
-### Q57. PM layer: slim the orchestrator
-- **Status:** PLANNED.
-- **Prerequisites:** Q56. Coordinate with Q29c (user-owned orchestrator prompt).
-- **Cap status (owner 2026-10-19):** the numeric orchestrator cap is DEFERRED to this item; the
-  "about 8,000 characters" below is a planning target, not an enforced threshold. No threshold is
-  invented here and `docs/PLAN.md` is unchanged.
-- **Description:** forward contract (Q90 decision, 2026-10-23): `permission.task` routes to PM
-  and Tiny only; the six `asi-review-*` lanes and `advisor-*` run on the PM; the orchestrator does
-  assessment/consent/acknowledgement only and is not a lens. Host mutations are removed except
-  `host_register_project`. Split `global-config/AGENTS.md`; update `WORKFLOW.md`,
-  `workflow-route` and the adapters. The earlier "deny by default with `explore` and `pm-*`
-  allowed" draft is SUPERSEDED by Q90; the numeric cap remains DEFERRED per Status above.
-
-### Q60. PM layer: model assignment
-- **Status:** PLANNED — seats selected by Q90 (2026-10-23); remaining implementation OPEN. Model-ID existence and seat/independence readiness remain open.
-- **Prerequisites:** Q56.
-- **Description:** PMs on `openai/gpt-6.1-sol`; writers on DeepSeek; move `advisor-design-pre`
-  and `advisor-security-pre` off Sol; fallback chains keep a PM off its writer's family; exclude
-  PMs from the Astra aliases. Owner decision: a cheaper PM for tiny-fix and documentation units.
-- **Supersession (2026-10-23, Q90 decision 3):** the old PM-on-Sol assignment is SUPERSEDED:
-  PM `glm-5.3-flash` high with `qwen3.8-flash` high fallback, Planner `openai/gpt-6.1-sol` high
-  (xhigh for gate 1 on multi-step/high-risk). Writers remain DeepSeek; `advisor-design-pre` and
-  `advisor-security-pre` move off Sol; PM/writer fallback family independence and the Astra
-  exclusion remain requirements. That implementation is still OPEN; the cheaper PM for
-  docs/tiny-fix is satisfied by the selected GLM seat, but deployment is UNVERIFIED.
-- **Model-assignment update (2026-10-28, commit `3e2264d`, native review acknowledged with
-  non-blocking findings only):** reliability lens `claude-haiku-5-5` `high`; both validators
-  `openai/gpt-6.1-sol` `high` (native review actors excluded from Astra aliases in the plugin
-  and verifier); `advisor-integration-pre` `mimo-v2.6-flash`; `advisor-integration-post` and
-  `advisor-maintainability-pre` `glm-5.3-flash` `high`, so each advisory's pre and post differ.
-  `minimax-m3.1-flash` has no seat. DONE for these seats. The PM seat is NOT done: `pm-odd` and
-  `pm-systematic` now run `muse-spark-1.3-contributor` with no variant (owner, 2026-10-28, after a
-  two-model trial against `mimo-v2.6-flash`; PM fallback stays the per-agent `qwen3.8-flash` then Gemini
-  override, the verifier PM seat policy and tests updated). PM seat DONE; Q60's "cheaper PM" is met. Refuter, `gentle-ai-verify` versus the Planner and the DeepSeek `high`
-  fallback review remain open. Refuter stays `grok-4.7` `high` (owner, 2026-10-28): rare (about 5 calls a week, about $0.25 each), separate family, routes to Command Code while Go is exhausted. Verifier tiers (commit `4507394`, four-lens native review approved, non-blocking findings only): `gentle-ai-verify-routine` (Haiku `high`) is the default verifier; `gentle-ai-verify` (Sol) when the Risk line names a high-risk item. DONE. M3.1 session/hang/Go-allowance acceptance is CLEARED (owner, 2026-10-28: `minimax-m3.1-flash` has run in other lenses without a hang); the open-gate wording further down in Q90 is historical. `minimax-m3.1-flash` returns on four recall-oriented `ce:review` personas (`performance`, `pattern-recognition`, `maintainability`, `agent-native`) for a family independent of every other seat; `project-standards` is on `mimo-v2.6-flash`; six Luna personas moved to `glm-5.3-flash` `high`. Deferred review findings: validator on Sol has no failover (by
-  design, excluded from fallback); Astra tests skip without `bun` and assert by substring.
-
-### Q61. PM layer: remaining routes and close
-- **Status:** PLANNED.
-- **Prerequisites:** Q57, Q58, Q59, Q60.
-- **Description:** move the Systematic route to `pm-systematic` (SDD is retired by v4; `pm-sdd` was
-  RETIRED by Q65 on 2026-10-11, so Q61 no longer lists it); remove
-  `gentle-orchestrator-legacy`; `ce:compound`. Require relay-delivery proof from a dispatch
-  outside the coordinating PM session, carrying a genuine provider-issued binding; Q54 showed
-  reachability only, not delivery. Do not require the PM itself to dispatch or prove its own relay
-  delivery. For V2,
-  the four-level nesting must be probed in Q41, because V2 has no `subagent_depth` (Q43).
 
 ### Q62. Keep retired models aligned with seat assignments
 - **Status:** PLANNED.
@@ -504,46 +196,6 @@ One PM subagent session per work unit; the orchestrator dispatches only `explore
   assignments are maintained in different places, with no mechanism keeping them in sync.
   Define one authoritative relationship or a check that detects drift, then reconcile both
   records without blocking valid assignments accidentally.
-
-### Q63. Native review CLI lifecycle and store-integrity blockers
-- **Status:** BLOCKED (upstream CLI/schema gap; store repair unsupported); malformed compact-state
-  lineages deferred pending the Gentle AI 4.x upgrade.
-- **Prerequisites:** Gentle AI must publish a usable intended-untracked-selection schema and
-  provide a supported repair path for malformed compact state. Installed build is 3.7.0 (stable);
-  the owner is preparing for 4.x.
-- **Source:** Native-review investigation of `review-df3efa401830a824` on Gentle AI 3.7.0,
-  stable, protocol 1.5; findings recorded in `odd/tasks/pm-layer.md`.
-- **Description:**
-  - The lineage reached `correction_required` with
-    `next_transition: intended_untracked_selection_required`, but the required exact
-    `gentle-ai.review-intended-untracked-selection/v1` JSON schema is not exposed by the CLI.
-    `gentle-ai review capabilities` lists 18 schemas, while `gentle-ai review schema` accepts
-    only `capture-result-dry-run`, `refuter`, `reviewer`, and `validator`. The tested inputs
-    `[]`, `{"intended":[]}`, and `--untracked-scope=exclude` were rejected with
-    `invalid_request`. A lineage at this transition cannot be advanced through the CLI: this is
-    a blocking CLI/schema gap.
-  - `gentle-ai review inspect-authority` reported `complete: false`, `valid: false`, 10 compact
-    entries, six `malformed_compact_state` entry diagnostics, and one valid recovery edge.
-    `gentle-ai review repair --preflight` reported `status: unsupported`, six unsupported
-    lineages, and zero eligible candidates; automatic repair is unavailable. Affected lineage
-    IDs: `review-2a1bfe11a622fa3c`, `review-43365ff5c2bb5a93`,
-    `review-59015664a1ffc9ea`, `review-64494052f59ee6b9`,
-    `review-ca0b00d6638492b9`, `review-fb8e1806d1fc1169`. These pre-existing shared-store
-    findings were reported by the CLI; no store files were inspected. The existing log entries
-    locate the store at `.git/gentle-ai`.
-  - Defer these six malformed compact-state lineages pending the Gentle AI 4.x upgrade. Do not
-    file or comment on an upstream report while a published fix may exist in the pending release:
-    the residue protocol forbids reporting when a fix is not verifiably absent. If 4.x ships
-    without fixing this, an upstream report becomes appropriate then.
-  - After upgrading, run `gentle-ai review inspect-authority` and confirm the six entries either
-    read cleanly or are repairable, with `gentle-ai review repair --preflight` reporting eligible
-    candidates. Record the outcome here. Also re-check the unpublished
-    `gentle-ai.review-intended-untracked-selection/v1` schema after upgrading; this schema gap is
-    separate from the malformed-state question and may or may not be affected by 4.x.
-  - Run provider-returned lifecycle/recovery commands verbatim; do not append caller-authored
-    flags. The recovery-command rule is already established in the gentle-ai v4 notes above
-    (around line 590) and `docs/TODO-HISTORY.md` (2026-09-30 item 1, around line 104); this item
-    reinforces rather than duplicates that rule.
 
 ## gentle-ai v4 upgrade (EXECUTED 2026-10-13; this group is history)
 
@@ -578,41 +230,6 @@ Release facts that drive the group:
   Engram, Context7 and Persona writers target the effective settings file. Go module path is `/v4`:
   a v3 self-upgrade cannot cross to v4 on Go installs; `brew upgrade gentle-ai` is fine.
 
-### Q29. Decisions before upgrading (owner) — ALL DECIDED 2026-10-02
-- **Status:** PLANNED, gated by "owner decides to upgrade".
-- **Prerequisites:** none.
-- **Source:** v4.0.0 release notes; `docs/PLAN.md` "Route for former-SDD work (proposed, v4)",
-  "Memory and inter-agent communication".
-- **Description:** decisions only; record each in `docs/PLAN.md` Recorded design decisions.
-  - (a) DECIDED (owner, 2026-10-02): the full former-SDD route in `docs/PLAN.md` (ODD doc → `ce:brainstorm` → `ce:plan` → advice → `ce:work` → post-code advice → `ce:review` → native review → `ce:compound`).
-  - (b) DECIDED (owner, 2026-10-01): Magic Context remains the default memory pathway
-    throughout, and mandatory Engram instructions are removed.
-    - On upgrade, override or disable v4's Engram `odd/<feature>/tasks` mirror; the ODD tracker
-      mirror stays Magic Context.
-    - Engram is at most the opt-in inter-agent channel (Q14).
-    - See Q35 for removal and enforcement.
-  - (c) DECIDED (owner, 2026-10-02): keep a user-owned `gentle-orchestrator` prompt, rebuilt from
-    v4's managed OpenCode prompt (`internal/assets/opencode/orchestrator.md` at v4.0.0) as the base,
-    with our secure rules in marked blocks so upstream changes show as diffs. The verifier keeps
-    restoring it after every sync.
-  - (d) DECIDED (owner, 2026-10-02): agent mapping, keeping the proven cross-family
-    writer/verifier pair:
-
-    | role | agent | model (from) |
-    |---|---|---|
-    | explore | `gentle-ai-explore` | deepseek-v4.1-flash (our `explore`) |
-    | write, cloud | `gentle-ai-worker` | deepseek-v4.1-flash (`sdd-apply`) |
-    | write, local | `gentle-ai-worker-local` (ours) | kinver/professional (`sdd-apply-local`) |
-    | verify | `gentle-ai-verify` | gpt-6.1-sol (`sdd-verify`) |
-    | execution fallback | `general` | gpt-6-luna (unchanged) |
-    | retired | `sdd-*` | — |
-
-    The definitions are user-owned, with sandbox tools, the search contract and the Magic Context
-    adapter carried over. The per-session write-path choice (`session-decisions.md:11-17`) maps
-    to `gentle-ai-worker` vs `gentle-ai-worker-local`. The verifier's writer/verifier diversity
-    check (`verify-workflow.sh:2273`) moves to the `gentle-ai-worker`/`gentle-ai-verify` pair.
-    Keep `asi-review-*`, `advisor-*`, `jd-*` and Astra aliases, re-checking family diversity.
-
 ### Q68. Sandbox lifecycle ordering in the worker prompts
 - **Status:** PLANNED (source not yet written).
 - **Prerequisites:** none.
@@ -636,31 +253,6 @@ Release facts that drive the group:
   target, inline the intended prompt, or remove the include) is undecided and needs
   investigation.
 
-### Q71. PM-handoff prompt gaps (orchestrator brief schema + PM complete-memory read)
-- **Status:** PLANNED (source not yet written).
-- **Prerequisites:** none. Part of the Q56 pilot prerequisites.
-- **Source:** observed live `pm-odd` smoke tests 2026-10-15 (an incomplete `pm-unit-brief/v1`
-  rejected with `BRIEF_SCHEMA_INCOMPLETE`; a mirror-readback claim rejected with
-  `MIRROR_COMPLETE_READBACK_UNAVAILABLE`); tracker `odd/tasks/q71-pm-handoff-prompts.md`.
-- **Description:** teach the orchestrator prompt the `pm-unit-brief/v1` required-field list (via
-  `overlay.md`, assembled into `global-config/opencode.json:590`) and teach BOTH PM prompts
-  (`pm-odd` `:1921`, `pm-systematic` `:2041`) the `ctx_memory` `action: "get"` complete-read
-  mechanism, with a committed per-agent test and non-vacuous positive controls. Tracker:
-  `odd/tasks/q71-pm-handoff-prompts.md`.
-
-### Q72. Tiny-fix route (direct delegation, no PM, no tracker)
-- **Status:** PLANNED.
-- **Prerequisites:** none. Part of the PM-layer completion work on `chore/pm-layer-completion`.
-- **Source:** gentle-ai v4.2.0 INLINE boundary (PR #5530 / issue #5529) cannot map onto a read-only
-  orchestrator; tracker `odd/tasks/q72-tiny-fix-route.md`.
-- **Description:** add a tiny-fix route for genuinely tiny work (a few lines or a config value) as a
-  direct delegation with no PM, no ODD tracker, no advice record and no review slices, available to
-  the orchestrator and both PMs. T1 gives the routing guard a tiny-fix exemption (with a paired
-  non-vacuous test), adds `gentle-ai-worker` and `gentle-ai-verify` to both PM task allowlists, edits
-  the `WORKFLOW.md` `Tiny fix` row and its escalation-only backstop, aligns the three route skills,
-  adds the tiny-fix option to both PM prompts, and adds `tests/test_pm_task_allowlists.py`. Tracker:
-  `odd/tasks/q72-tiny-fix-route.md`.
-
 ### Q73. Native-review slice cadence
 - **Status:** PLANNED (T0 tracker + advice + queue entry created; T1 pending). Tracker:
   `odd/tasks/q73-review-slice-cadence.md`.
@@ -678,32 +270,6 @@ Release facts that drive the group:
   rows and a committed `tests/test_review_cadence.py` with a planted-wrong-prose positive control.
   Full scope, constraints and acceptance criteria are in the tracker.
 
-### Q74. Tiny-fix writer model independence
-- **Status:** PLANNED.
-- **Prerequisites:** none. Part of the PM-layer completion work on `chore/pm-layer-completion`.
-- **Source:** owner decision 2026-10-15 narrows writer-model independence to the tiny-fix route, where
-  the orchestrator directly dispatches the writer; tracker `odd/tasks/q74-writer-model-independence.md`.
-- **Description:** re-point the tiny-fix writer from `gentle-ai-worker` (DeepSeek) to `general`
-  (`openai/gpt-6-luna`) across every route surface; add and pin the orchestrator↔tiny-fix-writer
-  independence clause; add `tests/test_model_independence.py` with a same-family positive control.
-  PM-dispatched writer work is already independent because PMs run `openai/gpt-6.1-sol` and dispatch
-  `odd-apply` (DeepSeek), so do not re-point those models. Record PM↔`gentle-ai-verify` Sol sharing
-  and Astra-alias collapse as waivers. Full scope, constraints and acceptance criteria are in the
-  tracker.
-
-### Q75. Tiny-fix permit race: bind the permit to the intended child
-- **Status:** PLANNED (T0 tracker + advice + queue entry created; T1 pending). Tracker:
-  `odd/tasks/q75-tiny-fix-permit-race.md`.
-- **Prerequisites:** none. Part of the PM-layer completion work on `chore/pm-layer-completion`.
-- **Source:** Q72 T1a review finding `R3-tiny-fix-permit-race`: the first `session.created` from a parent consumes its pending tiny-fix permit using only `parentID`; two independent pre-code advisors graded this a BLOCKER. See `odd/advice/q75-tiny-fix-permit-race.md`.
-- **Description:** bind the one-shot permit to the intended writer using a parent-keyed candidate set plus an observed child-agent match; normalize `-local` and `-astra` writer variants; cover non-writer-first sibling races and the PM-dispatched path. Resolve whether child `chat.message` events arrive with the agent, or fail closed. Preserve one-shot, TTL, own-session-only behavior and all five existing `1d` cases. Correct or cover Q72's erroneous claim that an Astra permit case exists at `tests/routing-guard/routing-guard.test.ts:1056-1061` (that range is the PM adapter alias test).
-
-### Q77. PM mirror readback under Magic Context 0.46
-- **Status:** PLANNED.
-- **Prerequisites:** none. Part of the PM-layer completion work on `chore/pm-layer-completion`.
-- **Source:** owner-confirmed Magic Context 0.46 subagent tool surface and two live `pm-odd` BLOCKED results (2026-10-17); tracker `odd/tasks/q77-pm-mirror-readback.md`.
-- **Description:** make `docs/specs/pm-handoff.md`'s mandatory tracker/mirror readback achievable without registering `ctx_memory` for subagents (removed by design). U1 adds `tracker_sha256` and `mirror_sha256` to the brief, has the PM hash the committed tracker file independently and compare it with the supplied tracker hash, specifies BLOCKED outcomes, records the comparison/method in the result envelope, preserves metadata-worker mirror-write ownership, and adds a schema test. U2 updates the orchestrator overlay, both PM prompts and regeneration chain. The live runtime falsifier is HOST-ONLY. Full scope and acceptance criteria: `odd/tasks/q77-pm-mirror-readback.md`.
-
 ### Q79. Deterministic mirror-write ownership
 
 - **Reconciled 28/11/26 (git-checked):** PROPOSED CLOSE (owner): source complete, branch merged or deleted; native review of A/B/C never recorded. Waive or close.
@@ -711,56 +277,6 @@ Release facts that drive the group:
 - **Prerequisites:** none. Part of the PM-layer completion work on `chore/q72-t1b-tiny-fix-contract`.
 - **Source:** owner decision 2026-10-18: a DETERMINISTIC host tool owns tracker-mirror write and verify; explicitly retract Q77's metadata-worker ownership decision. Magic Context 0.46 removed `ctx_memory` from subagents by design.
 - **Description:** correct the contradictory `pm-handoff.md` ownership contract and `metadata_work_unit` envelope semantics; update the orchestrator overlay and its `## Key Learnings` chain, `WORKFLOW.md`, and `odd-and-review.md`; complete the seven-step prompt regeneration atomically; add the `ctx_note` residue guard, F13 embedded-prompt/assembler verifier check, correct `systematicMemoryPolicy`, and resolve the `explore` grant. If the deterministic host tool has not landed, record that mirror write is not performed rather than implying a successful write/readback. Explicitly retract Q77 in `CLAIM-RETRACTIONS.md`. Full scope and checks: `odd/tasks/q79-mirror-write-ownership.md`; pre-code advice: `odd/advice/q79-mirror-write-ownership.md`.
-
-### Q80. Guard: advisory-strategy unit C
-- **Status:** BLOCKED (resume after PM-layer completion).
-- **Prerequisites:** PM-layer completion (Q56-Q61).
-- **Source:** `odd/tasks/q72-tiny-fix-route.md:38` (currently listed only as out of scope); pre-code advisory findings recorded in the audit that identified this gap.
-- **Description:** GUARD work, to be resumed after the PM layer. Resolve the 12 advisory findings before implementation: (1) `ROUTE_STAGES` has no post-code stage; (2) `ce:review` replacing post-code advisors is not representable; (3) “end of ODD” does not survive the review-cadence slice rule; (4) warning-only enforcement implies a documentation-only obligation; (5) the verifier checks prose presence, not behaviour; (6) the external-lane skip clause cannot be recorded; (7) the on-demand clause has no decision criteria; (8) before-commit conflicts with end-of-ODD sequencing; (9) vacuous-pass traps require positive controls; (10) identify the tests and anchor rows to change; (11) reconcile ownership disagreement among `WORKFLOW.md`, `overlay.md`, and `pm-handoff.md`; (12) distinguish post-code advice from the staged reviewability receipt.
-
-### Q81. Guard: record skipped external-advisor use
-- **Status:** BLOCKED (resume after PM-layer completion; design required).
-- **Prerequisites:** PM-layer completion (Q56-Q61).
-- **Source:** `WORKFLOW.md:507-523,533`; the audit found no skip field in `odd/advice/**`, the brief schema, or the result envelope.
-- **Description:** Design how to record a SKIPPED external-advisor use. `selection.rule` currently names selection rules only, and a missing advice record is a blocked gate, never a silent skip; define and test an explicit skip representation and its required rationale/evidence rather than treating absence as skip.
-
-### Q82. Guard: add ODD post-code and review stages
-- **Status:** BLOCKED (resume after PM-layer completion).
-- **Prerequisites:** PM-layer completion (Q56-Q61); coordinate with Q28.
-- **Source:** `global-config/plugins/lib/routing-guard-helpers.ts:74-110` (`workflow-odd-secure` currently has `advice` and `tracker` stages); `docs/TODO.md` Q28:429-430; `odd/tasks/routing-guard-keys.md:114`.
-- **Description:** Add a post-code stage to ODD `ROUTE_STAGES` and make `ce:review` satisfy an ODD review stage where applicable. Q28 mentions a guard stage but no item owns it, and the `ce:review` half is unrecorded; reconcile this with the current description of ODD review as a CONTINUOUS STATE, not an artifact.
-
-### Q83. Guard: reconcile the three writer lists
-- **Status:** BLOCKED (resume after PM-layer completion).
-- **Prerequisites:** PM-layer completion (Q56-Q61); coordinate with Q28.
-- **Source:** `global-config/plugins/lib/routing-guard-helpers.ts:18-19` (`ODD_SPECIALIST_WRITERS`, 13 writers); `global-config/skills/workflow-odd-secure/SKILL.md:15` (names only `odd-apply`); `docs/specs/routing-guard-q03.md:46` (Q28 assignment by name).
-- **Description:** Enumerate and reconcile the guard's 13 `ODD_SPECIALIST_WRITERS`, the ODD route skill's `odd-apply` writer naming, and `pm-odd`'s task allowlist. Q28 assigned this drift by name, but no item records the three lists or their comparison.
-
-### Q84. Reconcile post-code advice sequencing drift
-- **Status:** BLOCKED (resume after PM-layer completion).
-- **Prerequisites:** PM-layer completion (Q56-Q61).
-- **Source:** `WORKFLOW.md:471,520`; `docs/specs/pm-handoff.md:23`; `global-config/prompts/gentle-orchestrator/overlay.md:199`.
-- **Description:** Reconcile the three normative surfaces: `WORKFLOW.md` and `pm-handoff.md` say post-code advice runs BEFORE the work-unit commit, while the orchestrator overlay says it runs against the COMMITTED implementation snapshot before the native review entry. Record the agreed sequence and keep all three surfaces consistent.
-
-### Q86. Record the ce:review contract parameters
-
-- **Reconciled 28/11/26 (git-checked):** PARKED: only unit 1 (`83bdeea`) merged; no later units.
-- **Status:** IN PROGRESS — unit `q86-ce-review-contract-u1` (documentation) SOURCE COMPLETE at `83bdeeab3d9f3bf430c54d4ffbb00e097e1856cd`; PM accepted PM01–PM05; metadata closure PENDING-PM-COMMIT/assessment (assess from retained boundary `77b4df8f1955fb8bc9255c3cde6a7246be5fed87`). Open follow-ups remain; whole Q86 is not solved.
-- **Prerequisites:** none.
-- **Source:** external agent `agent-sandbox-integration` supplied the contract parameters for the
-  `ce:review` helper; tracker `odd/tasks/q86-ce-review-parameters.md`.
-- **Description:** current documentation contract revision (unit `q86-ce-review-contract-u1`):
-  sixteen NORMATIVE parameters with stable, named `CEV-*` refusal codes now live in `WORKFLOW.md`
-  and the tracker; every refusal names its code and the applicable field, cap, observed size, path,
-  or policy detail. Reviewer delivery and helper byte custody are BOTH UNRESOLVED; no mechanism is
-  selected or claimed solved. The ASTRA caller-alias question remains OPEN and uninvestigated. Q56
-  counted unit 4/10 (2026-10-23): source committed at `83bdeea`; PM accepted PM01–PM05;
-  correction_rounds_used 1; source assessment medium / `under_budget` / `review_due=false` with
-  boundary `77b4df8` retained. Metadata commit and assessment are PM-owned and pending. The
-  former reviewer-delivery RESOLVED claim is retracted in `CLAIM-RETRACTIONS.md`.
-- **Deferred follow-up (not this unit, not authorized executable work):** drift-guard test for the
-  contract codes; prerequisites are this contract revision and an explicit future code
-  authorization.
 
 ### Q87. Finite verification budget by task type
 
@@ -1209,11 +725,6 @@ Release facts that drive the group:
   `77ef08af7c376386b24a62e26efc6809b9753bdf` (T3a2 lineage `review-bff8f73a89ebffa5`
   approved); T3.0.1 is next, then T3b; both remain untouched.
 
-### Q91. Planner tier (renumbered from the unmerged Q67 plan on docs/pm-planner-delegation, 9938cd1)
-- **Status:** PLANNED.
-- **Prerequisites:** Q90.
-- **Description:** Placeholder for the unmerged planner tier; Q90 owns the forward decisions.
-
 ## OpenCode V2 upgrade (LIVE since 2026-10-31; V1 kept as rollback)
 Trigger: OpenChamber 2.x requires OpenCode 2.0.15 or newer (OpenChamber v2.0.0 release notes).
 Installed: OpenCode V2 2.2.5 is live on port 4097 (`secure-opencode-v2.service`), with V1 1.18.33
@@ -1267,18 +778,6 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
     Keep the `WORKFLOW_HEALTH_CHECK_PROBE` recursion guard.
   - Tests: stage-table assertions (Q03) run against both entrypoints.
 
-### Q45. Workflow documents for V2
-- **Status:** PLANNED; folded into Q96 (2026-11-01), which now carries the WORKFLOW.md and CLAUDE.md
-  V1-only wording. The scope below stays as the record of what was identified.
-- **Prerequisites:** Q41, gentle-ai v4 (Q29-Q39).
-- **Description:**
-  - `WORKFLOW.md:142`, `:165` ("OpenCode V1 v8 review work"; "V2 native review remains
-    unavailable") and the `asi-review-*` relay lane text (`:173-177`): rewrite for gentle-ai v4's
-    V2 relay. Owner decision: the reviews stay on in-OpenCode agents (decided), but the relay
-    mechanism changes to gentle-ai's managed V2 review transport.
-  - Note that V2 reads `AGENTS.md` only, never `CLAUDE.md`.
-  - Update the routing-guard and plugin-order notes for the refusal-skips-later-hooks limitation.
-
 ### Q47. Cross-project and out-of-repo plugin work for V2
 
 - **Reconciled 28/11/26 (git-checked):** Sandbox adapters merged to master (`refactor/p0-shared-tool-table`). Remaining local plugins: `~/ai-workspace/OPENCODE-V2-PLUGIN-TASKS.md`.
@@ -1298,36 +797,6 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   - **Other local plugins** (nono, codecast, herdr, `use-grep-tool`, rate-limit-fallback fork,
     auto-update local build, gentle-logo, `sdd-task-result-artifacts`) are tracked in `~/ai-workspace/OPENCODE-V2-PLUGIN-TASKS.md`, with
     per-plugin tasks, verification and rollback.
-
-### Q48. Forward-compatibility rule and lint
-
-- **Reconciled 28/11/26 (git-checked):** READY, NOT STARTED.
-- **Status:** READY.
-- **Prerequisites:** none for the rule; the lint is easiest after Q26 (anchors).
-- **Source:** owner, 2026-10-02 (`docs/PLAN.md` Constraints).
-- **Description:**
-  - Add the forward-compatible-by-default rule to `WORKFLOW.md` (global tooling section) and to
-    the delegation brief for writers.
-  - Add a verifier check (advisory-only until Q28 lists it as enforced) that flags NEW
-    occurrences on a branch relative to `main`:
-    - SDD agents, skills or `host_sdd_*` grants;
-    - `strict_tdd`;
-    - V1-only plugin entrypoints without a V2 `Plugin.define` in this repo's plugins;
-    - new "Gentle AI 3.x" or "OpenCode V1" literal headings.
-  - Existing occurrences stay until their upgrade item removes them.
-
-### Q49. Upgrade readiness dry-run (detect drift between main and the upgrade branches early)
-- **Status:** PLANNED.
-- **Prerequisites:** Q36 apply tool (`--dry-run`), and the upgrade branches once they exist.
-- **Source:** owner, 2026-10-02.
-- **Description:**
-  - A read-only mode (verifier flag or a standalone script) that:
-    - test-rebases the v4 and V2 branches onto current `main` in a throwaway worktree under the
-      home directory, never `/tmp` (CodeGraph worktree rule);
-    - runs the change-set `apply --dry-run` against the current live files.
-  - Reports rebase conflicts and conflict-skipped operations, and changes nothing.
-  - Run it after each merged work unit that touches `global-config/`, `WORKFLOW.md`, skills or
-    the verifier.
 
 ### Q101. Multi-tier orchestration, Track A: tiers above OpenCode (Tiers 1-4)
 
@@ -1385,13 +854,6 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Status:** PROVEN, VERIFIER CHECK AND V1 PROFILE OPEN (2026-11-08). Grant committed in the sandbox repo (`68dfe8a`, on `master` at b2d904e), installed, and `secure-opencode-v2.service` restarted. Proof (dispatch `ctx_ae836ccfa892`, Q114 session in `q107-relay-roots`): one `codegraph_codegraph_explore` call with `projectPath` set to the worktree answered with no read-only error (157 symbols across 22 files; `releaseReservation` at `broker/src/service.ts:4992`, `LifecycleClaim` at `:2494`). The earlier "CodeGraph is unavailable (read-only DB)" did not reproduce. Note: the call needs `projectPath` set to the worktree. Open: a verifier check that the V2 profile carries the `.codegraph` grant, the same grant in the V1 profile if V1 stays as rollback, and worktrees outside `~/ai-workspace/worktrees` stay uncovered.
 - **Evidence:** every worktree has a `.codegraph/` (made by `scripts/codegraph-ensure.sh`) and the MCP shows Connected, but `~/.config/nono/profiles/opencode-v2-secure.json` lists write grants per project `.codegraph` (lines 34-58) and none under `~/ai-workspace/worktrees/`. The tool exists (`codegraph_codegraph_explore`); the sandbox makes its SQLite DB read-only.
 - **Description:** grant write on `.codegraph` under the worktree root in both nono profiles (check whether nono accepts a glob or needs `register-project` worktree-root mode, D36), then prove with a worktree session that `codegraph_codegraph_explore` answers. Add a verifier check that fails when the worktree root has no `.codegraph` grant.
-
-### Q127. Review session transcripts for contract non-adherence (owner, 2026-11-08)
-- **Status:** PLANNED. **Prerequisites:** none; feeds Q104, Q111, Q113. **Source:** owner, 2026-11-08.
-- **First cases (owner, 2026-11-08):** (1) Q114 `pm-odd` (`ses_e46079d08ffeCJOJP3V3wC76Z7`) went to writers with no Planner and no advice although the unit's Risk line names items 4 and 1: find out whether the Planner was never dispatched, was refused (Q105), or was skipped. (2) Q115 (Risk items 3 and 5) went to a `general` writer directly, and the Track A docs unit did the same (that one is within the Documentation row). Route-table defect to fix with Q113: `WORKFLOW.md:179` "Global tooling change" is "delegate in-repo source change" with no plan or advice step, so a unit whose Risk line names a high-risk item must route through the Planner and the advisors the handoff selects, and the owner's "advice is mandatory for every non-trivial change" rule must be stated in the OpenCode contract, not only in `CLAUDE.md`. Orchestrator briefs (Tier 2) name the Risk line and never the route.
-- **Findings (transcript read, 2026-11-08; sources: `opencode.db` `session_message`, `routing-guard.log`):** (a) `pm-odd` dispatched only `odd-apply`; no Planner or advisor call and no refusal text, so the Planner was skipped, not blocked. (b) [CORRECTED by owner 2026-11-08: the guard is warning-only and blocks nothing; it LOGGED these, it did not stop the work. The real stops were the broker (`PLAN_ROOT_PROTECTED`) and an environmental `Permission denied: 'node'`. The stall is not shown to follow from the skipped steps.] The routing guard logged: `odd-apply` dispatch was flagged "before advice record odd/advice/<change>.md exists" and "before tracker stage artifact exists", and the Q115 writer logged about 25 `sandbox_write`/`sandbox_edit` refusals ("workflow-odd-secure bootstrap: write ... before tracker stage artifact exists"). (c) `pm-odd` loaded only `workflow-odd-secure` (not `workflow-route`, which the guard names), and could not find `docs/specs/pm-handoff.md` in the worktree (host_git_head C6 not shipped). (d) The writer's `sandbox_edit` of the tracker was refused with `PLAN_ROOT_PROTECTED`; `pm-odd` reported BLOCKED with "no Risk line was supplied", although the Tier 2 brief carried one, so the Risk line was lost between orchestrator and PM. (e) No CodeGraph call by `pm-odd`; the read-only DB failure is in the orchestrator session (Q126).
-- **Owner decision (2026-11-08):** the Q114 and Q115 route violations are accepted: the Tier 2 brief was very specific, so they are evidence for refinement, not a defect in the work done. No corrective message is sent.
-- **Description:** Read the Run's OpenCode 2 transcripts and classify each deviation from the role contract by cause: brief gave code-level instructions instead of the outcome; skill or handover not found or not read (V2 skills root lacks `work-unit-commits` and `chained-pr`, Q116); tool unavailable (Q126); prompt silent or ambiguous. Output: a table of deviations with the prompt or AGENTS.md line that should change. The OpenCode 2 `AGENTS.md` and each agent's system prompt must then say explicitly where to find skills and handovers and which tool does which job. Q113 carries the rewrite.
 
 ### Q102. Multi-tier orchestration, Track B: OpenCode workflow narrowing and sandbox changes
 - **P1e (2026-11-16):** sandbox master `term_e4833801…`, worktree `reaper-churn`, branch `feat/q102-p1e-advance-consent` from `cea9a19e`. Plan rev2 Gate 1 PASS (on `refs/odd/feat/q102-p1e-advance-consent`): gentle-ai cannot take consent in advance, so the broker keeps an owner-only record keyed (project, owner-declared change label, end-of-day expiry), label bound at `chainCreate`, consumed in `buildReviewStartOp`. Units: t2 consent store (dispatched `ctx_b1f99c78f5f7`), t3 consume/void/expiry, t4 native review on the stage clone (own plan). Accepted residual: a same-label Gate-1 escalation voids consent only via an explicit `reviewConsentRevoke`; end-of-day expiry bounds a missed call.
@@ -1502,32 +964,6 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   (`question`/`escalation`/`status`) in `host_orca_report`, or a longer `ask` timeout that the reply
   reaches. Put the decision in `tier-5.md` and the PM prompts; per-dispatch spec wording was ignored twice.
 
-### Q105. Unhide the Planner and the advisors (hidden agents cannot be dispatched by name)
-- **DEPLOYED (2026-11-10):** `fix/q105-unhide-planner` fast-forwarded to `main` (`54115d5..8a38c67`, owner push) with Q105 (`ff1af3e`, `5cb31e1`), Q99 (`5b0b84e`, `85cf550`, `06ccc4b`) and Q117 (`8a38c67`); owner ran `derive --apply` and restarted `secure-opencode-v2.service`. Coordinator readback of the live V2 root: service active; 15-agent Planner inventory, none hidden; Grok only on `review-refuter` and `asi-review-refuter`. Native reviews: `review-2c27fd7725fd6425` (origin/main..5507fc5) and `review-b7992667e5563a18` (5507fc5..8a38c67), both APPROVED and burned; Codex PASS on all findings. Open: post-restart Planner by-name A/B dispatch probe (TUI only, Q51).
-- **Owner consent (2026-11-10):** native review of `5507fc5..HEAD` on `fix/q105-unhide-planner` (Q99 fixes `85cf550`, `06ccc4b` plus the owner's Q117 commit). Asked: "Do you consent to a native review of `5507fc5..HEAD` (the Q99 fixes plus your Q117 commit) on the q105 master?" Owner, verbatim: "yes". The first native review (lineage `review-2c27fd7725fd6425`, APPROVED, burned) covered `origin/main..5507fc5`; Codex PASS on Q99 (`06ccc4b`) and Q117.
-- **Owner decision (2026-11-10):** native review consent granted for `fix/q105-unhide-planner` (item 4); merge to `main`, `derive --apply` and restart only after that review and when all sessions are idle (item 5). Owner answers 2026-11-10, verbatim: "1. No 2. Before apply 3. Yes approve both 4. Yes 5. Yes after review and when all sessions are idle 6. Discard  7. Yes 8. Yes allow, does not need to ask, 9. Keep them 10. Ultimately should be a user service 11. Yes"
-- **Status:** PLANNED. Blocks every routed unit's Gate 2.
-- **Prerequisites:** none for the probe; the unhide itself is a `global-config/opencode.json` change,
-  so it needs the digest re-pin, a derive on V2, an owner restart and an independent verifier. Queue it
-  with the D33 permission rules and the orchestrator grep change, which edit the same file.
-- **Source:** owner, 2026-11-07.
-- **Evidence:** the PM-only T2 unit (2026-11-07) was blocked at Gate 2 because the Planner could see
-  only `explore` and refused the `ce:review` substitution. In `global-config/opencode.json` the Planner
-  and all 15 `advisor-*` agents are `hidden: true`, while `pm-odd` and `pm-systematic` are visible and
-  already hold the `task` allows for the advisors. Earlier finding: `hidden: true` hides an agent from
-  the listing, and models do not dispatch names outside the listing. Counter-fact: in the earlier T2
-  session the Planner did dispatch exact-name advisors at Gate 1, so the cause is likely but not proven.
-- **Description:** 1) Cheaper test first (owner, 2026-11-07): keep the agents hidden and have the
-  Planner's system prompt name each advisor it must call by its exact name (the `task` permission
-  already allows them). Probe with the same model as the failed Gate 2: does the Planner dispatch
-  `advisor-testing-post` and the other required lanes by name? Record the result per lane. 2) Only if
-  the by-name prompt does not work, unhide the Planner and the advisors, then repeat the probe (A/B
-  against the hidden config). The listing-size concern (the reason for hiding, 9 dispatchable agents)
-  is addressed by the callers' `task` permissions, which deny `*` by default; verify the orchestrator's
-  listing does not grow. 3) Add a verifier check that every advisor the Planner is allowed to call is
-  either visible to it or named in its prompt, so a mismatch fails the verifier instead of failing at
-  Gate 2.
-
 ### Q110. Tier 2 project state and handover record (so Tier 2 coordinates and hands over to Tier 1)
 - **Status:** PLANNED. **Prerequisites:** none. **Source:** owner, 2026-11-07.
 - **Evidence:** on 2026-11-07 Tier 2 told the owner staging "has not started" because it read
@@ -1590,22 +1026,6 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   - **Plan for a period.** Given a window (a day, a week), produce the allocation: what fits, what is deferred, what the estimate error range is. The owner reviews it in the daily session.
   - **Open:** confirm the worker cap; decide where the ledger and estimates live (spec D25 says `workflow_optimisation`); decide the priority scale with the owner.
 
-### Q129. Route tracker tool: code tells each agent its next step (owner idea, 2026-11-08)
-- **Status:** PLANNED (design first; no code before the owner approves the shape). **Prerequisites:** Q113 (need-to-know and blocking guard), Q105. **Source:** owner, 2026-11-08.
-- **Idea:** a code-based tool that tracks one change from route selection to completion. The OpenCode 2 orchestrator selects the route once; every other agent calls the tool and receives only the next step for its role. A change is complete when every gate on the selected route has passed. It cuts failed routing, context and time, and gives the guard something to enforce when it starts blocking.
-- **Owner decisions (2026-11-08):** state is kept in a database keyed by a change id, with the session ids linked to it. The guard marks a change complete, and completion is confirmed from evidence (recorded dispatches, advice records, gate verdicts), not from an agent's assertion. The tool's code is the only database writer; agents have no direct access (no read or write grant to the file in any nono profile or tool allowlist) and reach it only through the tool's commands. Known limit, to be stated in the design: the evidence can show an advisor was delegated, not that its advice was used.
-- **Owner decisions (2026-11-08, continued):** (1) One central database, shared between projects, replaces the guard's per-session `routing-keys/` files (the guard is refactored to keep its workflow keys and stage markers there). (2) Automatic backup and pruning: a completed change is reduced to one summary entry. (3) `ROUTER-LOG.md` is retired; the database records each routed task automatically from the orchestrator's initial route call. (4) Stage tracking must stay correct whether or not a model uses the tool: the guard observes the stage-relevant tool calls and artifacts itself (dispatches, advice records, tracker artifacts, gate verdicts), so a model that follows the prompt or remembers the route without calling the tool is still tracked.
-- **Design questions:** where the database lives and how the file is kept out of agent reach (the guard keeps per-session state under `routing-keys/` today); how it relates to `odd/tasks/` trackers, `host_gate_verdict` and the advice records; who may advance a gate (a contract others consume, high-risk item 3); how it behaves for the V1 rollback; whether it replaces `ROUTE_STAGES` or is generated from it.
-
-### Q130. V2 runtime-agent sweep: derived aliases and mirrors inherit their base's identity exemptions
-- **Status:** PLANNED. **Prerequisites:** Q115 (narrowed), a Planner-capable checkout (Q128, `host_git_head` C4-C6, or a full clone). **Source:** Codex Q115 review, owner decision 2026-11-08.
-- **Risk:** item 2 (security sweeps) and 3; needs the Planner and a security advisor.
-- **Description:** make section 9 run against the real derived V2 config instead of being skipped. Edit `verify/checkers/check-runtime-agents.cjs` so a derivation-exact `-astra` alias or access mirror inherits its base's identity-keyed exemptions (exact-name lists such as `planWriterAgents` and the coordinator list). First failing tests: Codex's two cases, `planner-astra` with `host_plan_write: ask` (Sol planner), and a Sol `pm-odd` alias with `host_review_acknowledge_approved: allow`; plus `correctness-reviewer` with that grant must still fail. Do not import `derive-v2-config.py` into the verifier unless it is added to the digest manifest.
-
-### Q113. Need-to-know information per agent, and a blocking routing guard
-- **Status:** PLANNED (owner, 2026-11-07). **Prerequisites:** Q104, Q111; extends Q102 (D10, D11).
-- **Description:** once the architecture is built: (1) tighten what each agent is shown to what its one purpose needs, with each PM delegation starting from a fresh, narrow context and the master keeping the long context through Magic Context; (2) finish the routing guard and switch it from warning-only to blocking, so the OpenCode 2 workflow must be followed (today it is warning-only apart from one generic-task block). Do (2) only after (1) and the role contracts are in place, with a documented list of what it blocks and a rollback.
-
 ### Q179. Pin tool versions and run scheduled maintenance sessions for OpenCode, plugins and gentle-ai
 
 - **Reconciled 28/11/26 (git-checked):** NOT STARTED: after Q178 lands, when the owner decides.
@@ -1648,6 +1068,8 @@ contract and the guard's writing-specialist block that forces the `pm-odd` hop t
 tests that pin the current flow, so the deployed workflow selects lean without a brief. Prerequisite:
 evidence from lean units run under the cheap step (Q180 was one plan round and two diff rounds).
 Threat model: to be set at plan time (D41). Risk: high (guard and route contract). Status: QUEUED.
+
+Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q17, Q18, Q19, Q20, Q28, Q56, Q57, Q60, Q61, Q71, Q72, Q74, Q75, Q77, Q80, Q81, Q82, Q83, Q84, Q91, Q113, Q127, Q129, Q130, Q144. Re-read each when planning; keep only what survives the lean route.
 
 ### Q178. Native review relay broken by OpenCode 2.3.2 background subagents; adapt to gentle-ai 5.0.0
 
@@ -1692,15 +1114,6 @@ Threat model: to be set at plan time (D41). Risk: high (guard and route contract
 - **Done means (on approval):** D39 accepted with its three open points settled; spec section 4 phases and tier rows 1-3, `roles/tier-1.md` and `roles/tier-2.md` updated; the D17 comparison input named; no agent starts a turn in Tier 1.
 - **Related:** D18 amended 2026-11-16 (advisor only at three points, not automatically on every plan; live in `~/.claude/rules/advisor.md`). The Tier 1 row and `roles/tier-1.md:8` still carry the original D18 wording; update them with the Q139 edits.
 
-### Q144. `pm-odd` refuses commit-free proof units (ROUTE_DISPUTED)
-
-- **Reconciled 28/11/26 (git-checked):** OPEN, NOT STARTED.
-
-- **Status:** OPEN (2026-11-13). **Source:** Q102 P1b slices P (fix round), A and B.
-- **Description:** the staged-slice flow asks a master to prove a slice in a disposable clone and return a regeneration recipe, committing nothing (the owner commits). `pm-odd` returned `ROUTE_DISPUTED` on each such unit because its contract has no commit-free class, so the master fell back to a sandbox writer outside the PM route. The work was correct and Tier 2 re-verified it on the host, but the PM layer was skipped three times.
-- **Fix options:** add a commit-free "prove and report a patch" unit class to the `pm-odd` contract and route skills (and the guard's `ROUTE_STAGES` if it needs a stage), or state in the role files that proof units go to a sandbox writer directly. Must keep `ROUTE_STAGES`, `opencode.json` task permissions and the route skills in agreement.
-- **Prerequisites:** none. Related: the Planner Systematic-route deadlock seen on the P1b master (to be filed).
-
 ### Q143. The V1 verifier restores from a hard-coded checkout, not the one it is run from
 
 - **Owner 28/11/26:** CANCELLED. V1 work is no longer wanted now V2 is proven stable with a known safe V2 rollback point; V2 already derives the workspace from the entry path (`verify/21-opencode-major.sh:27-36`). Master plan (lean, ~80 lines) was ready; no worker dispatched. Folded into Q184.
@@ -1735,19 +1148,6 @@ Threat model: to be set at plan time (D41). Risk: high (guard and route contract
 - **Open from answer 5 (needs evidence, Q102 P1e):** (i) native review today takes a committed candidate (`--committed-only`); reviewing worker output before apply is the P1e change, not current behaviour. (ii) A day-level pre-authorisation of native reviews must be checked against D37 and the gentle-ai consent model (consent burns per review lineage); it is a tooling question, not yet a decision. Owner, verbatim (2026-11-13): "Currently claude passes authorization to opencode so this should be mechanically possible". Verified: consent today is the owner's statement, which Tier 2 relays to the OpenCode 2 master; the master then starts the review (Q135, Q138). So batching is mechanically possible. The limit is D37 ("consent is per candidate"): one owner statement that names each candidate (range and master) keeps to D37; a blanket "all of today's reviews" does not, and would need D37 amended.
 - **Owner decision (2026-11-13), verbatim:** "I would approve review of each change when it was confirmed as part of the scheduled work for the day". Consent stays per change, but it is given in advance, when the owner confirms the change for the day's schedule with Tier 1, before its candidate exists. That needs a D37 amendment (today D37 has consent granted at the daily review, with the owner present, on the staged candidate). To settle in the amendment: what binds an advance consent to the eventual candidate (work item ID, repository, master, expiry at end of day); whether a scope change or a Codex fix round voids it; and whether the gentle-ai consent prompt accepts a consent given in advance and relayed later. On approval, add the amendment to the D37 row and plan the change under Q102 P1e. (f) bridge spec section 5 amendment still open.
 
-### Q117. Run the V2 plugin auto-update timer from a stable checkout of main
-- **ACTIVE (2026-11-10):** owner created `~/ai-workspace/workflow_optimisation-main` (`main`, fast-forwarded to `8a38c67`), backed up the old unit to `v2-plugin-autoupdate.service.bak-q117`, installed the template unit (adds `--require-branch main`) and ran `daemon-reload`. Preflight: `autoupdate checkout` PASS (`branch=main, commit=8a38c67`), no failing check; MANUAL gates remain the owner's. Finding before the fix: the old unit's timer was live and ran the script from the working checkout on `chore/coordinator-selection` without a branch guard.
-- **COMMITTED AND MERGED (2026-11-10)** as `8a38c67`; Codex PASS (F3 closed). Not yet active: create the `~/ai-workspace/workflow_optimisation-main` checkout and install the timer unit (owner). Advisories: the preflight compares a resolved checkout to an unresolved expected path (false WARN only, on a symlinked home); a git spawn failure escapes the autoupdate Refusal handler.
-- **Status:** PLANNED (owner approved 2026-11-08). **Source:** Tier 2 deploy review, 2026-11-07.
-- **Evidence:** `v2-plugin-autoupdate.service` runs `scripts/v2-plugin-autoupdate.py` from
-  `~/ai-workspace/workflow_optimisation` (`docs/systemd/v2-plugin-autoupdate.service.template:15`), the owner's working
-  checkout. That checkout is on `chore/coordinator-selection`, not `main`, and carries unpushed or uncommitted edits, so the
-  script version the timer runs depends on whichever branch is checked out.
-- **Description:** point the unit at a dedicated checkout that only ever tracks `main` (a read-only worktree or clone, fast-forwarded
-  by the deploy step), update the template and the installed unit, and make the preflight report which checkout and commit the
-  timer would run. The owner installs the unit; no repo script does.
-- **Delivery:** the unit uses `~/ai-workspace/workflow_optimisation-main`, enforces `--require-branch main`, and preflight reports its checkout, branch and commit.
-
 ### Q118. Orchestrators cannot create or move to a worktree
 - **MERGED (2026-11-10):** owner fast-forwarded sandbox `master` to `2f96020` (Q118 gitWorktree route plus profile 0.1.3) and pushed. TOCTOU advisory (`service.ts:4472-4486`) stays open.
 - **Status:** PLANNED (owner approved 2026-11-08). **Source:** plugin-pin bump, 2026-11-07.
@@ -1760,60 +1160,6 @@ Threat model: to be set at plan time (D41). Risk: high (guard and route contract
   a worktree under the registered `worktrees` root. Include a check that a session sees the new HEAD (it read the git HEAD file
   before the switch landed) and have Tier 2 briefs state the worktree up front.
 - **Gap still open (Tier 2, 2026-11-14):** the merged route is broker-only. `gitWorktree` has no plugin tool spec (`opencode/plugins/lib/tool-specs-*.ts` has none), `host_git_branch` is PM-only (`ask` for PMs, global `deny`), and a master session stays rooted in its starting worktree. Observed: the retained workflow_optimisation master refused the claude-overlay unit, verbatim subject "Blocked: no branch/worktree authority" (msg_db7fff456753); the sandbox master routed through pm-odd but worked in its old `q102-p0-staging` worktree instead of the named one. Tier 2 created both worktrees on the host. Still needed: an agent-reachable worktree tool for the delegation chain and a way to rebind a session to a new worktree.
-
-### Q93. Auto-update propose-only rewrite and pin consumer (V1-safe; prepares Q43)
-
-- **Reconciled 28/11/26 (git-checked):** PROPOSED CLOSE (owner): fork commits not found in any checked repo; likely overtaken by V2 (`scripts/v2-plugin-autoupdate.py`).
-- **Status:** IN PROGRESS. Fork rewrite DONE at source (fork commits `ff03f85`, `1ffc20e` on
-  `feat/propose-only`; tracker `odd/tasks/auto-update-propose-only.md`). Consumer
-  `scripts/plugin_pins.py` DONE at source. NOT DEPLOYED: the live fork `dist/` is still the old
-  apply-mode build; T4 (load check on a real V1 host, restart is the owner's action) is open.
-- **Prerequisites:** none for the consumer; the V2 load check waits on Q41.
-- **Source:** owner, 2026-10-28/29 (`~/ai-workspace/OPENCODE-V2-UPGRADE-PLAN.md` section 9).
-- **Description:**
-  - The plugin only proposes pin updates (`pending-updates.json`, host-compatibility gate); it no
-    longer installs packages or rewrites `opencode.json`/`tui.json`.
-  - `scripts/plugin_pins.py report|apply --approve NAME[=VERSION]` is the human-approved apply
-    step: it edits only `global-config/`; the verifier mirrors the reviewed source. The consumer
-    script does not touch the verifier (no digest re-pin for it); the separate Q42 load-check unit
-    does edit the verifier and re-pins the digest.
-  - Original A5 ("retire auto-update") is superseded: the old build is replaced by deploying the
-    propose-only build at the same reviewed path; removal from the V2 `plugins` list belongs to
-    Q43. Until the new build is deployed the old build still rewrites live pins.
-  - Open: show peer incompatibility for unpinned entries; a verifier advisory line for pending
-    proposals (needs a digest re-pin, deliberately deferred).
-
-### Q97. Trial Orca (Claude Code beside OpenCode V2) instead of the Claude Agent provider
-- **Status:** PLANNED (owner, 2026-11-01). Advisory work only for Claude Code; the trial is run by the owner.
-- **Why:** the Q94 provider cost too much usage (history replay into a fresh Claude session, 1h cache writes;
-  see Q94). Orca (stablyai/orca, onorca.dev, MIT) runs agents as CLI tools in terminals, one git worktree per
-  agent, with Claude and Codex usage tracking and SSH worktrees. Not verified: that the shared link is this
-  product, and every point below.
-- **Prerequisites:** Q94 revert deployed (`derive --apply`, restart, fresh sessions, OpenChamber default model
-  reset). Orca installed by the owner (AppImage or AUR); nothing in this repo installs it.
-- **Trial (one real, low-risk task):** open the repo in Orca, run a plain `claude` terminal in a worktree beside
-  OpenCode V2 on port 4097. Record: (1) cache hit rate and tokens per call from the Claude transcripts, against
-  the Q94 numbers; (2) whether `claude` uses the owner's normal `~/.claude` login and whether a separate
-  `CLAUDE_CONFIG_DIR` is possible (relevant to the nono profile, which denies `~/.claude`); (3) whether Orca
-  worktrees can sit under the home-directory path the CodeGraph rule requires, each with its own `.codegraph/`;
-  (4) whether Orca can attach to the nono-sandboxed `opencode2` server or only runs plain CLIs; (5) usage per
-  task against the same task done through OpenCode.
-- **Decision rule:** adopt only if Claude Code usage per task is clearly lower than Q94 and Orca does not widen
-  the sandbox (no new `~/.claude` grant, no new network allowlist entry beyond `platform.claude.com` if the
-  owner chooses to add it). Otherwise keep OpenCode non-Claude and use Claude Code in a separate terminal.
-- **Does not change:** Claude Code stays advisory in this repo; native review stays on the in-OpenCode
-  `asi-review-*` lanes.
-
-### Q99. Guard the verifier seat against Grok (owner, 2026-11-02)
-- **DEPLOYED (2026-11-10)** with Q105; see Q105. Advisories from review `review-b7992667e5563a18` (non-blocking, follow-up): an unset `sameProviderFallbackMode` silently drops same-provider Grok targets; seats whose model is only inherited from a top-level default are never scanned as fallback sources.
-- **Status:** PLANNED. Needs tests first, `advisor-*` advice and a digest re-pin, so OpenCode agents build it.
-- **Prerequisites:** none.
-- **Source:** owner, 2026-11-02. One `gentle-ai-verify` run on `opencode-go/grok-4.7` used 10% of the weekly allowance.
-- **Description:**
-  - Cause (observed): commit `9d33338` on the unmerged `chore/coordinator-selection` branch ("Reapply ... API-credit carrier") restored a stale `opencode.json` that puts Grok on `gentle-ai-verify`. The live V2 config was derived from it on 2026-11-01 20:48.
-  - Live V2 file restored to `openai/gpt-6.1-sol` via change set `verifier-off-grok-v2` (journal under `backups/changesets/`). Deployment is UNVERIFIED until the owner restarts the V2 server and a probe reads the model.
-  - Branch fixed (2026-11-02): `chore/coordinator-selection` commit `7599b56` puts `gentle-ai-verify` back on Sol and pins it with a test. That commit also swept in another session's uncommitted Luna → Haiku edits to `tests/test_verify_routine.py`.
-  - Add a verifier check and a test: Grok may appear only on `review-refuter` and `asi-review-refuter`, in V1 and in the derived V2 config. Include a positive control.
 
 ### Q132. Trial a no-tool Gemini model as a review lens (owner, 2026-11-08)
 
