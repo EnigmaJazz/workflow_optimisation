@@ -39,6 +39,7 @@ Default route is lean (`roles/tier-2.md`).
 - **Owner decisions:** Q155 (D39); proposed closes Q22, Q24, Q51, Q79, Q93, Q104a, Q124, Q141;
   Q14b; Q27.
 - **Queued behind Q178:** Q179 (version pinning), Q182 (lean as deployed default, needs evidence).
+- **After Q120 thresholds:** Q183 (repo queries to the master, routed by subscription headroom).
 - **PLANNED, not yet triaged against V2:** the remaining PLANNED items (Q05-Q20, Q52, Q57-Q63,
   Q68-Q75, Q77, Q80-Q84, Q91, Q97, Q99, Q102-Q105, Q110-Q113, Q117-Q118, Q127, Q129-Q130,
   Q132, Q134). Many predate V2 and the D40 and lean routes.
@@ -1606,6 +1607,20 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Owner requirement:** once versions are pinned, hold regular maintenance sessions that review and apply updates across OpenCode V2, every plugin and gentle-ai, together with any changes our setup needs (config, relay, installer, derive-v2-config, docs), so important new features are not missed.
 - **Done means:** (1) exact versions pinned in workflow `global-config/opencode.json` and carried by `derive-v2-config.py`; `"automations": false` unless the owner opts in; (2) a recurring maintenance schedule agreed with the owner (cadence, trigger, which session runs it), each session producing a short report: release notes read, binary/types diffs for the hooks and APIs we depend on (subagent report gate, session create, tool editor, permission.assert, context and model.request hooks), magic-context and gentle-ai contract checks, a proposed upgrade set with risk, owner-run commands; (3) a checklist doc in the tracker that each session follows; (4) the first session run and recorded. Coordinate with the workflow session (shared gentle-ai and OpenCode).
 - **Inputs:** 2026-11-23 OpenCode 2.4.0/2.4.1 review (`~/orca/STATE-sandbox.md`); Q178 probe (`docs/specs/q178-probe/`) as the template for live host checks.
+
+### Q183. Repo queries go to the master with evidence, routed by subscription headroom (owner, 28/11/26)
+
+- **Status:** PLANNED. Prerequisite: Q120 thresholds (baseline week ends 29/11/26).
+- **Goal:** Tier 2 and Tier 4 stop searching code with Claude or Codex subagents by default. A repository
+  question goes to that repository's retained OpenCode master. It answers from its own context, or through an
+  OpenCode `explore` subagent, as claims each with `file:line` evidence; Tier 2 re-reads only the quoted
+  lines before relying on them. Each question is routed to the subscription with the most headroom left in
+  its current window, so every subscription is used up by the end of its window.
+- **Keep Claude/Codex subagents for:** tracker-repo questions (masters cannot read it), quick lookups, and
+  times when the master is busy or paused (DeepSeek peak hours 01-04 and 06-10 UTC Mon-Fri).
+- **Known limits:** minutes per Orca round trip; one repository per master; `host_orca_report` refused for
+  masters launched outside a dispatch until a broker restart.
+- **Threat model:** to be set at plan time (D41). Route: lean.
 
 ### Q182. Make the lean route the deployed default (owner, 28/11/26)
 
