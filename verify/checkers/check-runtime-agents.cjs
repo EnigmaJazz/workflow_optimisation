@@ -1618,7 +1618,7 @@ function coordinatorTaskGraphFailures(agents) {
       "advisor-integration-post","advisor-integration-pre","advisor-maintainability-post",
       "advisor-maintainability-pre","advisor-security-post","advisor-security-pre",
       "advisor-testing-post","advisor-testing-pre","explore","gentle-ai-worker",
-      "gentle-ai-worker-local","gentle-ai-verify","gentle-ai-verify-routine","gentle-ai-verify-astra","odd-apply",
+      "gentle-ai-worker-local","gentle-ai-verify","gentle-ai-verify-routine","gentle-ai-verify-astra","gentle-ai-verify-lean","odd-apply",
       "planner",
     ]),
     "pm-systematic":new Set([
@@ -2163,7 +2163,7 @@ function plannerHandoffFailures(agents,gp) {
 }
 const ordinaryMemoryAgents=new Set([
   "explore","frontend-apply","frontend-apply-local","frontend-dev","frontend-dev-premium","general",
-  "gentle-ai-explore","gentle-ai-verify","gentle-ai-verify-routine","gentle-ai-worker","gentle-ai-worker-local",
+  "gentle-ai-explore","gentle-ai-verify","gentle-ai-verify-routine","gentle-ai-verify-lean","gentle-ai-worker","gentle-ai-worker-local",
   "gentle-orchestrator","jd-fix-agent","vision","pm-odd","pm-systematic","odd-apply",
 ])
 const isolatedMemoryAgents=new Set([

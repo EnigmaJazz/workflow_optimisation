@@ -340,6 +340,28 @@ describe("1. specialist rule: deny by default", () => {
     await probe()
   })
 
+  // Q180: the lean-route verifier is a read-only specialist, so it is exempt from the
+  // writer-stage gates exactly like `gentle-ai-verify`. The paired control below proves
+  // the exemption comes from an exact anchored alternative, not a prefix match.
+  test("the lean verifier is classified as a read-only specialist", async () => {
+    seedKey("ses_lean_readonly", ODD)
+    await dispatch("ses_lean_readonly", "gentle-ai-verify-lean")
+    expect(logCount("specialist gentle-ai-verify-lean")).toBe(0)
+    expect(logCount("before tracker")).toBe(0)
+    expect(
+      logCount("orchestrator dispatched writing specialist gentle-ai-verify-lean"),
+    ).toBe(0)
+    await probe()
+  })
+
+  test("a name that merely extends the lean verifier is still a writer", async () => {
+    seedKey("ses_lean_prefix_control", ODD)
+    await dispatch("ses_lean_prefix_control", "gentle-ai-verify-lean2")
+    expect(
+      logCount(`${ODD} specialist gentle-ai-verify-lean2 dispatched before tracker stage artifact exists`),
+    ).toBe(1)
+  })
+
   test("no valid route key means no specialist gating", async () => {
     await dispatch("ses_s7", "frontend-apply")
     expect(logCount("specialist")).toBe(0)
