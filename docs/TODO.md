@@ -1346,6 +1346,8 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   - the per-role wording of the minimality principles (spec D19, section 14).
 
 ### Q119. Paperclip spike through REST API and UI only (Track A; spec section 12 item 1)
+
+- **Owner 28/11/26:** KEEP, PARKED until the paused unrelated projects resume. The two workflow repos are only the directly linked pair; other projects are paused while the workflow is set up, and Paperclip adds value (one board, budgets and cost across projects) once several run at once.
 - **Owner decision (2026-11-10):** Paperclip should ultimately run as a user service (item 10). Owner answers 2026-11-10, verbatim: "1. No 2. Before apply 3. Yes approve both 4. Yes 5. Yes after review and when all sessions are idle 6. Discard  7. Yes 8. Yes allow, does not need to ask, 9. Keep them 10. Ultimately should be a user service 11. Yes"
 - **Status:** PLANNED. **Prerequisites:** none. Runs in parallel with all OpenCode 2 work. **Source:** owner, 2026-11-08.
 - **README review DONE (2026-11-11, D13; read-only clone of github.com/paperclipai/paperclip at `d9d5958`, nothing run; Tier 2 spot-checked telemetry, adapter restriction and the HTTP allowlist):** built-in systemd user unit (`paperclipai service install`), Node >= 24.11, embedded Postgres (port 54329), UI/API port 3100, data under `~/.paperclip`, `PAPERCLIP_BIND=loopback` by default. D21 fit: restrict to `PAPERCLIP_ADAPTERS=[{"adapterType":"http"}]` (other types rejected at agent creation; heartbeat-time enforcement for existing agents UNKNOWN); the `http` adapter POSTs each heartbeat to a bridge, which would ask Orca to launch; agents report back over REST with agent keys (issues, comments, cost-events with `billingType` and `costStatus: unpriced`). Budgets and approvals are enforced in code, but only for runs Paperclip dispatches. Surprises: telemetry and the announcements feed are on by default; `local_trusted` mode has no API auth on loopback; the HTTP adapter refuses loopback targets unless `PAPERCLIP_HTTP_ADAPTER_PRIVATE_ENDPOINT_ALLOWLIST` is set; `*_local` adapters default `dangerouslySkipPermissions`/bypass to true (moot when disabled); quota reading needs subscription credentials stored in Paperclip; onboarding seed defaults to `claude_local`; fast release cadence, pin a version. Next: owner decision on install shape and auth mode; spec the bridge (Paperclip http adapter -> Orca launch).
@@ -1578,6 +1580,8 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
     session started with `orca agent launch` is not bound to the Run.
 
 ### Q112. Cost learning, estimation and cross-project prioritisation (owner, 2026-11-07)
+
+- **Owner 28/11/26:** KEEP, PARKED with Q119: cross-project prioritisation matters once the paused projects resume. The per-dispatch cost record and headroom routing land first in Q120/Q183.
 - **Status:** PLANNED. **Prerequisites:** the usage ledger (Q101, D25), Q111 (master per repo). Design item first; no code before the owner approves the shape.
 - **Description:**
   - **Cost record per task.** Every dispatch records wall time, tokens and usage budget per tier and model, by task class, route and size, so the ledger holds actuals next to the estimate made at dispatch.
