@@ -2617,8 +2617,8 @@ owner restart.
 
 Status 28/11/26: built on the lean flow in `~/ai-workspace/worktrees/workflow_optimisation/q180-verify-lean`
 (`feat/q180-verify-lean` from eecb071), option B (owner: no guard exemption; F1 showed the generic block cannot
-fire in the verifier's fresh child session). Codex diff recheck msg_85a389afc002 APPROVE. Owner committed `2862c3b` (28/11/26); awaiting
-merge, derive --apply, restart, and a live verifier run.
+fire in the verifier's fresh child session). Codex diff recheck msg_85a389afc002 APPROVE. DEPLOYED 28/11/26: owner committed `2862c3b`, ff-merged to main, derive applied (dry run clean), service restarted 06:00; runtime lists the seat as a subagent on opencode-go/glm-5.3-flash. First real dispatch
+happens on the next lean unit.
 
 Owner decision 27/11/26: the lean flow (master plans, one same-model writer, Codex plan and diff review) is
 planned to replace the multistep pipeline. During the trial, add a NEW subagent instead of repointing
