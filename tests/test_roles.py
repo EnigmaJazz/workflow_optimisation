@@ -66,8 +66,8 @@ class Tier1(unittest.TestCase):
 class Tier2(unittest.TestCase):
     def test_owner_strings(self):
         t = read("tier-2")
-        self.assertIn("writes no code", t)
-        self.assertIn("makes no change without an explicit owner override", t)
+        # D40 (18/11/26) replaced "writes no code" with the direct-route bound.
+        self.assertIn("Write code outside the direct route (D40) without an explicit owner override", section(t, "Must not"))
 
     def test_contract(self):
         t = read("tier-2")
@@ -111,8 +111,8 @@ class ClaudeMd(unittest.TestCase):
         self.assertIn("roles/", self.text)
 
     def test_manager_role(self):
-        for s in ("writes no code", "makes no change without an explicit owner override",
-                  "Haiku", "Engram"):
+        # D40 (18/11/26): code only on the direct route or under an explicit owner override.
+        for s in ("only on the D40 direct route", "explicit owner override", "Haiku", "Engram"):
             with self.subTest(s=s):
                 self.assertIn(s, self.text)
 
