@@ -101,7 +101,9 @@ exclusion that needs the full tiers. This is a Tier 2 briefing rule; the deploye
 route skills are unchanged until Q182.
 
 1. **The master plans**, in the repository's retained master; Codex reviews the plan (D1, D41 line).
-2. **One `pm-odd`, one writer** (`gentle-ai-worker`) for the change, fix cycles included.
+2. **One writer** (`gentle-ai-worker`) for the change, fix cycles included. Until Q182 lands, the
+   master hands the approved plan to one `pm-odd` as a pass-through only, because the deployed guard
+   blocks the master from dispatching a writing specialist directly; the PM adds no planning or gates.
 3. **The brief opts in to `gentle-ai-verify-lean`** by name (`WORKFLOW.md` "Lean-flow verifier
    trial"). A unit that owes `gentle-ai-verify` still gets it.
 4. **Tier 2 verifies on the host** (tests, manifest, mutation controls); Codex reviews the diff and

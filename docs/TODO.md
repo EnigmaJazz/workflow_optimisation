@@ -1611,7 +1611,10 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 Owner decision 28/11/26: lean becomes the default route. Cheap step DONE the same day: Tier 2 briefing
 rule in `roles/tier-2.md` "Lean route (default)"; masters are briefed lean and opt in to
-`gentle-ai-verify-lean`. This item is the full change, planned for later: `WORKFLOW.md` default tiers,
+`gentle-ai-verify-lean`. The target flow removes the PM layer completely (owner 27/11/26: master plans, Tier 2/Tier 4 check,
+master delegates to the worker, verify, Tier 2/Tier 4 check; Tier 1, Tier 3 and native review unchanged).
+This item is the full change, planned for later, including removing the `pm-*` seats, the pm-handoff
+contract and the guard's writing-specialist block that forces the `pm-odd` hop today: `WORKFLOW.md` default tiers,
 `workflow-*` route skills, orchestrator and `pm-odd` prompts, routing-guard `ROUTE_STAGES` and the
 tests that pin the current flow, so the deployed workflow selects lean without a brief. Prerequisite:
 evidence from lean units run under the cheap step (Q180 was one plan round and two diff rounds).
