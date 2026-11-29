@@ -40,6 +40,7 @@ Default route is lean (`roles/tier-2.md`).
 - **Q155 (D39) done 28/11/26:** open points settled, roles and spec updated.
 - **Queued behind Q178:** Q179 (version pinning), Q182 (lean as deployed default, needs evidence).
 - **V1 removal:** Q184 (inventory first; absorbs Q143).
+- **Communication:** Q185 (STE and quiet reporting, after Q184 S1a U2 dispatch).
 - **After Q120 thresholds:** Q183 (repo queries to the master, routed by subscription headroom).
 - **Triaged 28/11/26 (owner approved):** 29 items merged into Q182, 20 closed (advisor lane, finished
   upgrades, V1-only, adopted or deployed); bodies in `docs/TODO-DONE.md`. Q132 (Gemini lens) runs on
@@ -1004,6 +1005,13 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Owner requirement:** once versions are pinned, hold regular maintenance sessions that review and apply updates across OpenCode V2, every plugin and gentle-ai, together with any changes our setup needs (config, relay, installer, derive-v2-config, docs), so important new features are not missed.
 - **Done means:** (1) exact versions pinned in workflow `global-config/opencode.json` and carried by `derive-v2-config.py`; `"automations": false` unless the owner opts in; (2) a recurring maintenance schedule agreed with the owner (cadence, trigger, which session runs it), each session producing a short report: release notes read, binary/types diffs for the hooks and APIs we depend on (subagent report gate, session create, tool editor, permission.assert, context and model.request hooks), magic-context and gentle-ai contract checks, a proposed upgrade set with risk, owner-run commands; (3) a checklist doc in the tracker that each session follows; (4) the first session run and recorded. Coordinate with the workflow session (shared gentle-ai and OpenCode).
 - **Inputs:** 2026-11-23 OpenCode 2.4.0/2.4.1 review (`~/orca/STATE-sandbox.md`); Q178 probe (`docs/specs/q178-probe/`) as the template for live host checks.
+
+### Q185. ASD-STE100 and quiet reporting across all tiers (owner, 29/11/26)
+
+- **Status:** QUEUED. Claude Code part done 29/11/26: output style `STE Quiet` (`~/.claude/output-styles/ste-quiet.md`, set in `~/.claude/settings.json`), rule lines in `~/.claude/CLAUDE.md`, `roles/tier-2.md` "Communication".
+- **Owner 29/11/26:** "Across all tiers i only need to know when I'm needed and final output." Use ASD-STE100 between agents and for most owner output. OpenCode must use it throughout. No update about delegation or answered agent questions until a brief end summary.
+- **Done means:** (1) workflow `global-config/AGENTS.md` carries an STE and quiet-reporting section outside the gentle-ai managed persona block, so `gentle-ai sync` keeps it; (2) the `gentle-orchestrator` overlay and the PM and worker prompts state the same rule, with normative-ledger rows; (3) verifier needles anchor on a stable marker; (4) deployed by derive `--apply` and an owner restart; (5) one master report checked as STE. Also check that `gentle-ai sync` does not reset `outputStyle` in `~/.claude/settings.json` (gentle-ai owns that file); if it does, add a recovery step.
+- **Threat model:** in scope: drift of the rule after `gentle-ai sync`, verifier anchor breakage. Out of scope: hostile actors. Risk: medium (prompt contract others consume). Route: lean.
 
 ### Q184. Remove V1-specific code and checks (owner, 28/11/26)
 

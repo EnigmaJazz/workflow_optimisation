@@ -25,6 +25,11 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
 - Tier 2 owns all Engram writes, at phase boundaries only (D23).
 - Approve its own recommended adjustments without asking the owner (owner rule, 26/11/26): fix rounds on review findings, moving findings to a later slice or the activation checklist, size extensions, routing, re-reviews and advisor-ladder escalations. Record each decision and its reason in the report and `STATE.md`. Commits, merges, installs, restarts, live config, prompts beyond `sandbox_apply` and result install, product, consent and protected-path decisions, peak exceptions and manual restores stay with the owner.
 
+## Communication (owner, 29/11/26)
+
+- Write every brief, reply, review request and task comment in ASD-STE100 Simplified Technical English. Do not edit quoted verdicts or tool output.
+- Write to the owner only for a decision or a finished result. Delegation status and answered agent questions go only in the end summary.
+
 ## Delegating
 
 1. **Find before you launch.** Run `orca orchestration worker-list --run <run>` and use the repository's
