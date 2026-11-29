@@ -256,9 +256,15 @@ class Wiring(unittest.TestCase):
     def text(self, name):
         return (REPO / "verify" / name).read_text()
 
+    def manifest_names(self):
+        """The module names the entry's digest manifest lists, in execution order."""
+        entry = (REPO / "verify-workflow.sh").read_text()
+        block = entry[entry.index("# BEGIN VERIFY_MODULES"):entry.index("# END VERIFY_MODULES")]
+        return re.findall(r'^\s*"([^ "]+) [0-9a-f]{64}"', block, re.M)
+
     def test_every_module_still_parses(self):
         for name in ("10-env.sh", "50-section-0-recover.sh", "52-section-2-systematic-install.sh", "53-section-2b-magic-context.sh",
-                     "54-section-2c-package-integrity.sh", "57-section-6-plugin-mirrors.sh"):
+                     "57-section-6-plugin-mirrors.sh"):
             self.assertEqual(subprocess.run(["bash", "-n", str(REPO / "verify" / name)]).returncode, 0, name)
 
     def test_sections_2_and_2b_resolve_through_the_v2_cache_in_v2_mode(self):
@@ -272,10 +278,17 @@ class Wiring(unittest.TestCase):
             self.assertIn("PACKAGES_DIR", v1)  # the V1 resolution is intact
             self.assertTrue(text.rstrip().endswith("fi"))
 
-    def test_2c_is_skipped_on_v2_and_section_6_checks_the_sandbox_plugins_there_without_dropping_the_digest_binding(self):
-        c = self.text("54-section-2c-package-integrity.sh")
-        self.assertIn("skipped on V2", c.partition("\nelse\n")[0])
-        self.assertIn("PLUGIN_CACHE_INTEGRITY_HELPER", c.partition("\nelse\n")[2])
+    def test_2c_is_gone_while_section_6_still_checks_the_sandbox_plugins_without_dropping_the_digest_binding(self):
+        # 2c only ever printed a skip line on V2 (its helper audits V1's auto-update cache and lock), so the module is
+        # deleted rather than stubbed. A control module (57) proves the same assertions can find a live module.
+        self.assertFalse((REPO / "verify" / "54-section-2c-package-integrity.sh").exists(),
+                         "2c must be absent from verify/")
+        self.assertNotIn("54-section-2c-package-integrity.sh", self.manifest_names(),
+                         "2c must be absent from the entry's digest manifest")
+        self.assertTrue((REPO / "verify" / "57-section-6-plugin-mirrors.sh").exists(),
+                        "control: 57 must be present in verify/")
+        self.assertIn("57-section-6-plugin-mirrors.sh", self.manifest_names(),
+                      "control: 57 must be present in the entry's digest manifest")
         m = self.text("57-section-6-plugin-mirrors.sh")
         before, _, after = m.partition("SELF_PATH=$(readlink -f")
         v2 = before.partition("\nelse\n")[0]
@@ -291,6 +304,34 @@ class Wiring(unittest.TestCase):
         for variable in ("V2_CONFIG_ROOT", "V2_NPM_CACHE", "V2_SANDBOX_REPO"):
             self.assertEqual(len(re.findall(rf"^{variable}=", env, re.M)), 1, variable)
             self.assertNotRegex(self.text("50-section-0-recover.sh"), rf"^\s*{variable}=")
+
+
+class RecoveryModuleSurface(unittest.TestCase):
+    """Q184 S1a U2: module 30 keeps only the cache-prune approval writer.
+
+    The two V1 file-recovery functions (opencode.json / tui.json) are deleted: V2 never runs them, and their V1
+    branch in section 0 is unreachable because module 21 refuses a major that is not 2.
+    """
+
+    def definitions(self):
+        """Function names module 30 defines, read from its top-level `name() {` lines."""
+        return re.findall(r"^([A-Za-z_][A-Za-z0-9_]*)\(\) \{", (REPO / "verify" / "30-recover-config.sh").read_text(), re.M)
+
+    def test_module_30_still_defines_the_cache_prune_approval_writer(self):
+        # Positive control: the same scan must find the kept function, so a missing definition below is a deletion,
+        # not a scan that found nothing.
+        self.assertIn("write_cache_prune_approval", self.definitions())
+
+    def test_module_30_no_longer_defines_the_deleted_v1_recovery_functions(self):
+        for gone in ("recover_opencode_config", "recover_tui_config"):
+            self.assertNotIn(gone, self.definitions(), gone)
+
+    def test_the_kept_function_is_the_only_one_and_is_bound_to_the_approval_path(self):
+        self.assertEqual(self.definitions(), ["write_cache_prune_approval"])
+        text = (REPO / "verify" / "30-recover-config.sh").read_text()
+        self.assertIn("$CACHE_PRUNE_APPROVAL", text)
+        self.assertIn("$OPENCODE_CONFIG_FILE", text)
+        self.assertIn("$TUI_CONFIG_FILE", text)
 
 
 if __name__ == "__main__":

@@ -60,7 +60,7 @@ if [ "$OC_MAJOR" = "0" ] && [ "${WORKFLOW_VERIFY_PLUGIN_LOADS_ONLY:-0}" != "1" ]
     oc_path=$(opencode_resolved_path "$oc_path_binary")
     opencode_names_attach_wrapper "$oc_path_binary" && oc_note="; opencode on PATH resolves to $oc_path, the V2 attach wrapper, which is never used for detection"
   fi
-  echo "OPENCODE_MAJOR_UNKNOWN: ${V2_OPENCODE_BIN:-the V2 prefix binary} and opencode on PATH reported no supported major$oc_note; set WORKFLOW_VERIFY_OPENCODE_MAJOR=2" >&2
+  echo "OPENCODE_MAJOR_UNKNOWN: neither ${V2_OPENCODE_BIN:-the V2 prefix binary} nor opencode on PATH supplied a usable major 2$oc_note; set WORKFLOW_VERIFY_OPENCODE_MAJOR=2" >&2
   exit 2
 fi
 # V1 is retired (Q184 S1a), so a determinable major 1 refuses here whatever produced it: a forced
