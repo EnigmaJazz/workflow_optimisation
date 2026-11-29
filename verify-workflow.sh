@@ -87,11 +87,10 @@ set -uo pipefail
 # BEGIN VERIFY_MODULES
 VERIFY_MODULES=(
   "10-env.sh c386f045b23c8b45f77340ea4c8066fbf181fa4374a2ea0a7be8bbfcfbfe3033"
-  "20-helpers.sh fe168fd43faa3cb142ccce26ed314007912b72f91238696b8d5662d6c3775380"
-  "21-opencode-major.sh 4f897c38a4ac0ecc7529fc516a523668eca68c58c68841a450cefe224007e6f6"
+  "20-helpers.sh e9604c376354d65030ab752028b7bdae872cf3f40f53a2b5bd84105124a78cf7"
+  "21-opencode-major.sh a891882f98bc72a6f0f6904b4b71ac6fc5347088363e39bc13582d6a230d099e"
   "30-recover-config.sh 06ea961f96bdd75494477774d1d951b0099039a98ad1bafb21f109307e4babea"
   "31-recover-skills-agents.sh d134cfda58790ab55694603f4ac2f7c80d653ba541b9cbf1520c765b19ac02e9"
-  "32-recover-systematic.sh 6e218d4f6ff59bd3875665c9c8cc71f20e2fdb08298cdc3cb935739bd700793e"
   "40-temp-and-routing.sh 8516dec379a9c711ff398d2e6117e3d4df93d49cb02c126419999752f9db65d8"
   "41-checker-systematic.sh d2b24934715d00f7d56fc86402bc20554bd9665b18f43c613ea19c402ad3dd14"
   "42-checker-runtime-agents.sh e3ab3706ce136917b46df9bc73a338dc00e4e0aaf809bf834ef8ac6e5ba4a8be"

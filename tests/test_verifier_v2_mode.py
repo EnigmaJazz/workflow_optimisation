@@ -96,25 +96,45 @@ def detect_with_env(path_dirs=(), env_extra=None):
 
 
 class VersionDetection(unittest.TestCase):
-    def test_v1_plain_version(self):
-        self.assertEqual(detect("1.19.5")[:2], (0, "MAJOR=1"))
-
     def test_v2_prefixed_version(self):
         self.assertEqual(detect("opencode v2.2.0")[:2], (0, "MAJOR=2"))
+
+    def test_detected_major_1_is_refused_with_stable_marker(self):
+        # V1 is retired (Q184 S1a). A detected V1 binary must be parsed successfully (so it is a determinable major, not
+        # the unknown path) and then refused with the stable marker, never run. This also proves the plain-version parse:
+        # a refusal can only happen after detect_opencode_major produced 1 from `1.19.5`.
+        rc, _, stderr = detect("1.19.5")
+        self.assertEqual(rc, 2, stderr)
+        self.assertIn("OPENCODE_V1_RETIRED:", stderr)
+        self.assertNotIn("OPENCODE_MAJOR_UNKNOWN", stderr)
+        self.assertIn("docs/upgrades/opencode-v2-operations.md#rollback", stderr)
+        self.assertNotIn("WORKFLOW_VERIFY_OPENCODE_MAJOR=2", stderr)
+
+    def test_forced_major_1_is_refused_with_stable_marker(self):
+        # A forced 1 is refused too: it never becomes a runnable mode, and the message must not tell the reader to force
+        # major 2, which would fail on a V1-only host that has no V2 binary to run.
+        rc, stdout, stderr = detect("1.19.5", env_major="1")
+        self.assertEqual(rc, 2, stderr)
+        self.assertIn("OPENCODE_V1_RETIRED:", stderr)
+        self.assertNotIn("MAJOR=", stdout)
+        self.assertNotIn("WORKFLOW_VERIFY_OPENCODE_MAJOR=2", stderr)
 
     def test_unparseable_output_is_unknown_not_a_guess(self):
         # An undeterminable major is no longer silently V1: the module exits 2 and names the fix.
         rc, _, stderr = detect("garbage")
         self.assertEqual(rc, 2)
         self.assertIn("OPENCODE_MAJOR_UNKNOWN", stderr)
+        self.assertNotIn("OPENCODE_V1_RETIRED", stderr)
 
     def test_a_missing_opencode_is_unknown(self):
         rc, _, stderr = detect(None)
         self.assertEqual(rc, 2)
         self.assertIn("OPENCODE_MAJOR_UNKNOWN", stderr)
+        self.assertNotIn("OPENCODE_V1_RETIRED", stderr)
 
     def test_a_non_numeric_override_is_ignored(self):
-        self.assertEqual(detect("1.19.5", env_major="two")[:2], (0, "MAJOR=1"))
+        # An invalid override is not a major, so detection runs normally: the V2 stub decides and MAJOR=2 holds.
+        self.assertEqual(detect("opencode v2.2.0", env_major="two")[:2], (0, "MAJOR=2"))
 
     def test_the_override_wins_for_fixtures(self):
         # F3 + B2: a forced 2 is only usable with a real V2 prefix, so the fixture supplies one and the override holds.
@@ -185,13 +205,15 @@ class DetectionPrecedence(unittest.TestCase):
                                        "WORKFLOW_VERIFY_OPENCODE_MAJOR": "2"})
         self.assertEqual((r.returncode, resolved_opencode(r.stdout)), (0, bin_dir), r.stderr)
 
-    def test_t2e_forcing_one_against_a_v2_opencode_on_path_is_a_named_mismatch(self):
+    def test_t2e_forcing_one_against_a_v2_opencode_on_path_is_a_retired_refusal(self):
         stub = Stub("opencode v2.2.0")
         self.addCleanup(stub.close)
         r = detect_with_env(path_dirs=[stub.dir], env_extra={"WORKFLOW_VERIFY_OPENCODE_MAJOR": "1"})
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertIn("OPENCODE_MAJOR_MISMATCH", r.stderr)
-        self.assertIn("reports 2", r.stderr)
+        self.assertIn("OPENCODE_V1_RETIRED:", r.stderr)
+        self.assertNotIn("OPENCODE_MAJOR_MISMATCH", r.stderr)
+        # The refusal runs before any probe, so the V2 binary was never executed to compare majors.
+        self.assertEqual(executions(stub.dir), [], "the refusal must not probe the PATH binary")
 
     def test_t2f_the_v2_attach_wrapper_is_named_and_never_used_for_detection(self):
         d = Path(tempfile.mkdtemp())
@@ -204,20 +226,24 @@ class DetectionPrecedence(unittest.TestCase):
         for needle in ("OPENCODE_MAJOR_UNKNOWN", "attach wrapper", "opencode2", "never used for detection"):
             self.assertIn(needle, r.stderr)
 
-    def test_t2h_controls_v1_on_path_is_one_and_the_explicit_two_is_two(self):
+    def test_t2h_controls_v1_on_path_refuses_while_the_explicit_two_is_two(self):
         v1 = Stub("1.19.5")
         self.addCleanup(v1.close)
+        # V1 is retired: a detected 1 on PATH is refused before any check runs.
         r = detect_with_env(path_dirs=[v1.dir])
-        self.assertEqual((r.returncode, "MAJOR=1" in r.stdout), (0, True), r.stderr)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("OPENCODE_V1_RETIRED:", r.stderr)
+        self.assertNotIn("MAJOR=", r.stdout)
         # A forced 2 needs a real V2 prefix (B2): the prefix is supplied and becomes the binary that runs.
         base, bin_dir = self.base()
         r = detect_with_env(path_dirs=[v1.dir], env_extra={"WORKFLOW_VERIFY_V2_BASE_DIR": str(base),
                                                           "WORKFLOW_VERIFY_OPENCODE_MAJOR": "2"})
         self.assertEqual((r.returncode, "MAJOR=2" in r.stdout, resolved_opencode(r.stdout)), (0, True, bin_dir), r.stderr)
-        # The A3/A5 pairing: a deliberate V1 run must work, so MAJOR=0 cannot strand the V1 rollback.
+        # A forced 1 is refused like a detected 1; MAJOR=0 cannot strand a rollback because no V1 run exists any more.
         r = detect_with_env(path_dirs=[v1.dir], env_extra={"WORKFLOW_VERIFY_OPENCODE_MAJOR": "1"})
-        self.assertEqual((r.returncode, "MAJOR=1" in r.stdout), (0, True), r.stderr)
-        self.assertNotIn("OPENCODE_MAJOR_UNKNOWN", r.stderr)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("OPENCODE_V1_RETIRED:", r.stderr)
+        self.assertNotIn("MAJOR=", r.stdout)
 
     def test_t_f2_a_wrapper_under_either_name_is_rejected_before_it_runs(self):
         """The host has ~/.local/bin/opencode2 -> opencode2-attach, so the RESOLVED basename is not `opencode2`:
@@ -265,11 +291,11 @@ class DetectionPrecedence(unittest.TestCase):
 
 
 class ForcedMajorNameChecks(unittest.TestCase):
-    """B1/B2: a forced major must be settled by name before any probe, and V2 must never be satisfied by PATH."""
+    """B1/B2: a forced major is settled by name before any probe, and V1 is retired so a forced 1 always refuses."""
 
     def test_t_b1_a_forced_one_against_the_attach_wrapper_on_path_refuses_without_executing_it(self):
-        """`opencode` on PATH is a symlink to opencode2-attach. B1: the name check runs before every probe, so the
-        wrapper is refused and never executed, instead of the old code falling through to a later oc-probe run."""
+        """`opencode` on PATH is a symlink to opencode2-attach. The V1 refusal fires before the wrapper name check, so the
+        wrapper is refused (as retired) and never executed, instead of the old code falling through to a later oc-probe run."""
         d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d, ignore_errors=True)
         wrapper = fake_binary(d, "opencode2-attach", "opencode v2.2.0")
@@ -277,18 +303,19 @@ class ForcedMajorNameChecks(unittest.TestCase):
         (d / "opencode").symlink_to(d / "opencode2")
         r = detect_with_env(path_dirs=[d], env_extra={"WORKFLOW_VERIFY_OPENCODE_MAJOR": "1"})
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertIn("OPENCODE_MAJOR_MISMATCH: WORKFLOW_VERIFY_OPENCODE_MAJOR=1 but opencode on PATH is "
-                      "the V2 attach wrapper", r.stderr)
+        self.assertIn("OPENCODE_V1_RETIRED:", r.stderr)
         self.assertNotIn("MAJOR=", r.stdout)
-        self.assertEqual(executions(d), [], "the attach wrapper was executed instead of refused by name")
+        self.assertEqual(executions(d), [], "the attach wrapper was executed instead of refused before probing")
 
-    def test_t_b1b_a_forced_one_against_a_real_v2_binary_on_path_still_reports_the_probe_mismatch(self):
-        """Positive control for the B1 split: the existing reports-2 mismatch is kept for real (non-wrapper) binaries."""
+    def test_t_b1b_a_forced_one_against_a_real_v2_binary_on_path_is_refused_before_the_probe(self):
+        """The reports-2 mismatch is gone with V1: the refusal is decided from the major alone, so no probe is needed."""
         v2 = Stub("opencode v2.2.0")
         self.addCleanup(v2.close)
         r = detect_with_env(path_dirs=[v2.dir], env_extra={"WORKFLOW_VERIFY_OPENCODE_MAJOR": "1"})
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertIn("OPENCODE_MAJOR_MISMATCH: WORKFLOW_VERIFY_OPENCODE_MAJOR=1 but opencode on PATH reports 2", r.stderr)
+        self.assertIn("OPENCODE_V1_RETIRED:", r.stderr)
+        self.assertNotIn("OPENCODE_MAJOR_MISMATCH", r.stderr)
+        self.assertEqual(v2.executions(), [], "the refusal must not probe the PATH binary")
 
     def test_t_b2a_a_forced_two_with_no_prefix_refuses_without_executing_the_path_binary(self):
         """B2 case 3: no prefix, so the run exits before running anything on PATH — no `command -v`, no second probe."""
@@ -401,23 +428,22 @@ class WorkspaceDerivation(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("V2_WORKSPACE_DERIVATION_FAILED", result.stderr)
 
-    def test_v2_explicit_skills_override_wins_while_v1_keeps_legacy_path(self):
+    def test_v2_explicit_skills_override_wins_while_a_v1_run_is_refused(self):
         with tempfile.TemporaryDirectory() as checkout:
             result = self.run_derivation("2", checkout, WORKFLOW_VERIFY_V2_CONFIG_ROOT="/v2/config/opencode",
                                          WORKFLOW_VERIFY_SKILLS_DIR="/custom/skills")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("RESULT=" + checkout + "|/v2/config/opencode/AGENTS.md|/v2/config/opencode/opencode.json|/custom/skills", result.stdout)
         v1 = self.run_derivation("1", "/unused")
-        self.assertEqual(v1.returncode, 0, v1.stderr)
-        self.assertIn("|/home/james/.config/opencode/skills", v1.stdout)
+        self.assertEqual(v1.returncode, 2, v1.stderr)
+        self.assertIn("OPENCODE_V1_RETIRED:", v1.stderr)
+        self.assertNotIn("RESULT=", v1.stdout)
 
-    def test_v1_keeps_legacy_workspace_and_config_paths(self):
-        result = self.run_derivation("1", "/unused", WORKFLOW_VERIFY_WORKSPACE="/legacy/workspace")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("RESULT=/legacy/workspace|/home/james/.config/opencode/AGENTS.md|/home/james/.config/opencode/opencode.json|/home/james/.config/opencode/skills", result.stdout)
-        self.assertNotIn("info: V2 workspace=", result.stdout)
+    # test_v1_keeps_legacy_workspace_and_config_paths is deleted with Q184 S1a: a `major=1` run now refuses in module 21,
+    # so no legacy workspace, AGENTS.md, opencode.json or skills path is derived. The refusal is asserted by
+    # test_a_v1_run_refuses_before_honouring_untrusted_runtime_source_and_helper_overrides and the V2 halves below.
 
-    def test_v1_ignores_untrusted_runtime_source_and_helper_overrides(self):
+    def test_a_v1_run_refuses_before_honouring_untrusted_runtime_source_and_helper_overrides(self):
         source_overrides = {name: f"/evil/{name.lower()}" for name in (
             "ROUTER_SKILLS_SOURCE", "OPENCODE_CONFIG_SOURCE", "TUI_CONFIG_SOURCE", "CLI_CONFIG_SOURCE",
             "AGENTS_SOURCE", "RECOVERY_BACKUP_ROOT", "SYSTEMATIC_CONFIG_SOURCE", "FALLBACK_POLICY_SOURCE",
@@ -428,19 +454,12 @@ class WorkspaceDerivation(unittest.TestCase):
                                      WORKFLOW_VERIFY_RUNTIME_CONFIG_FILE="/evil/opencode.json", **{
                                          f"WORKFLOW_VERIFY_{name}": value for name, value in source_overrides.items()
                                      })
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("RESULT=/home/james/ai-workspace/workflow_optimisation|/home/james/.config/opencode/AGENTS.md|/home/james/.config/opencode/opencode.json", result.stdout)
-        workspace = "/home/james/ai-workspace/workflow_optimisation"
-        for relative in (
-            "global-config/skills", "global-config/opencode.json", "global-config/tui.json", "global-config/cli.json",
-            "global-config/AGENTS.md", "backups/workflow-recovery", "global-config/systematic.jsonc",
-            "global-config/rate-limit-fallback.json", "global-config/plugins/workflow-health-check.ts",
-            "global-config/plugins/systematic-routing-guard.ts", "global-config/plugins/astra-sol-upgrade.ts",
-            "scripts/plugin-cache-integrity.py", "backups/plugin-quarantine", "WORKFLOW.md",
-            "docs/brainstorms/2026-08-10-workflow-routing-requirements.md",
-        ):
-            self.assertIn(workspace + "/" + relative, result.stdout)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("OPENCODE_V1_RETIRED:", result.stderr)
+        # No path at all is printed, so an override cannot reach a derived variable on the retired tree.
+        self.assertNotIn("RESULT=", result.stdout)
         self.assertNotIn("/evil/", result.stdout)
+        self.assertNotIn("/home/james/.config/opencode", result.stdout)
 
     def test_v2_honours_runtime_overrides_but_rederives_sources_from_workspace(self):
         source_overrides = {name: f"/evil/{name.lower()}" for name in (

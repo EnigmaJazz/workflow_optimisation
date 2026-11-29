@@ -1,14 +1,14 @@
-# --- OpenCode major version (queue Q44, Q184 S0b-2) ---
-# OC_MAJOR is 1 or 2; an undeterminable major is fatal below, because falling back to V1 is how the V1 tree gets
-# reported or repaired on a V2 install. Precedence: (1) WORKFLOW_VERIFY_OPENCODE_MAJOR, (2) the V2 prefix binary
-# by ABSOLUTE path, (3) `opencode` on PATH, (4) unknown. Rule (2) must not use `command -v`: it runs before PATH
-# is prepared, so `command -v` would answer with the V1 binary.
+# --- OpenCode major version (queue Q44, Q184 S1a) ---
+# V1 is retired: only major 2 runs, and a determinable major 1 refuses below, because a V1 run is how the retired
+# tree gets reported or repaired on a V2 install. Precedence: (1) WORKFLOW_VERIFY_OPENCODE_MAJOR, (2) the V2 prefix
+# binary by ABSOLUTE path, (3) `opencode` on PATH, (4) unknown. Rule (2) must not use `command -v`: it runs before
+# PATH is prepared, so `command -v` would answer with the V1 binary.
 V2_PREFIX_BIN_DIR="${V2_BASE_DIR:+$V2_BASE_DIR/prefix/node_modules/.bin}"
 V2_OPENCODE_BIN="${V2_PREFIX_BIN_DIR:+$V2_PREFIX_BIN_DIR/opencode}"
 opencode_resolved_path() { readlink -f "$1" 2>/dev/null || printf '%s' "$1"; }
 # `opencode2` and `opencode2-attach` are the V2 attach wrapper: they report 2 but only attach to a running server,
 # so they never stand in for the real binary. Rejected by NAME before any probe, because probing one runs it and
-# `opencode` is commonly a symlink to the wrapper under either name.
+# the retired `opencode` entry is commonly a symlink to the wrapper under either name.
 opencode_names_attach_wrapper() {
   case "${1##*/}" in opencode2|opencode2-attach) return 0 ;; esac
   case "$(opencode_resolved_path "$1")" in */opencode2|*/opencode2-attach) return 0 ;; esac
@@ -60,21 +60,16 @@ if [ "$OC_MAJOR" = "0" ] && [ "${WORKFLOW_VERIFY_PLUGIN_LOADS_ONLY:-0}" != "1" ]
     oc_path=$(opencode_resolved_path "$oc_path_binary")
     opencode_names_attach_wrapper "$oc_path_binary" && oc_note="; opencode on PATH resolves to $oc_path, the V2 attach wrapper, which is never used for detection"
   fi
-  echo "OPENCODE_MAJOR_UNKNOWN: ${V2_OPENCODE_BIN:-the V2 prefix binary} and opencode on PATH reported no supported major$oc_note; set WORKFLOW_VERIFY_OPENCODE_MAJOR=1 or 2" >&2
+  echo "OPENCODE_MAJOR_UNKNOWN: ${V2_OPENCODE_BIN:-the V2 prefix binary} and opencode on PATH reported no supported major$oc_note; set WORKFLOW_VERIFY_OPENCODE_MAJOR=2" >&2
   exit 2
 fi
-# A forced major 1 must match the binary it will run, or a V1 run reports the V2 tree as broken. Name first,
-# probe second: probing the attach wrapper would run it, and a wrapper is never the V2 binary.
-if [ "$OC_MAJOR" = "1" ] && [ "${WORKFLOW_VERIFY_OPENCODE_MAJOR:-}" = "1" ]; then
-  oc_path_binary="$(command -v opencode 2>/dev/null || true)"
-  if [ -n "$oc_path_binary" ] && opencode_names_attach_wrapper "$oc_path_binary"; then
-    echo "OPENCODE_MAJOR_MISMATCH: WORKFLOW_VERIFY_OPENCODE_MAJOR=1 but opencode on PATH is the V2 attach wrapper" >&2
-    exit 2
-  fi
-  if [ -n "$oc_path_binary" ] && [ "$(opencode_binary_major "$oc_path_binary")" = "2" ]; then
-    echo "OPENCODE_MAJOR_MISMATCH: WORKFLOW_VERIFY_OPENCODE_MAJOR=1 but opencode on PATH reports 2" >&2
-    exit 2
-  fi
+# V1 is retired (Q184 S1a), so a determinable major 1 refuses here whatever produced it: a forced
+# WORKFLOW_VERIFY_OPENCODE_MAJOR=1, a detected V1 binary, or `opencode` on PATH reporting 1. Telling the reader to
+# force major 2 would fail on a V1-only host that has no V2 binary to run, so the message points at the V2 rollback
+# runbook instead of changing the major. Falsifier for this refusal: module 50 reached with major != 2.
+if [ "$OC_MAJOR" = "1" ]; then
+  echo "OPENCODE_V1_RETIRED: OpenCode V1 is retired and this verifier runs V2 only, so no V1 check ran; major 1 (forced or detected) is no longer a runnable mode. Roll the V2 stack back instead: docs/upgrades/opencode-v2-operations.md#rollback" >&2
+  exit 2
 fi
 # A declared major 2 is only usable when a real V2 binary backs it, and V2 lives only at the prefix. Prepend the
 # prefix when it reports 2; otherwise an auto-detected 2 already name-checked and probed the PATH binary, so leave

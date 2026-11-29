@@ -223,14 +223,9 @@ printf 'RESULT FAIL=%s SKIPS=%s\\n' "$FAIL" "${{#SKIPPED_MESSAGES[@]}}"
         self.assertIn("lacks recursion guard", result.stdout)
         self.assertNotIn("pins a different verifier digest", result.stdout)
 
-    def test_t5_v1_missing_health_source_still_runs_the_routing_lib_and_astra_surface(self):
-        result = self.build(major=1, source_pin=None)
-        failures = [line for line in result.stdout.splitlines() if line.startswith("FAIL:")]
-        self.assertEqual(len(failures), 1, failures)
-        self.assertIn("health plugin source missing", failures[0])
-        self.assertIn("RESULT FAIL=1", result.stdout)
-        self.assertIn("PLUGIN_LOADS_CALLED", result.stdout)
-        self.assertTrue((self.v1 / "plugins/lib/helper.ts").is_file())
+    # test_t5_v1_missing_health_source is deleted with Q184 S1a: V1 is retired, so a `major=1` run now refuses before
+    # module 57, and the V1 routing-library/Astra surface it exercised no longer runs. The V1 halves of the remaining
+    # derivation cases assert that refusal in tests/test_verifier_v2_mode.py.
 
 
 class SectionThreeRetiredCommandsOnV2(unittest.TestCase):

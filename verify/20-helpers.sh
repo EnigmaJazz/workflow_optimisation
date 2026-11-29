@@ -125,6 +125,33 @@ sha256_file() {
   sha256sum "$1" 2>/dev/null | awk '{print $1}'
 }
 
+read_verify_script_pin() {
+  local path="$1"
+  python3 - "$path" <<'PY_VERIFY_PIN'
+from pathlib import Path
+import re
+import sys
+
+path = Path(sys.argv[1])
+try:
+    text = path.read_text(encoding="utf-8")
+except Exception:
+    raise SystemExit(1)
+
+# Accept normal TypeScript formatting, including line breaks around '=' and the
+# quoted digest. Require a real const assignment ending in ';' so comments or
+# documentation examples cannot satisfy the verifier accidentally.
+match = re.search(
+    r'''\bconst\s+VERIFY_SCRIPT_SHA256\s*=\s*(["'])(([0-9a-fA-F]{64}))\1\s*;''',
+    text,
+    flags=re.MULTILINE,
+)
+if not match:
+    raise SystemExit(1)
+print(match.group(2).lower())
+PY_VERIFY_PIN
+}
+
 if [ "$RECOVERY_ONLY" -eq 0 ]; then
   plugin_mode=import
   if [ "${WORKFLOW_VERIFY_PLUGIN_LOADS_ONLY:-0}" = "1" ]; then
