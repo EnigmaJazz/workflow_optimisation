@@ -60,7 +60,7 @@ regenerated, and a single file qualifies: the units. The V2 config root is regen
 
 | Symptom | Action |
 |---|---|
-| V2 misbehaves after the cutover | Stop V2 (`systemctl --user stop secure-opencode-v2.service opencode-perm-v2.service`), start V1 (`systemctl --user start secure-opencode.service opencode-perm.service`), run `bash verify-workflow.sh < /dev/null`. V1 files were never changed. |
+| V2 misbehaves after the cutover | Stop V2 (`systemctl --user stop secure-opencode-v2.service opencode-perm-v2.service`), start V1 (`systemctl --user start secure-opencode.service opencode-perm.service`), run `WORKFLOW_VERIFY_OPENCODE_MAJOR=1 PATH="$HOME/.opencode/bin:$PATH" bash verify-workflow.sh < /dev/null`. V1 files were never changed. |
 | A derive `--apply` made things worse | Each replaced file has a `.bak-<timestamp>` next to it in the V2 root; copy it back. Nothing was deleted. |
 | A unit file was changed by a set | `python3 scripts/changeset.py revert --journal <journal-root>/opencode-v2-units/<run>/journal.jsonl --journal-root backups/changesets --allow-root ~/.config/systemd/user`. Revert the newest journal first. A hand-edited unit is reported as `drift` and left alone. A run where every op was `already_applied` wrote nothing and has nothing to revert. |
 | The V2 database will not open after a version change | Stop the service, copy the dated backup of `opencode.db` back, reinstall the previous version exactly. The 2.2.2 to 2.2.0 downgrade left `opencode.db.pre-2.2.0-downgrade` for this. |

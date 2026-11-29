@@ -134,11 +134,17 @@ The order is forced. Each step says who runs it (see [Who runs what](#who-runs-w
    `.bak-<timestamp>` beside it. If the output reads `refused:`, nothing was written.
 7. **Restart (owner).** `systemctl --user restart secure-opencode-v2.service`. Restart
    `opencode-perm-v2.service` too only when that unit or its script changed.
-8. **Verify (read-only, anyone).** Run the verifier with the V2 binary resolving first on `PATH`:
-   it derives the major version from `opencode --version` (`verify/21-opencode-major.sh:5-26`). If
-   that detection returns 0 (no `opencode` on `PATH`, or an unparseable version), set
-   `WORKFLOW_VERIFY_OPENCODE_MAJOR=2` explicitly — an undetected V2 behaves as V1 and tries to
-   repair the V1 tree.
+8. **Verify (read-only, anyone).** The verifier decides the major itself: an explicit
+   `WORKFLOW_VERIFY_OPENCODE_MAJOR`, then the V2 prefix binary
+   (`~/.local/share/opencode-v2/prefix/node_modules/.bin/opencode`) by absolute path, then `opencode` on
+   `PATH` (`verify/21-opencode-major.sh:32-92`). The prefix is prepended only if it reports 2;
+   an auto-detected V2 binary on `PATH` leaves `PATH` unchanged.
+   An undeterminable major stops with exit 2 and `OPENCODE_MAJOR_UNKNOWN`, never a V1 guess.
+   For rollback, use `WORKFLOW_VERIFY_OPENCODE_MAJOR=1` and put the V1 binary first on `PATH`.
+   Forced 1 rejects a V2 binary and rejects `opencode2` or `opencode2-attach` by name before probing it.
+   Forced 2 requires the prefix to report 2; otherwise it exits 2 without running `opencode` on `PATH`:
+   `OPENCODE_MAJOR_MISMATCH: major 2 forced but the V2 prefix binary is absent or not V2`.
+   The health-check plugin states the major it knows.
 
    ```fish
    bash verify-workflow.sh < /dev/null
@@ -284,7 +290,7 @@ proxy key or a token; when a probe needs it, read it from the systemd manager as
 | A unit file was applied by a set | `python3 scripts/changeset.py revert --journal <journal-root>/opencode-v2-units/<run>/journal.jsonl --journal-root backups/changesets --allow-root ~/.config/systemd/user`, newest journal first, then `systemctl --user daemon-reload`. A hand-edited unit is reported as `drift` and left alone. |
 | A plugin update broke the server | `v2-plugin-autoupdate.py` rolls itself back (exit 4) and pins the previous exact version. For a manual pin, `git revert` the pin commit (or approve a different version with `plugin_pins.py`), then `derive --apply` and restart. |
 | AFT 0.66.0 misbehaves on V2 | Set `V2_PLUGIN_VERSIONS` back to `{"@cortexkit/aft-opencode": "0.63.5"}`, `derive --apply`, restart. Per the AFT 0.64 release notes (not tested here), 0.64+ builds a new index store and leaves the pre-0.64 index folders in place, which 0.63.5 reuses, so do not run `aft cache prune-legacy` while 0.63.5 is the rollback. If 0.63.5 still refuses or fails on its index after rollback, remove its index folders so it rebuilds them. The 0.62.0 schema patch route applies only to a rollback to 0.62.0. |
-| The whole stack | Stop V2 (`systemctl --user stop secure-opencode-v2.service opencode-perm-v2.service`), start V1 (`systemctl --user start secure-opencode.service opencode-perm.service`), then `bash verify-workflow.sh < /dev/null`. V1's files were never changed by any V2 operation. |
+| The whole stack | Stop V2 (`systemctl --user stop secure-opencode-v2.service opencode-perm-v2.service`), start V1 (`systemctl --user start secure-opencode.service opencode-perm.service`), then `WORKFLOW_VERIFY_OPENCODE_MAJOR=1 PATH="$HOME/.opencode/bin:$PATH" bash verify-workflow.sh < /dev/null`. V1's files were never changed by any V2 operation. |
 | Data | V1's `opencode.db` was only read by the swap and stayed the archive; after the cutover V2 writes its own copy under `~/.local/share/opencode-v2/data/opencode/`, so V1 does not see V2-era sessions. The database-level recovery commands belong to [`opencode-v2-cutover.md`](opencode-v2-cutover.md) ("Recovery"). |
 
 Rolling back to V1 is a service switch, not a file edit, and it is temporary state: V1 resumes from

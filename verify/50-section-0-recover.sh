@@ -180,9 +180,10 @@ esac
 
 fi
 
-# Muse and pre-V4.1 DeepSeek models are retired from primary assignments.
+# Muse and pre-V4.1 DeepSeek models are retired. Grep the config this run actually loads: on V2 that is the
+# generated runtime file, and the V1 opencode.json is not what V2 reads, so checking it passes vacuously.
 for MODEL_CONFIG in \
-  "$OPENCODE_CONFIG_FILE" "$OPENCODE_CONFIG_SOURCE" \
+  "$RUNTIME_CONFIG_FILE" "$OPENCODE_CONFIG_SOURCE" \
   "$SYSTEMATIC_CONFIG" "$SYSTEMATIC_CONFIG_SOURCE"; do
   if [ -f "$MODEL_CONFIG" ] && grep -Eq -- 'muse-spark-1\.2-contributor|deepseek-v4-pro' "$MODEL_CONFIG" 2>/dev/null; then
     fail "RETIRED_MUSE_OR_DEEPSEEK_MODEL_REFERENCE: $MODEL_CONFIG"

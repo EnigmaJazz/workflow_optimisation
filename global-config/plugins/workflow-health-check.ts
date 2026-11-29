@@ -89,7 +89,7 @@ const VERIFY_TIMEOUT_MS = 300_000
 // Pinned sha256 digest of the reviewed verify-workflow.sh. Keep this assignment
 // on one line: verify-workflow.sh deliberately parses this source line to confirm
 // that the reviewed plugin and verifier are bound to one another.
-const VERIFY_SCRIPT_SHA256 = "3dbcbea72d5d220db0ab5d4af305ce62fc501ba20e427356d413946c55e28840";
+const VERIFY_SCRIPT_SHA256 = "231952bbf06b0ddab40a8cadb431b153e41562602a3c04bde7839f23dffd8228";
 
 type HealthState = "clean" | "repaired" | "incomplete" | "failed"
 
@@ -117,7 +117,7 @@ async function verifyScriptIntegrity(): Promise<boolean> {
   }
 }
 
-async function runHealthCheck(): Promise<void> {
+async function runHealthCheck(major: "1" | "2"): Promise<void> {
   if (!(await verifyScriptIntegrity())) {
     health = {
       state: "failed",
@@ -135,7 +135,8 @@ async function runHealthCheck(): Promise<void> {
     const { stdout, stderr } = await execFileAsync("bash", [VERIFY_SCRIPT], {
       timeout: VERIFY_TIMEOUT_MS,
       maxBuffer: 1024 * 1024,
-      env: process.env,
+      // State the major this host knows: an undeterminable major is fatal, never guessed as V1.
+      env: { ...process.env, WORKFLOW_VERIFY_OPENCODE_MAJOR: major },
     })
 
     // verify-workflow.sh exits 0 only when every check passes. It explicitly
@@ -214,7 +215,7 @@ function testHealthOverride(): HealthResult | undefined {
   }
 }
 
-function startHealthCheckOnce(): void {
+function startHealthCheckOnce(major: "1" | "2"): void {
   // Critical recursion guard for verify-workflow.sh's nested
   // `opencode debug config` runtime-resolution probe. The child process must
   // still load the rest of the normal OpenCode/plugin stack so Systematic's
@@ -227,7 +228,7 @@ function startHealthCheckOnce(): void {
 
     // Keep OpenCode startup responsive. The verifier is local-only; failures
     // are cached and surfaced through subsequent system-prompt transforms.
-    void runHealthCheck().catch((err) => {
+    void runHealthCheck(major).catch((err) => {
       health = {
         state: "failed",
         tail: tailLines(err instanceof Error ? err.message : String(err)),
@@ -279,7 +280,7 @@ function healthNotice(): string | undefined {
 
 // OpenCode V1 entry (>= 1.18.29 reads `server` from an object default export).
 async function serverV1() {
-  startHealthCheckOnce()
+  startHealthCheckOnce("1")
   return {
     "experimental.chat.system.transform": async (
       _input: unknown,
@@ -305,7 +306,7 @@ async function setupV2(ctx: {
   // launch it: inside the nono sandbox it only failed with permission errors on every start, and unsandboxed it would
   // mutate the V1 tree from a V2 session. A V2 mode of the verifier is a separate item (Q44); until then opt in with
   // WORKFLOW_HEALTH_CHECK_V2=1. The notice hook below stays, so a notice from an opted-in check is still shown.
-  if (process.env.WORKFLOW_HEALTH_CHECK_V2 === "1") startHealthCheckOnce()
+  if (process.env.WORKFLOW_HEALTH_CHECK_V2 === "1") startHealthCheckOnce("2")
   const registration = await ctx.session.hook("context", (event) => {
     const notice = healthNotice()
     if (notice) event.system.push({ type: "text", text: notice })
