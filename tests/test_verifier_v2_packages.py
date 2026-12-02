@@ -280,16 +280,53 @@ class Wiring(unittest.TestCase):
         self.assertIn("30-recover-config.sh", self.manifest_names(),
                       "control: 30 must be present in the entry's digest manifest")
 
-    def test_sections_2_and_2b_resolve_through_the_v2_cache_in_v2_mode(self):
-        for name, package in (("52-section-2-systematic-install.sh", "@fro.bot/systematic"), ("53-section-2b-magic-context.sh", "@cortexkit/opencode-magic-context")):
+    def test_sections_2_and_2b_are_the_v2_resolution_alone(self):
+        # Q184 S1a U4 deletes the V1 else branch of sections 2 and 2b. The first three assertions are positive controls:
+        # the same scan must find the V2 gate, its resolver and the package each section resolves. Then the absence
+        # controls: no column-zero `else` (the V1 branch) and no V1 cache variable.
+        for name, package, v1_vars in (
+            ("52-section-2-systematic-install.sh", "@fro.bot/systematic", ("PACKAGES_DIR", "OPENCODE_CACHE_DIR")),
+            ("53-section-2b-magic-context.sh", "@cortexkit/opencode-magic-context", ("MAGIC_PACKAGES_DIR", "OPENCODE_CACHE_DIR")),
+        ):
             text = self.text(name)
-            v2, _, v1 = text.partition("\nelse\n")
-            self.assertIn('[ "${OC_MAJOR:-0}" = "2" ]', v2)
-            self.assertIn("v2-plugin-resolve.py", v2)
-            self.assertIn(package, v2)
-            self.assertNotIn("PACKAGES_DIR", v2)
-            self.assertIn("PACKAGES_DIR", v1)  # the V1 resolution is intact
+            self.assertIn('[ "${OC_MAJOR:-0}" = "2" ]', text)
+            self.assertIn("v2-plugin-resolve.py", text)
+            self.assertIn(package, text)
+            self.assertNotRegex(text, r"(?m)^else$")
+            for variable in v1_vars:
+                self.assertNotIn(variable, text, f"{name}: {variable}")
             self.assertTrue(text.rstrip().endswith("fi"))
+
+    def test_the_v1_cli_config_recovery_checker_is_gone_while_its_v2_replacement_stays(self):
+        # U4 deletes recover-cli-config.py: V2's config root is checked by v2-config-check.py, which is the control.
+        self.assertFalse((REPO / "verify" / "checkers" / "recover-cli-config.py").exists(),
+                         "recover-cli-config.py must be absent from verify/checkers/")
+        self.assertNotIn("checkers/recover-cli-config.py", self.manifest_names(),
+                         "recover-cli-config.py must be absent from the entry's digest manifest")
+        self.assertTrue((REPO / "verify" / "checkers" / "v2-config-check.py").exists(),
+                        "control: v2-config-check.py must be present in verify/checkers/")
+        self.assertIn("checkers/v2-config-check.py", self.manifest_names(),
+                      "control: v2-config-check.py must be present in the entry's digest manifest")
+
+    def test_section_0_and_section_4_text_matches_what_they_do(self):
+        # Section 0 has no V1 body after U3/U4, so its comment must not describe V1 files "below". Section 4 must not
+        # print ok for a check it does not run: the canonical AGENTS routing compare lives in section 7.
+        section0 = self.text("50-section-0-recover.sh")
+        self.assertNotIn("the V1 files below", section0)
+        # Positive control: the V2 comment and its check survive, so the deletion above is a wording fix, not a lost section.
+        self.assertIn("derive-v2-config.py", section0)
+        self.assertIn("v2-config-check.py", section0)
+        registry = self.text("56-section-4-5-agents-registry.sh")
+        self.assertNotIn("ok: routing section present and canonical", registry)
+        self.assertIn("info:", registry)  # positive control: the line still exists, as an info line
+        self.assertIn("58-section-7-recipe.sh:359-377", registry)  # it says where the check occurs
+
+    def test_the_environment_module_keeps_only_variables_a_v2_run_reads(self):
+        env = self.text("10-env.sh")
+        for gone in ("RECOVERY_RUN_ID", "OPENCODE_CACHE_DIR", "PACKAGES_DIR", "MAGIC_PACKAGES_DIR"):
+            self.assertNotIn(gone, env, f"{gone} must be absent from 10-env.sh")
+        for kept in ("RECOVERY_BACKUP_ROOT", "CLI_CONFIG_FILE", "TUI_CONFIG_FILE"):
+            self.assertIn(kept, env, f"control: {kept} must stay in 10-env.sh")
 
     def test_2c_is_gone_while_section_6_still_checks_the_sandbox_plugins_without_dropping_the_digest_binding(self):
         # 2c only ever printed a skip line on V2 (its helper audits V1's auto-update cache and lock), so the module is

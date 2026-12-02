@@ -1,6 +1,6 @@
 # --- 4. Global AGENTS.md routing section ---
 echo "--- 4. Global AGENTS.md routing section ---"
-echo "   ok: routing section present and canonical (validated during recovery)"
+echo "   info: canonical AGENTS routing is checked by verify/58-section-7-recipe.sh:359-377"
 
 # --- 5. Skill registry ---
 echo "--- 5. Skill registry ---"

@@ -16,9 +16,8 @@ Usage: verify-workflow.sh [--behavioral] [--recover-config-only]
 Normal mode performs deterministic configuration/runtime resolution checks.
 --behavioral additionally probes OpenCode Task fan-out and a read-only
 planning request; the latter must not dispatch a writer or create ODD tasks.
---recover-config-only repairs the reviewed opencode.json, AGENTS.md,
-systematic.jsonc, mapped fallback-policy overlays, and the TUI plugin discovery
-surface in tui.json,
+--recover-config-only checks the V2 config root against a read-only derive dry
+run and reports drift; it repairs nothing and
 then exits without running package, plugin, or paid runtime probes.
 EOF_HELP
       exit 0
@@ -38,13 +37,9 @@ SKILLS_DIR="${WORKFLOW_VERIFY_SKILLS_DIR:-$OPENCODE_CONFIG_DIR/skills}"
 COMMANDS_DIR="${WORKFLOW_VERIFY_COMMANDS_DIR:-$OPENCODE_CONFIG_DIR/commands}"
 ROUTER_SKILLS_SOURCE="$WORKSPACE/global-config/skills"
 PLUGINS_DIR="$OPENCODE_CONFIG_DIR/plugins"
-OPENCODE_CACHE_DIR="${WORKFLOW_VERIFY_OPENCODE_CACHE_DIR:-/home/james/.cache/opencode}"
-PACKAGES_DIR="$OPENCODE_CACHE_DIR/packages/@fro.bot"
-MAGIC_PACKAGES_DIR="$OPENCODE_CACHE_DIR/packages/@cortexkit"
 AGENTS_FILE="$OPENCODE_CONFIG_DIR/AGENTS.md"
 RUNTIME_CONFIG_FILE="$OPENCODE_CONFIG_FILE"
 CLI_CONFIG_FILE="${WORKFLOW_VERIFY_CLI_CONFIG_FILE:-$OPENCODE_CONFIG_DIR/cli.json}"
-RECOVERY_RUN_ID="$(date -u +%Y%m%dT%H%M%SZ).$$"
 SYSTEMATIC_CONFIG="$OPENCODE_CONFIG_DIR/systematic.jsonc"
 FALLBACK_POLICY_DEPLOYED="$OPENCODE_CONFIG_DIR/rate-limit-fallback.json"
 

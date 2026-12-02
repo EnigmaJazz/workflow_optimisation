@@ -2,76 +2,22 @@
 and its health approval know about it.
 
 V2 migrates only tui.json to cli.json on first TUI start, which would copy V1-only plugins across; a
-mirrored cli.json (owned by this repo) prevents that. cli.json uses the key `plugins` (V1 files use `plugin`)."""
+mirrored cli.json (owned by this repo) prevents that. cli.json uses the key `plugins` (V1 files use `plugin`).
+
+Q184 S1a U4 deletes verify/checkers/recover-cli-config.py with the V1 recovery body it served, so the
+Recovery and RealSource test classes and their `recover()` helper are deleted too. V2's config root is
+checked read-only by v2-config-check.py."""
 import hashlib
 import importlib.util
 import json
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-RECOVER = REPO / "verify" / "checkers" / "recover-cli-config.py"
 PRUNE = REPO / "prune-opencode-plugin-cache.py"
-SOURCE = {"$schema": "https://opencode.ai/v2/cli.json", "plugins": []}
-
-
-def recover(live_text, source=SOURCE):
-    tmp = Path(tempfile.mkdtemp())
-    live, src, backups = tmp / "cfg" / "cli.json", tmp / "src.json", tmp / "backups"
-    if source is not None:
-        src.write_text(json.dumps(source))
-    if live_text is not None:
-        live.parent.mkdir()
-        live.write_text(live_text)
-    r = subprocess.run([sys.executable, str(RECOVER), str(live), str(src), str(backups), "run1"],
-                       capture_output=True, text=True)
-    return r, live, backups
-
-
-class Recovery(unittest.TestCase):
-    def test_missing_live_file_is_created_from_source(self):
-        r, live, backups = recover(None)
-        self.assertTrue(r.stdout.startswith("repaired\t"), r.stdout + r.stderr)
-        self.assertEqual(json.loads(live.read_text()), SOURCE)
-        self.assertTrue((backups / "run1" / "cli.json.before").exists())
-
-    def test_identical_live_file_is_left_alone(self):
-        r, live, backups = recover(json.dumps(SOURCE))
-        self.assertTrue(r.stdout.startswith("clean\t"), r.stdout)
-        self.assertFalse(backups.exists())
-
-    def test_v1_only_plugins_copied_by_a_migration_are_removed_but_other_keys_survive(self):
-        live = {"$schema": "x", "plugins": ["herdr@1.0.0"], "theme": "dark"}
-        r, path, backups = recover(json.dumps(live))
-        self.assertTrue(r.stdout.startswith("repaired\t"), r.stdout)
-        got = json.loads(path.read_text())
-        self.assertEqual(got["plugins"], [])
-        self.assertEqual(got["theme"], "dark")
-        self.assertEqual(json.loads((backups / "run1" / "cli.json.before").read_text()), live)
-
-    def test_unreadable_live_file_is_replaced_and_backed_up(self):
-        r, path, backups = recover("{not json")
-        self.assertTrue(r.stdout.startswith("repaired\t"), r.stdout)
-        self.assertEqual(json.loads(path.read_text()), SOURCE)
-        self.assertEqual((backups / "run1" / "cli.json.before").read_text(), "{not json")
-
-    def test_missing_source_is_an_error_and_touches_nothing(self):
-        r, path, _ = recover(json.dumps({"plugins": ["a"]}), source=None)
-        self.assertTrue(r.stdout.startswith("error\t"), r.stdout)
-        self.assertEqual(json.loads(path.read_text()), {"plugins": ["a"]})
-
-
-class RealSource(unittest.TestCase):
-    def test_the_repository_source_file_is_a_valid_mirror_source(self):
-        real = json.loads((REPO / "global-config" / "cli.json").read_text())
-        r, live, _ = recover(None, source=real)
-        self.assertTrue(r.stdout.startswith("repaired\t"), r.stdout + r.stderr)
-        self.assertEqual(json.loads(live.read_text()), real)
-        self.assertEqual(real.get("plugins"), [], "the mirrored V2 plugin list must stay empty until a V2 plugin is approved")
 
 
 class Wiring(unittest.TestCase):
@@ -79,6 +25,11 @@ class Wiring(unittest.TestCase):
         text = (REPO / "verify" / "10-env.sh").read_text()
         self.assertIn("CLI_CONFIG_FILE=", text)
         self.assertIn("global-config/cli.json", text)
+
+    def test_the_v1_cli_recovery_checker_is_gone(self):
+        # Control: the same scan finds V2's read-only config checker, so an absent V1 one is a deletion, not a bad scan.
+        self.assertFalse((REPO / "verify" / "checkers" / "recover-cli-config.py").exists())
+        self.assertTrue((REPO / "verify" / "checkers" / "v2-config-check.py").exists())
 
 
 def load_prune():
