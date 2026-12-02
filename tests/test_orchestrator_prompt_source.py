@@ -43,7 +43,7 @@ CURRENT_PROMPT_SHA256 = "cf96c26d25a9b9561eca68c87fd33b04b78ec5fc6baece48d9f5d83
 # 2026-11-22 owner seat swap: Sol and Astra moved to the 6.2 model ids.
 # Q181 (D41) added the threat-model line to the pm-odd and pm-systematic prompts.
 # Q180 added the lean-route verifier seat, its two dispatcher grants, and the frontend-dev-premium deny.
-NONPROMPT_CONFIG_SHA256 = "60e8a0956b70f23b07ffc7b50bf6e7374517adc300480bb333f980d4f095c659"
+NONPROMPT_CONFIG_SHA256 = "ab06f8210d65a875daa3f31ed671908fe7bfc1eab372a7f4437317d5046aa3db"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",

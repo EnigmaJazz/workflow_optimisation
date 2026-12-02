@@ -256,28 +256,6 @@
         ]
       }
     ],
-    "opencode-go/deepseek-v4.1-flash@worker": [
-      {
-        "providerID": "deepseek",
-        "modelID": "deepseek-flash",
-        "variant": "high",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      },
-      {
-        "providerID": "openrouter",
-        "modelID": "deepseek/deepseek-v4.1-flash",
-        "variant": "default",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      }
-    ],
     "opencode-go/glm-5.3-flash": [
       {
         "providerID": "opencode-go",
@@ -633,6 +611,37 @@
       }
     ],
     "opencode-go/longcat-2.5": [
+      {
+        "providerID": "deepseek",
+        "modelID": "deepseek-flash",
+        "variant": "high",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      },
+      {
+        "providerID": "openrouter",
+        "modelID": "deepseek/deepseek-v4.1-flash",
+        "variant": "default",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      }
+    ],
+    "opencode-go/hy4-flash": [
+      {
+        "providerID": "opencode-go",
+        "modelID": "deepseek-v4.1-flash@worker",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      },
       {
         "providerID": "deepseek",
         "modelID": "deepseek-flash",
