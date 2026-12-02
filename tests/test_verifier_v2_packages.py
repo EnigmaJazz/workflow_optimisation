@@ -263,9 +263,22 @@ class Wiring(unittest.TestCase):
         return re.findall(r'^\s*"([^ "]+) [0-9a-f]{64}"', block, re.M)
 
     def test_every_module_still_parses(self):
-        for name in ("10-env.sh", "50-section-0-recover.sh", "52-section-2-systematic-install.sh", "53-section-2b-magic-context.sh",
-                     "57-section-6-plugin-mirrors.sh"):
+        for name in ("10-env.sh", "30-recover-config.sh", "50-section-0-recover.sh", "52-section-2-systematic-install.sh",
+                     "53-section-2b-magic-context.sh", "57-section-6-plugin-mirrors.sh"):
             self.assertEqual(subprocess.run(["bash", "-n", str(REPO / "verify" / name)]).returncode, 0, name)
+
+    def test_module_31_is_gone_from_verify_and_from_the_manifest(self):
+        # Q184 S1a U3 deletes module 31. It held only the two V1 file-recovery functions. Their call sites were in
+        # the V1 branch that section 0 no longer has. The module is deleted, not stubbed. Module 30 is the control:
+        # the same scan finds it in both places.
+        self.assertFalse((REPO / "verify" / "31-recover-skills-agents.sh").exists(),
+                         "31 must be absent from verify/")
+        self.assertNotIn("31-recover-skills-agents.sh", self.manifest_names(),
+                         "31 must be absent from the entry's digest manifest")
+        self.assertTrue((REPO / "verify" / "30-recover-config.sh").exists(),
+                        "control: 30 must be present in verify/")
+        self.assertIn("30-recover-config.sh", self.manifest_names(),
+                      "control: 30 must be present in the entry's digest manifest")
 
     def test_sections_2_and_2b_resolve_through_the_v2_cache_in_v2_mode(self):
         for name, package in (("52-section-2-systematic-install.sh", "@fro.bot/systematic"), ("53-section-2b-magic-context.sh", "@cortexkit/opencode-magic-context")):
@@ -307,10 +320,10 @@ class Wiring(unittest.TestCase):
 
 
 class RecoveryModuleSurface(unittest.TestCase):
-    """Q184 S1a U2: module 30 keeps only the cache-prune approval writer.
+    """Q184 S1a U2/U3: module 30 keeps only the cache-prune approval writer.
 
-    The two V1 file-recovery functions (opencode.json / tui.json) are deleted: V2 never runs them, and their V1
-    branch in section 0 is unreachable because module 21 refuses a major that is not 2.
+    The two V1 file-recovery functions (opencode.json / tui.json) are deleted. V2 never runs them. U3 also deletes the
+    V1 branch in section 0. No module sources the recovery functions of module 31 now.
     """
 
     def definitions(self):

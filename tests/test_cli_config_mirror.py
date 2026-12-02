@@ -80,10 +80,6 @@ class Wiring(unittest.TestCase):
         self.assertIn("CLI_CONFIG_FILE=", text)
         self.assertIn("global-config/cli.json", text)
 
-    def test_the_recovery_section_runs_the_helper(self):
-        text = (REPO / "verify" / "50-section-0-recover.sh").read_text()
-        self.assertIn("recover-cli-config.py", text)
-
 
 def load_prune():
     spec = importlib.util.spec_from_file_location("prune_mod", PRUNE)
