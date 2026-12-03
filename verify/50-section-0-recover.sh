@@ -18,6 +18,11 @@ if [ "${OC_MAJOR:-0}" = "2" ]; then
       fail "V2_CONFIG_ROOT_DRIFT: unexpected result ${V2_CONFIG_CHECK:-<empty>}"
       ;;
   esac
+  # Q184 S2: the V2 generated plugins must load as V2-only (callable setup, no server). This is the
+  # enforcing site on V2; recovery-only mode stays probe-free.
+  if [ "$RECOVERY_ONLY" -eq 0 ]; then
+    check_plugin_loads "$V2_CONFIG_ROOT/plugins" factory fatal
+  fi
 fi
 
 # Muse and pre-V4.1 DeepSeek models are retired. Grep the config this run actually loads: on V2 that is the

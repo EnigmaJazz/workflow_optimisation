@@ -71,7 +71,9 @@ plugin_check_failure() {
 
 check_plugin_loads() {
   local plugin_dir="${1:-$PLUGINS_DIR}" mode="${2:-factory}" failure_policy="${3:-fatal}"
-  local scratch_dir plugin output status checked=0
+  local scratch_dir plugin output status file_policy tracked checked=0
+  # The one tracked-name list: the probe reads PLUGIN_LOAD_CHECK_TRACKED, not its own copy.
+  local tracked_names=" astra-sol-upgrade.ts systematic-routing-guard.ts workflow-health-check.ts "
   plugin_dir=$(cd "$plugin_dir" 2>/dev/null && pwd) || {
     plugin_check_failure "$failure_policy" "deployed plugin directory is unavailable: $plugin_dir"
     return
@@ -84,26 +86,28 @@ check_plugin_loads() {
     plugin_check_failure "$failure_policy" "cannot create scratch directory for deployed plugin load checks"
     return
   }
-  # Tracked plugins are V2-only since Q184 S2: they must export a callable `setup`, while `server` is
-  # still accepted in U1 (U2 makes it a failure). The probe calls setup with a stub context, requires at
+  # Tracked plugins are V2-only since Q184 S2: they must export a callable `setup`, and any own
+  # `server` property on the default export is a tracked shape failure (exit 6). The probe calls setup with a stub context, requires at
   # least one registered hook (agent.transform counts), requires cleanup to dispose every registered
   # handle, and writes its success marker to $PLUGIN_LOAD_CHECK_MARKER (not stdout) only after that.
-  # V1 shapes remain valid only for untracked plugins. A missing setup is its own tracked diagnostic
-  # under exit 6.
+  # V1 shapes remain valid only for untracked plugins. A missing setup and a present server are
+  # separate tracked diagnostics under exit 6.
   for plugin in "$plugin_dir"/*.ts "$plugin_dir"/*.js; do
     [ -f "$plugin" ] || continue
     case "${plugin##*/}" in
       *.bak*|*.disabled) continue ;;
     esac
     checked=$((checked + 1))
+    # A per-file failure uses the caller's policy only for a tracked plugin; an untracked one is advisory.
+    tracked=0 file_policy=advisory
+    if [[ "$tracked_names" == *" ${plugin##*/} "* ]]; then tracked=1 file_policy="$failure_policy"; fi
     marker="$scratch_dir/plugin-load-check.marker"
     rm -f "$marker"
-    output=$(cd "$scratch_dir" && PLUGIN_LOAD_CHECK_MARKER="$marker" SYSTEMATIC_ROUTING_GUARD_STATE_ROOT="$scratch_dir" WORKFLOW_HEALTH_CHECK_PROBE=1 PLUGIN_LOAD_CHECK_PATH="$plugin" PLUGIN_LOAD_CHECK_MODE="$mode" timeout 8s bun --no-install -e '
+    output=$(cd "$scratch_dir" && PLUGIN_LOAD_CHECK_MARKER="$marker" SYSTEMATIC_ROUTING_GUARD_STATE_ROOT="$scratch_dir" WORKFLOW_HEALTH_CHECK_PROBE=1 PLUGIN_LOAD_CHECK_PATH="$plugin" PLUGIN_LOAD_CHECK_TRACKED="$tracked" PLUGIN_LOAD_CHECK_MODE="$mode" timeout 8s bun --no-install -e '
 const path = process.env.PLUGIN_LOAD_CHECK_PATH
 const knownHooks = new Set(["event", "chat.message", "chat.params", "chat.headers", "permission.ask", "shell.env", "tool.definition", "tool", "tool.execute.before", "tool.execute.after", "auth", "provider", "command.execute.before", "config", "dispose", "experimental.chat.messages.transform", "experimental.session.compacting", "experimental.compaction.autocontinue", "experimental.chat.system.transform", "experimental.text.complete"])
 const v2Hooks = new Set(["session.hook", "tool.hook", "agent.transform"])
-const trackedNames = new Set(["astra-sol-upgrade.ts", "systematic-routing-guard.ts", "workflow-health-check.ts"])
-const tracked = trackedNames.has(path.split("/").pop())
+const tracked = process.env.PLUGIN_LOAD_CHECK_TRACKED === "1"
 const reportOnly = (message, code) => {
   if (tracked) { console.error(message + ": " + path); process.exit(code) }
   console.log("PLUGIN_LOAD_REPORT_ONLY: " + message + ": " + path); process.exit(0)
@@ -120,7 +124,8 @@ const mixedFailure = dual && namedFactories.length ? "dual-mode default export m
 const extraFailure = unexpectedFunctionExports.length ? "unexpected function-valued plugin exports: " + unexpectedFunctionExports.join(", ") : null
 const ambiguousFailure = namedFactories.length > 1 ? "ambiguous named Plugin factory exports: " + namedFactories.map(([name]) => name).join(", ") : null
 const setupMissing = tracked && !(dual && typeof dual.setup === "function") ? "tracked plugin default export needs a callable setup" : null
-const shapeFailure = idFailure ?? mixedFailure ?? extraFailure ?? ambiguousFailure ?? setupMissing
+const serverPresent = tracked && mod.default != null && Object.prototype.hasOwnProperty.call(mod.default, "server") ? "tracked plugin default export must not have own property server" : null
+const shapeFailure = idFailure ?? mixedFailure ?? extraFailure ?? ambiguousFailure ?? setupMissing ?? serverPresent
 if (shapeFailure) reportOnly(shapeFailure, 6)
 if (process.env.PLUGIN_LOAD_CHECK_MODE === "import") { console.log("plugin import succeeded"); process.exit(0) }
 const stubContext = () => {
@@ -172,7 +177,7 @@ try {
 }' 2>&1)
     status=$?
     # A tracked factory probe that exits 0 passes only when the probe wrote the post-dispose marker file.
-    if [ "$status" -eq 0 ] && [ "$mode" = factory ] && [[ " astra-sol-upgrade.ts systematic-routing-guard.ts workflow-health-check.ts " == *" ${plugin##*/} "* ]] && [ "$(cat "$marker" 2>/dev/null)" != "dispose completed" ]; then status=7; fi
+    if [ "$status" -eq 0 ] && [ "$mode" = factory ] && [ "$tracked" -eq 1 ] && [ "$(cat "$marker" 2>/dev/null)" != "dispose completed" ]; then status=7; fi
     if [ "$status" -eq 0 ]; then
       case "$output" in
         PLUGIN_LOAD_WARNING:*|PLUGIN_LOAD_REPORT_ONLY:*) echo "   !! ${plugin##*/}: $output" ;;
@@ -181,10 +186,10 @@ try {
       continue
     fi
     if [ "$status" -eq 124 ]; then
-      plugin_check_failure "$failure_policy" "plugin load timed out: $plugin"
+      plugin_check_failure "$file_policy" "plugin load timed out: $plugin"
       continue
     fi
-    plugin_check_failure "$failure_policy" "plugin load check failed: $plugin (exit $status): $output"
+    plugin_check_failure "$file_policy" "plugin load check failed: $plugin (exit $status): $output"
   done
   rm -rf "$scratch_dir"
   if [ "$checked" -eq 0 ]; then

@@ -876,12 +876,11 @@ class PluginLoadsOnlyExemption(unittest.TestCase):
     sourced, so the OC_MAJOR=0 exemption there is not exercised on the real entry flow (recorded as a limitation,
     not fixed: it needs item E's block move). This asserts no opencode is required for the load-only path.
 
-    Q184 S2 U1: the tracked load rule requires a callable `setup` and still accepts `server` (dual-positive
-    fixture). The factory probe is requested explicitly, and a tracked V1-only fixture is negative."""
+    Q184 S2 U2: the tracked load rule requires a callable `setup` and rejects `server` (V2-only positive
+    fixture). The factory probe is requested explicitly; tracked V1-only and server-bearing fixtures are negative."""
 
-    DUAL = ('export default { id: "workflow-health-check",\n'
-            '  async setup(ctx) { const reg = await ctx.session.hook("context", () => {}); return async () => { await reg.dispose() } },\n'
-            '  async server() { return {} } }\n')
+    V2_ONLY = ('export default { id: "workflow-health-check",\n'
+               '  async setup(ctx) { const reg = await ctx.session.hook("context", () => {}); return async () => { await reg.dispose() } } }\n')
 
     def run_load_only(self, source, name="workflow-health-check.ts"):
         work = Path(tempfile.mkdtemp())
@@ -898,7 +897,7 @@ class PluginLoadsOnlyExemption(unittest.TestCase):
         return r, r.stdout + r.stderr
 
     def test_load_only_with_no_opencode_anywhere_still_checks_the_plugin_shape(self):
-        r, out = self.run_load_only(self.DUAL)
+        r, out = self.run_load_only(self.V2_ONLY)
         self.assertEqual(r.returncode, 0, out)
         self.assertIn("OK plugin", out)
         self.assertIn("recognized hooks: session.hook:context", out)
@@ -909,6 +908,11 @@ class PluginLoadsOnlyExemption(unittest.TestCase):
         r, out = self.run_load_only('export default async () => ({ "experimental.chat.system.transform": async () => {} })\n')
         self.assertNotIn("OK plugin", out)
         self.assertIn("needs a callable setup", out)
+
+    def test_a_tracked_server_bearing_plugin_is_negative_in_the_same_harness(self):
+        r, out = self.run_load_only(self.V2_ONLY.replace(" } }\n", " }, async server() { return {} } }\n"))
+        self.assertNotIn("OK plugin", out)
+        self.assertIn("own property server", out)
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,7 @@
-"""verify/20-helpers.sh plugin load check after Q184 S2 U1.
+"""verify/20-helpers.sh plugin load check after Q184 S2 U2.
 
 The tracked plugins (astra-sol-upgrade.ts, systematic-routing-guard.ts, workflow-health-check.ts) must
-export a callable `setup`; `server` is still accepted in U1 (U2 makes it a failure). The tracked probe
+export a callable `setup` and must not carry an own `server` property (Q184 S2 U2). The tracked probe
 calls setup with a stub context, requires at least one hook registration (`agent.transform` counts),
 requires cleanup to dispose every registered handle, writes its success marker to a separate file
 only after that, and reports a missing setup as a fatal
@@ -67,11 +67,34 @@ class LoadCheckShapes(unittest.TestCase):
         self.assertIn("recognized hooks: session.hook:context", out)
         self.assertIn("dispose completed", out)
 
-    def test_a_tracked_dual_plugin_is_still_accepted_in_u1(self):
+    def test_tracked_plugin_with_server_fails(self):
         rc, out = run_fatal(f'export default {{ id: "x", {V2_SETUP}, async server() {{ return {HOOKS} }} }}')
+        self.assertEqual(rc, 1, out)
+        self.assertIn("(exit 6)", out)
+        self.assertIn("default export must not have own property server", out)
+        self.assertIn("workflow-health-check.ts", out)
+        self.assertNotIn("dispose completed", out)
+        # A non-function value is still an own property, so it fails the same way.
+        rc, out = run_fatal(f'export default {{ id: "x", {V2_SETUP}, server: undefined }}')
+        self.assertEqual(rc, 1, out)
+        self.assertIn("own property server", out)
+
+    def test_tracked_v2_only_plugin_passes(self):
+        # Positive control for the server rule: the same fixture without `server` passes.
+        rc, out = run_fatal(f'export default {{ id: "x", {V2_SETUP} }}')
         self.assertEqual(rc, 0, out)
         self.assertTrue(passed(out), out)
-        self.assertIn("plugin setup invoked: default.setup", out)
+        self.assertNotIn("own property server", out)
+
+    def test_untracked_plugin_with_server_is_report_only(self):
+        source = f'export default {{ id: "x", {V2_SETUP}, async server() {{ return {HOOKS} }} }}'
+        rc, out = run_fatal(source, name="someone-elses-plugin.ts")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("FATAL=0", out)
+        self.assertNotIn("plugin load check failed", out)
+        # Control: the same bytes under a tracked name are fatal, so the scope is the name only.
+        rc, out = run_fatal(source)
+        self.assertEqual(rc, 1, out)
 
     def test_agent_transform_counts_as_a_registered_hook(self):
         rc, out = run_fatal(f'export default {{ id: "x", {TRANSFORM_SETUP} }}')

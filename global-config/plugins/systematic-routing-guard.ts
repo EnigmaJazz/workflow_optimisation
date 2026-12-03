@@ -42,7 +42,6 @@ import { appendFile, copyFile, mkdir, readFile, readdir, rm, writeFile } from "n
 import { constants, existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
-import type { Plugin } from "@opencode-ai/plugin"
 import {
   ROUTE_STAGES,
   READ_ONLY_SPECIALIST_PATTERNS,
@@ -71,7 +70,7 @@ interface WorkflowProfile {
 
 interface ActiveWorkflow {
   skillName: string
-  source: "systematic_skill" | "skill" | "command"
+  source: "systematic_skill" | "skill"
   specialistKinds: Set<Exclude<WorkKind, "utility" | "unknown">>
   targets: Set<string>
   activatedAt: number
@@ -333,10 +332,10 @@ function routingKeyFile(sessionID: string, skillName: string): string | null {
 }
 
 /**
- * Persist the most recently observed `chat.message` agent for a session.
+ * Persist the most recently observed agent for a session (the V2 tool-hook event agent).
  *
- * LIMITATION: `chat.message` reports the agent of one message and that value can vary per
- * message; this stores the latest observed value, not an authenticated or immutable session
+ * LIMITATION: each tool event reports the agent of one call and that value can vary per
+ * call; this stores the latest observed value, not an authenticated or immutable session
  * identity. It is a guardrail input only, never an authorization fact. A missing or non-string
  * agent overwrites the previous value so a stale PM binding is not silently retained.
  */
@@ -631,19 +630,6 @@ function canonicalSkillName(raw: unknown): string | null {
   return aliases[name] ?? name
 }
 
-function extractTextParts(parts: unknown): string {
-  if (!Array.isArray(parts)) return ""
-  const text: string[] = []
-  for (const part of parts) {
-    if (!part || typeof part !== "object") continue
-    const candidate = part as { type?: unknown; text?: unknown }
-    if (candidate.type === "text" && typeof candidate.text === "string") {
-      text.push(candidate.text)
-    }
-  }
-  return text.join("\n")
-}
-
 function collectMatches(content: string, regex: RegExp, targets: Set<string>): void {
   regex.lastIndex = 0
   for (let match = regex.exec(content); match; match = regex.exec(content)) {
@@ -806,8 +792,8 @@ function writtenPaths(tool: string, args: Record<string, unknown> | undefined): 
 }
 
 /**
- * Host-neutral guard core. Both OpenCode adapters (V1 hooks below, a V2 adapter later) drive the same
- * state and decisions through these methods; nothing in here depends on a plugin API shape.
+ * Host-neutral guard core. The OpenCode V2 adapter (setupV2 below) drives the state and decisions
+ * through these methods; nothing in here depends on a plugin API shape.
  */
 async function createGuardCore() {
   console.warn("[systematic-routing-guard] factory entered")
@@ -953,7 +939,7 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
     },
 
     /**
-     * A new user message (V1 chat.message, V2 prompt hook) starts a new routing turn: the per-session
+     * A new user message (the V2 prompt hook) starts a new routing turn: the per-session
      * in-memory activation resets. State is kept per session, so subagent sessions cannot clear or
      * contaminate their parent's state.
      */
@@ -963,10 +949,10 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
     },
 
     /**
-     * Record the agent observed for a session. V1 gets it from chat.message; V2 supplies it on every
-     * tool hook. It is the latest value the host reported, not an authenticated identity.
+     * Record the agent observed for a session. V2 supplies it on every tool hook. It is the latest
+     * value the host reported, not an authenticated identity.
      */
-    async observeAgent(sessionID: string, agent: unknown, source: string = "chat.message"): Promise<void> {
+    async observeAgent(sessionID: string, agent: unknown, source: string = "tool.execute.before"): Promise<void> {
       if (observeAgentHooks) {
         const observedAgent = typeof agent === "string" && agent.length > 0
           ? encodeObservationField(agent)
@@ -979,12 +965,6 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
       // authenticated session identity. A matching candidate consumes the tiny-fix permit.
       matchTinyFixCandidate(sessionID, agent)
       await boxed(persistLatestMessageAgent(sessionID, agent))
-    },
-
-    /** V1 chat.message: a new turn, then the agent observation. */
-    async message(sessionID: string, agent: unknown): Promise<void> {
-      this.newTurn(sessionID)
-      await this.observeAgent(sessionID, agent)
     },
 
     async beforeTool(sessionID: string, tool: string, args: Record<string, unknown> | undefined): Promise<void> {
@@ -1333,40 +1313,6 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
         await boxed(mintWorkflowKey(sessionID, loadedSkillName, activeWorkflow ? [...activeWorkflow.targets] : []))
       }
     },
-
-    /**
-     * Slash-command execution may bypass an explicit systematic_skill() tool
-     * call, so activate the same guard from the rendered command body.
-     */
-    command(sessionID: string, command: string, parts: unknown): void {
-      const content = extractTextParts(parts)
-      activateWorkflow(activeBySession, sessionID, command, "command", content)
-    },
-  }
-}
-
-/** OpenCode V1 adapter: maps the V1 hook payloads onto the core. */
-const serverV1: Plugin = async () => {
-  const core = await createGuardCore()
-  return {
-    event: async ({ event }) => {
-      if (event.type === "session.created") {
-        core.sessionCreated((event as { properties?: { info?: { id?: unknown; parentID?: unknown } } }).properties?.info)
-      } else if (event.type === "session.deleted") {
-        core.sessionDeleted((event as { properties?: { info?: { id?: unknown } } }).properties?.info)
-      }
-    },
-    "chat.message": async (input) => core.message(input.sessionID, input.agent),
-    "tool.execute.before": async (input, output) =>
-      core.beforeTool(input.sessionID, input.tool, output.args as Record<string, unknown> | undefined),
-    "tool.execute.after": async (input, output) =>
-      core.afterTool(
-        input.sessionID,
-        input.tool,
-        (output.args ?? input.args) as Record<string, unknown> | undefined,
-        output.output,
-      ),
-    "command.execute.before": async (input, output) => core.command(input.sessionID, input.command, output.parts),
   }
 }
 
@@ -1384,7 +1330,7 @@ type GuardCtxV2 = {
 }
 
 // V2 spells the Task tool `subagent` (input { agent, description, prompt, ... }); the core's gates
-// are written against the V1 name and args, so the adapter translates in both directions.
+// are written against the `task` name and its `subagent_type` arg, so the adapter translates both ways.
 function resultTextV2(result: unknown): string {
   if (typeof result === "string") return result
   const content = (result as { content?: unknown } | undefined)?.content
@@ -1399,9 +1345,8 @@ function resultTextV2(result: unknown): string {
   return result === undefined ? "" : JSON.stringify(result)
 }
 
-// OpenCode V2 adapter (shapes proven on 2.2.0 by the B1 probe). Not available on V2: the V1
-// command.execute.before hook has no global equivalent, so slash-command activation is not
-// replayed; skill loads still activate workflows through the skill tool hook.
+// OpenCode V2 adapter (shapes proven on 2.2.0 by the B1 probe). V2 has no slash-command hook, so
+// slash-command activation is not replayed; skill loads activate workflows through the skill tool hook.
 async function setupV2(ctx: GuardCtxV2) {
   const core = await createGuardCore()
   const registrations: RegistrationV2[] = []
@@ -1471,11 +1416,10 @@ async function setupV2(ctx: GuardCtxV2) {
   }
 }
 
-// Dual-mode default export (the shape proven on V2 2.2.0 by the B1 probe). Do not add named
-// function exports: OpenCode V1 would treat each one as a second plugin.
+// V2-only default export since Q184 S2 (the shape proven on V2 2.2.0 by the B1 probe). Do not add
+// named function exports or a `server` property: the tracked-plugin load check fails on either.
 export default {
   id: "systematic-routing-guard",
   setup: setupV2,
-  server: serverV1,
 }
 void logObservedLine("[systematic-routing-guard] module evaluated").catch(() => undefined)

@@ -188,7 +188,7 @@ describe("0. state-root seam", () => {
 })
 
 describe("7. exported stage table", () => {
-  test("plugin exports no named function; its default object carries the id and setup", () => {
+  test("plugin exports no named function; its default object carries the id and setup, and no server", () => {
     const functionExports = Object.entries(guard)
       .filter(([, value]) => typeof value === "function")
       .map(([name]) => name)
@@ -197,6 +197,10 @@ describe("7. exported stage table", () => {
     expect(typeof guard.default).toBe("object")
     expect(guard.default.id).toBe("systematic-routing-guard")
     expect(typeof guard.default.setup).toBe("function")
+    const hasServer = (value: object) => Object.prototype.hasOwnProperty.call(value, "server")
+    expect(hasServer(guard.default)).toBe(false)
+    // Mutation control: the same predicate detects a server property added to the default export.
+    expect(hasServer({ ...guard.default, server: async () => ({}) })).toBe(true)
   })
 
   test("setup registers the prompt, execute.before and execute.after hooks", () => {

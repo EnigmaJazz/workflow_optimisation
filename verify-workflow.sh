@@ -87,13 +87,13 @@ set -uo pipefail
 # BEGIN VERIFY_MODULES
 VERIFY_MODULES=(
   "10-env.sh 7c1075e661f3e92f15911b7e1cbfd2b8faf5d8a13755d36036f8d0a9e6777335"
-  "20-helpers.sh a8b3c356af17902e53fec04eba030268989dc38ad21dc30e4bbd51a929e9bbd6"
+  "20-helpers.sh abf92af7648ef3c62dc2ad98158053bfca2b29990b761c6ff49262f9aa79c617"
   "21-opencode-major.sh c904c221e4536a6d2346eef12b8c41a8ccd0302445055f7f0fd3d943601f817f"
   "30-recover-config.sh 04dd828b5a2ac483b4f40b0d03894cbe9cc2d2426b1e587ca789e9eebb27b701"
   "40-temp-and-routing.sh 8516dec379a9c711ff398d2e6117e3d4df93d49cb02c126419999752f9db65d8"
   "41-checker-systematic.sh d2b24934715d00f7d56fc86402bc20554bd9665b18f43c613ea19c402ad3dd14"
   "42-checker-runtime-agents.sh e3ab3706ce136917b46df9bc73a338dc00e4e0aaf809bf834ef8ac6e5ba4a8be"
-  "50-section-0-recover.sh 31b6d155706e00cff3703c1e5e4ab8ad386c2979fa65fb91dbeeb9216b35e72f"
+  "50-section-0-recover.sh ff22ea144e85fa2161ae78bab667fd76a1ee106b0ff1e39a28ce5e221b42215f"
   "51-section-1-gentle-ai.sh 6f125ca157c9b14033749cb4f68c989551230a5d22f5f4a2d1d538704924c7f5"
   "52-section-2-systematic-install.sh e77d591c848140f313d6cd1ae03697a52a21c7fcd51c99fcdf84903599703858"
   "53-section-2b-magic-context.sh 935a9d8b0b131e78814fd5c8d6d9c8770fbc9487f41993007321a25fe3541691"
