@@ -70,10 +70,14 @@
  *     6. Restart OpenCode.
  *
  * Persistence:
- *   The reviewed source lives under the workflow_optimisation workspace and is
+ *   The reviewed source lives under the workflow_optimisation-main workspace and is
  *   mirrored to ~/.config/opencode/plugins/workflow-health-check.ts by the
  *   verifier. OpenCode auto-loads local plugins from that directory; no explicit
  *   opencode.json plugin entry is required.
+ *
+ * V2-only (Q184 S2): OpenCode V1 is retired, so this file exports `setup` only.
+ * The V1 `server` entry is gone; the `WORKFLOW_HEALTH_CHECK_V2` opt-in still keeps
+ * a plain V2 start from launching the verifier.
  */
 
 import { execFile } from "child_process"
@@ -81,7 +85,7 @@ import { promisify } from "util"
 
 const execFileAsync = promisify(execFile)
 
-const VERIFY_SCRIPT = "/home/james/ai-workspace/workflow_optimisation/verify-workflow.sh"
+const VERIFY_SCRIPT = "/home/james/ai-workspace/workflow_optimisation-main/verify-workflow.sh"
 // Runtime alias equivalence checks probe multiple agents in bounded parallel
 // batches; keep the asynchronous startup monitor tolerant of a cold plugin cache.
 const VERIFY_TIMEOUT_MS = 300_000
@@ -89,7 +93,7 @@ const VERIFY_TIMEOUT_MS = 300_000
 // Pinned sha256 digest of the reviewed verify-workflow.sh. Keep this assignment
 // on one line: verify-workflow.sh deliberately parses this source line to confirm
 // that the reviewed plugin and verifier are bound to one another.
-const VERIFY_SCRIPT_SHA256 = "2a6f2e050f3c85be7a3384a29f695807d8deb6b0dad624f990d0471b3e3c9b49";
+const VERIFY_SCRIPT_SHA256 = "ef3a41d52e809e8e717ea09ea0921aecc3676c9da3d6cae4d439627faf695f8c";
 
 type HealthState = "clean" | "repaired" | "incomplete" | "failed"
 
@@ -117,7 +121,7 @@ async function verifyScriptIntegrity(): Promise<boolean> {
   }
 }
 
-async function runHealthCheck(major: "1" | "2"): Promise<void> {
+async function runHealthCheck(): Promise<void> {
   if (!(await verifyScriptIntegrity())) {
     health = {
       state: "failed",
@@ -135,8 +139,8 @@ async function runHealthCheck(major: "1" | "2"): Promise<void> {
     const { stdout, stderr } = await execFileAsync("bash", [VERIFY_SCRIPT], {
       timeout: VERIFY_TIMEOUT_MS,
       maxBuffer: 1024 * 1024,
-      // State the major this host knows: an undeterminable major is fatal, never guessed as V1.
-      env: { ...process.env, WORKFLOW_VERIFY_OPENCODE_MAJOR: major },
+      // The plugin is V2-only (Q184 S2), so it states the only major this host runs.
+      env: { ...process.env, WORKFLOW_VERIFY_OPENCODE_MAJOR: "2" },
     })
 
     // verify-workflow.sh exits 0 only when every check passes. It explicitly
@@ -215,7 +219,7 @@ function testHealthOverride(): HealthResult | undefined {
   }
 }
 
-function startHealthCheckOnce(major: "1" | "2"): void {
+function startHealthCheckOnce(): void {
   // Critical recursion guard for verify-workflow.sh's nested
   // `opencode debug config` runtime-resolution probe. The child process must
   // still load the rest of the normal OpenCode/plugin stack so Systematic's
@@ -228,7 +232,7 @@ function startHealthCheckOnce(major: "1" | "2"): void {
 
     // Keep OpenCode startup responsive. The verifier is local-only; failures
     // are cached and surfaced through subsequent system-prompt transforms.
-    void runHealthCheck(major).catch((err) => {
+    void runHealthCheck().catch((err) => {
       health = {
         state: "failed",
         tail: tailLines(err instanceof Error ? err.message : String(err)),
@@ -239,7 +243,7 @@ function startHealthCheckOnce(major: "1" | "2"): void {
 }
 
 // The notice injected into the system prompt, or undefined when nothing needs attention.
-// One text for both hosts: the V1 hook pushes a string, the V2 hook pushes a text part.
+// V2 pushes a text part; the notice text itself is host-neutral.
 function healthNotice(): string | undefined {
   const current = testHealthOverride() ?? health
   if (!current || current.state === "clean") return undefined
@@ -278,22 +282,8 @@ function healthNotice(): string | undefined {
   ].join("\n")
 }
 
-// OpenCode V1 entry (>= 1.18.29 reads `server` from an object default export).
-async function serverV1() {
-  startHealthCheckOnce("1")
-  return {
-    "experimental.chat.system.transform": async (
-      _input: unknown,
-      output: { system?: string[] },
-    ) => {
-      const notice = healthNotice()
-      if (!notice || !Array.isArray(output.system)) return
-      output.system.push(notice)
-    },
-  }
-}
-
-// OpenCode V2 entry: the context hook edits the request's system parts.
+// OpenCode V2 entry: the context hook edits the request's system parts. This is the only entry:
+// the plugin is V2-only since Q184 S2, so the V1 `server` export is gone.
 async function setupV2(ctx: {
   session: {
     hook: (
@@ -302,11 +292,9 @@ async function setupV2(ctx: {
     ) => Promise<{ dispose: () => Promise<void> | void }>
   }
 }) {
-  // The verifier checks and repairs the V1 live config (and runs probes against the V1 binary), so a V2 server must not
-  // launch it: inside the nono sandbox it only failed with permission errors on every start, and unsandboxed it would
-  // mutate the V1 tree from a V2 session. A V2 mode of the verifier is a separate item (Q44); until then opt in with
-  // WORKFLOW_HEALTH_CHECK_V2=1. The notice hook below stays, so a notice from an opted-in check is still shown.
-  if (process.env.WORKFLOW_HEALTH_CHECK_V2 === "1") startHealthCheckOnce("2")
+  // Starting the verifier from a V2 session stays opt-in: a plain V2 start must not run it, and the
+  // notice hook below still shows a notice from an opted-in check.
+  if (process.env.WORKFLOW_HEALTH_CHECK_V2 === "1") startHealthCheckOnce()
   const registration = await ctx.session.hook("context", (event) => {
     const notice = healthNotice()
     if (notice) event.system.push({ type: "text", text: notice })
@@ -316,10 +304,9 @@ async function setupV2(ctx: {
   }
 }
 
-// Dual-mode default export (the shape proven on V2 2.2.0 by the B1 probe). Do not add named
-// function exports: OpenCode V1 would treat each one as a second plugin.
+// V2-only default export (Q184 S2): V2 loads a plain object with `setup`. Do not add named
+// function exports: V2 treats each function export as a second plugin.
 export default {
   id: "workflow-health-check",
   setup: setupV2,
-  server: serverV1,
 }

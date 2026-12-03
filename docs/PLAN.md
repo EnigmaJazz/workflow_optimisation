@@ -75,7 +75,10 @@ The queue with statuses and prerequisites is `docs/TODO.md`. Its Phases block is
   with the reason. Prose alone is not deployment (owner, 2026-10-01; queue Q28).
 - **Forward-compatible by default (owner, 2026-10-02; queue Q48).** New and touched work must
   already hold after the gentle-ai v4 and OpenCode V2 upgrades, so no change is authored twice:
-  - plugins are dual-mode (V2 `Plugin.define` plus V1 `server()`);
+  - plugins are dual-mode (V2 `Plugin.define` plus V1 `server()`); Q184 S2 correction (2026-12-02):
+    V1 is retired, so the reviewed workflow plugins are V2-only — `astra-sol-upgrade.ts` and
+    `workflow-health-check.ts` export `setup` only, and `systematic-routing-guard.ts` keeps both
+    entries until U2;
   - headings and checks are version-neutral;
   - verifier checks use stable anchors (Q26), not prose;
   - no new dependency on SDD, `host_sdd_*`, `strict_tdd`, or V1-only plugin hooks.
@@ -194,6 +197,8 @@ The queue with statuses and prerequisites is `docs/TODO.md`. Its Phases block is
 - **Non-destructive by construction:**
   - V2 reads V1 config and normalises it in memory without rewriting files.
   - This repo's plugins go dual-mode (one file exports V2 `Plugin.define` and V1 `server()`).
+    Q184 S2 correction (2026-12-02): the health-check and Astra plugins are now V2-only (`setup`
+    only); the routing guard keeps both entries until U2.
   - V2 installs beside V1, and its first run is probed against a scratch copy of the config.
   - Changes ship as the Q36-style change set with a drift-preserving revert, and the V1 binary
     stays available for rollback.

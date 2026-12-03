@@ -6,21 +6,15 @@
  * local plugin loads after configured npm plugins, aliases inherit the live
  * Gentle AI/Systematic prompt, tools, permissions, and mode rather than copying
  * plugin-owned agent definitions.
+ *
+ * V2-only (Q184 S2): OpenCode V1 is retired, so this file exports `setup` only.
+ * The V1 `config` hook is gone; the alias rule is unchanged.
  */
 
 const SOL_MODEL = "openai/gpt-6.2-sol"
 const ASTRA_MODEL = "openai/gpt-6.2-astra"
 const ASTRA_VARIANT = "xhigh"
 const ASTRA_SUFFIX = "-astra"
-
-type AgentConfig = Record<string, unknown> & {
-  description?: string
-  hidden?: boolean
-  mode?: string
-  model?: unknown
-  permission?: Record<string, unknown>
-  variant?: string
-}
 
 function normalizeModel(value: unknown): string | undefined {
   if (typeof value === "string") return value
@@ -51,61 +45,6 @@ function isImplementationRoute(name: string): boolean {
 // Native review actors are read-only relay lanes; an Astra upgrade of one is never wanted.
 function isReviewActor(name: string): boolean {
   return /^(asi-)?review-(risk|resilience|readability|reliability|refuter|validator)$/.test(name)
-}
-
-function taskPermission(agent: AgentConfig): Record<string, unknown> {
-  const permission = agent.permission
-  const task = permission?.task
-  if (!task || typeof task !== "object" || Array.isArray(task)) {
-    throw new Error(
-      "astra-sol-upgrade: gentle-orchestrator.permission.task must be an object",
-    )
-  }
-  return task as Record<string, unknown>
-}
-
-// The V1 config hook: mutates the plain agent record (agent.* and permission.task).
-async function serverV1() {
-  return {
-    config: async (config: { agent?: unknown }) => {
-      const agents = config.agent as Record<string, AgentConfig> | undefined
-      if (!agents) return
-      addAliasesV1(agents)
-    },
-  }
-}
-
-function addAliasesV1(agents: Record<string, AgentConfig>): void {
-  const orchestrator = agents["gentle-orchestrator"]
-  if (!orchestrator) {
-    throw new Error("astra-sol-upgrade: gentle-orchestrator is missing")
-  }
-  const orchestratorTasks = taskPermission(orchestrator)
-
-  const solAgents = Object.entries(agents).filter(
-    ([name, agent]) =>
-      !name.endsWith(ASTRA_SUFFIX) &&
-      agent.mode !== "primary" &&
-      normalizeModel(agent.model) === SOL_MODEL &&
-      !isImplementationRoute(name) &&
-      !isReviewActor(name),
-  )
-
-  for (const [name, agent] of solAgents) {
-    const alias = `${name}${ASTRA_SUFFIX}`
-    if (Object.prototype.hasOwnProperty.call(agents, alias)) {
-      throw new Error(`astra-sol-upgrade: refusing to overwrite agent ${alias}`)
-    }
-
-    agents[alias] = {
-      ...agent,
-      description: `${agent.description ?? name} — selectable Astra upgrade`,
-      hidden: true,
-      model: ASTRA_MODEL,
-      variant: ASTRA_VARIANT,
-    }
-    orchestratorTasks[alias] = "allow"
-  }
 }
 
 // V2 agent shape (B1 probe, OpenCode 2.2.0): { id, name, model?: { providerID, id, variant? },
@@ -235,10 +174,9 @@ async function setupV2(ctx: { agent: AgentDomainV2; event: EventDomainV2 }) {
   }
 }
 
-// Dual-mode default export (the shape proven on V2 2.2.0 by the B1 probe). Do not add named
-// function exports: OpenCode V1 would treat each one as a second plugin.
+// V2-only default export (Q184 S2): V2 loads a plain object with `setup`. Do not add named
+// function exports: V2 treats each function export as a second plugin.
 export default {
   id: "astra-sol-upgrade",
   setup: setupV2,
-  server: serverV1,
 }

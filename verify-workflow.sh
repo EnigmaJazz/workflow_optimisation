@@ -87,7 +87,7 @@ set -uo pipefail
 # BEGIN VERIFY_MODULES
 VERIFY_MODULES=(
   "10-env.sh 7c1075e661f3e92f15911b7e1cbfd2b8faf5d8a13755d36036f8d0a9e6777335"
-  "20-helpers.sh e9604c376354d65030ab752028b7bdae872cf3f40f53a2b5bd84105124a78cf7"
+  "20-helpers.sh a8b3c356af17902e53fec04eba030268989dc38ad21dc30e4bbd51a929e9bbd6"
   "21-opencode-major.sh c904c221e4536a6d2346eef12b8c41a8ccd0302445055f7f0fd3d943601f817f"
   "30-recover-config.sh 04dd828b5a2ac483b4f40b0d03894cbe9cc2d2426b1e587ca789e9eebb27b701"
   "40-temp-and-routing.sh 8516dec379a9c711ff398d2e6117e3d4df93d49cb02c126419999752f9db65d8"

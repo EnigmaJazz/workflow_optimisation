@@ -129,7 +129,8 @@ exists only in a plan or tracker is a defect in that file.
 - **Tests first for behaviour changes, with no vacuous passes.** An absence assertion needs a
   positive control proving the probe can detect the thing.
 - **Forward-compatible by default** (`docs/PLAN.md` Constraints): no new dependency on SDD,
-  `host_sdd_*`, `strict_tdd` or V1-only plugin hooks; plugins dual-mode; version-neutral
+  `host_sdd_*`, `strict_tdd` or V1-only plugin hooks; plugins V2-only (V1 is retired, Q184 S2 —
+  `astra-sol-upgrade.ts` and `workflow-health-check.ts` export `setup` only); version-neutral
   headings; verifier checks anchored on stable markers, not prose.
 - **Upgrades are non-destructive**: delivered through the change-set tool, revertible without
   overwriting drift, on branches stacked `main` → gentle-ai v4 → OpenCode V2.

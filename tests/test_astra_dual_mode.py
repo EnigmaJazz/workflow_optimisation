@@ -1,4 +1,6 @@
-"""astra-sol-upgrade is dual-mode: V1 config hook via server(), V2 aliases via setup().
+"""astra-sol-upgrade is V2-only since Q184 S2 (the file keeps its historical name).
+
+The V1 `server` config hook is gone; `setup` derives the aliases on V2.
 
 V2 facts (B1 probe, OpenCode 2.2.0): a plugin's agent.transform editor only holds built-in agents;
 config-defined agents are layered afterwards, so the full list comes from ctx.agent.list()
@@ -20,7 +22,7 @@ RUNNER = """
 const mod = await import(%s)
 const plugin = mod.default
 const config = JSON.parse(process.argv[1])           // agents defined in config (visible via the API only)
-const out = { id: plugin.id, setup: typeof plugin.setup, server: typeof plugin.server,
+const out = { id: plugin.id, setup: typeof plugin.setup, hasServer: typeof plugin.server,
   named: Object.entries(mod).filter(([k, v]) => typeof v === "function").map(([k]) => k), errors: [] }
 const origError = console.error
 console.error = (...a) => out.errors.push(a.join(" "))
@@ -81,9 +83,9 @@ def orchestrator():
 
 @unittest.skipUnless(shutil.which("bun"), "bun is required to execute the plugin")
 class AstraDualMode(unittest.TestCase):
-    def test_shape_is_a_plain_dual_object_with_no_other_function_exports(self):
+    def test_shape_is_a_plain_v2_object_with_no_v1_entry_and_no_function_exports(self):
         r = run([orchestrator()])
-        self.assertEqual((r["id"], r["setup"], r["server"], r["named"]), ("astra-sol-upgrade", "function", "function", []))
+        self.assertEqual((r["id"], r["setup"], r["hasServer"], r["named"]), ("astra-sol-upgrade", "function", "undefined", []))
 
     def test_v2_creates_an_alias_for_an_eligible_config_defined_sol_subagent(self):
         r = run([orchestrator(), agent("planner", model=SOL)])

@@ -831,17 +831,16 @@ HEALTH_PLUGIN = REPO / "global-config" / "plugins" / "workflow-health-check.ts"
 
 HEALTH_RUNNER = """
 const plugin = (await import(%s)).default
-if (process.env.RUN_ENTRY === "v1") await plugin.server({})
-else await plugin.setup({ session: { hook: async () => ({ dispose: async () => {} }) } })
+await plugin.setup({ session: { hook: async () => ({ dispose: async () => {} }) } })
 await new Promise((resolve) => setTimeout(resolve, 1200))
 """ % json.dumps(str(HEALTH_PLUGIN))
 
 
 class HealthPluginMajorInjection(unittest.TestCase):
-    """A3 makes an undeterminable major fatal, so the plugin states the major it knows: V1's server entry
-    targets the V1 tree, V2's setup entry the V2 tree."""
+    """A3 makes an undeterminable major fatal, so the plugin states the major it knows. The plugin is V2-only
+    (Q184 S2), so its single setup entry targets the V2 tree."""
 
-    def launched_with(self, entry, extra_env=None):
+    def launched_with(self, extra_env=None):
         pin = re.search(r'^const VERIFY_SCRIPT_SHA256 = "([0-9a-f]{64})";',
                         HEALTH_PLUGIN.read_text(encoding="utf-8"), re.M).group(1)
         work = Path(tempfile.mkdtemp())
@@ -854,7 +853,7 @@ class HealthPluginMajorInjection(unittest.TestCase):
                                    f'"$WORKFLOW_VERIFY_OPENCODE_MAJOR" "$AGENT_SENTINEL" > "{record}"\n')
         for tool in (shim / "sha256sum", shim / "bash"):
             tool.chmod(tool.stat().st_mode | stat.S_IEXEC)
-        env = {**os.environ, **hermetic_home(), "PATH": f"{shim}:{os.environ['PATH']}", "RUN_ENTRY": entry,
+        env = {**os.environ, **hermetic_home(), "PATH": f"{shim}:{os.environ['PATH']}",
                "AGENT_SENTINEL": "kept", **(extra_env or {})}
         env.pop("WORKFLOW_HEALTH_CHECK_PROBE", None)
         env.pop("WORKFLOW_VERIFY_OPENCODE_MAJOR", None)
@@ -863,36 +862,53 @@ class HealthPluginMajorInjection(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return record.read_text() if record.exists() else ""
 
-    def test_the_v1_and_v2_entries_run_the_verifier_under_their_own_major(self):
+    def test_the_v2_entry_runs_the_verifier_under_major_two(self):
         # Spreading process.env is what keeps PATH and the probe guards intact for the child run.
-        v1 = self.launched_with("v1")
-        self.assertIn("MAJOR=1", v1)
-        self.assertIn("SENTINEL=kept", v1)
-        self.assertIn("MAJOR=2", self.launched_with("v2", {"WORKFLOW_HEALTH_CHECK_V2": "1"}))
+        launched = self.launched_with({"WORKFLOW_HEALTH_CHECK_V2": "1"})
+        self.assertIn("MAJOR=2", launched)
+        self.assertIn("SENTINEL=kept", launched)
+        self.assertNotIn("MAJOR=1", launched)
+        self.assertEqual(self.launched_with(), "", "the opt-in gate still suppresses the run by default")
 
 
 class PluginLoadsOnlyExemption(unittest.TestCase):
-    """T2g: loader regression check only — the load-only exit at 20-helpers.sh:136-139 runs before module 21 is
+    """T2g: loader regression check only — the load-only exit at 20-helpers.sh:155-165 runs before module 21 is
     sourced, so the OC_MAJOR=0 exemption there is not exercised on the real entry flow (recorded as a limitation,
-    not fixed: it needs item E's block move). This asserts no opencode is required for the load-only path."""
+    not fixed: it needs item E's block move). This asserts no opencode is required for the load-only path.
 
-    def test_load_only_with_no_opencode_anywhere_still_checks_the_plugin_shape(self):
+    Q184 S2 U1: the tracked load rule requires a callable `setup` and still accepts `server` (dual-positive
+    fixture). The factory probe is requested explicitly, and a tracked V1-only fixture is negative."""
+
+    DUAL = ('export default { id: "workflow-health-check",\n'
+            '  async setup(ctx) { const reg = await ctx.session.hook("context", () => {}); return async () => { await reg.dispose() } },\n'
+            '  async server() { return {} } }\n')
+
+    def run_load_only(self, source, name="workflow-health-check.ts"):
         work = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, work, ignore_errors=True)
-        (work / "workflow-health-check.ts").write_text(
-            'export default async () => ({ "experimental.chat.system.transform": async () => {} })\n')
+        (work / name).write_text(source)
         (work / "bin").mkdir()
         env = {**os.environ, **hermetic_home(), "WORKFLOW_VERIFY_PLUGIN_LOADS_ONLY": "1",
+               "WORKFLOW_VERIFY_PLUGIN_LOAD_MODE": "factory",
                "WORKFLOW_VERIFY_PLUGIN_LOAD_DIR": str(work),
                "PATH": f"{work / 'bin'}:/usr/local/bin:/usr/bin:/bin"}
-        for name in ("opencode", "opencode2"):
-            self.assertIsNone(shutil.which(name, path=env["PATH"]), f"{name} must not resolve")
+        self.assertIsNone(shutil.which("opencode", path=env["PATH"]), "no opencode may be reachable")
         r = subprocess.run(["bash", str(REPO / "verify-workflow.sh")], env=env, cwd=str(REPO),
                            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=180)
-        out = r.stdout + r.stderr
+        return r, r.stdout + r.stderr
+
+    def test_load_only_with_no_opencode_anywhere_still_checks_the_plugin_shape(self):
+        r, out = self.run_load_only(self.DUAL)
         self.assertEqual(r.returncode, 0, out)
         self.assertIn("OK plugin", out)
+        self.assertIn("recognized hooks: session.hook:context", out)
+        self.assertIn("dispose completed", out)
         self.assertNotIn("OPENCODE_MAJOR_UNKNOWN", out)
+
+    def test_a_tracked_v1_only_plugin_is_the_negative_status_in_the_same_harness(self):
+        r, out = self.run_load_only('export default async () => ({ "experimental.chat.system.transform": async () => {} })\n')
+        self.assertNotIn("OK plugin", out)
+        self.assertIn("needs a callable setup", out)
 
 if __name__ == "__main__":
     unittest.main()
