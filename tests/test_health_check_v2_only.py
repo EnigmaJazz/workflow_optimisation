@@ -1,6 +1,7 @@
 """Q184 S2 U1: workflow-health-check.ts is V2-only, and the entry it hashes is the main checkout verifier.
 
 The absence tests are RED on the base tree (the V1 `server` entry still exists there) and GREEN on U1.
+HealthCheckNotices and VerifierLaunch were folded in from test_health_check_dual_mode.py in U2a.
 """
 import hashlib
 import json
@@ -35,9 +36,11 @@ console.log(JSON.stringify(out))
 V1_ENTRY = re.compile(r"(?m)^\s*server:\s|async function serverV1")
 
 
+MAIN_ENTRY = Path("/home/james/ai-workspace/workflow_optimisation-main/verify-workflow.sh")
+
+
 def is_main_entry(path) -> bool:
-    path = Path(path)
-    return path.name == "verify-workflow.sh" and path.parent.name == "workflow_optimisation-main"
+    return Path(path) == MAIN_ENTRY
 
 
 def run(health=None, path=PLUGIN):
@@ -86,18 +89,109 @@ class HealthCheckV2Only(unittest.TestCase):
         self.assertTrue(entry.is_absolute(), entry)
         self.assertNotIn("worktrees", entry.parts, "the plugin must hash the main checkout entry, not a worktree copy")
         self.assertFalse(is_main_entry("/home/james/ai-workspace/workflow_optimisation/verify-workflow.sh"))
+        # A copy in another directory with the same directory name is not the main checkout entry.
+        self.assertFalse(is_main_entry("/tmp/workflow_optimisation-main/verify-workflow.sh"))
         self.assertTrue(is_main_entry("/home/james/ai-workspace/workflow_optimisation-main/verify-workflow.sh"))
         self.assertTrue(is_main_entry(entry), entry)
 
-    def test_the_pin_is_the_pin_verifier_manifest_binds_in_this_branch(self):
-        source = PLUGIN.read_text(encoding="utf-8")
-        pin = re.search(r'(?m)^const VERIFY_SCRIPT_SHA256 = "([0-9a-f]{64})";', source).group(1)
-        branch_entry = REPO / "verify-workflow.sh"
-        self.assertEqual(pin, hashlib.sha256(branch_entry.read_bytes()).hexdigest())
+    def test_the_pin_is_the_pin_verifier_manifest_records_and_checks(self):
+        import contextlib
+        import io
         import sys
         sys.path.insert(0, str(REPO / "scripts"))
         import verifier_manifest
-        self.assertEqual(pin, verifier_manifest.digest(branch_entry))
+        source = PLUGIN.read_text(encoding="utf-8")
+        pin = re.search(r'(?m)^const VERIFY_SCRIPT_SHA256 = "([0-9a-f]{64})";', source).group(1)
+        branch_entry = REPO / "verify-workflow.sh"
+        self.assertEqual(pin, verifier_manifest.PIN.search(source).group(0).split('"')[1])
+        self.assertEqual(pin, hashlib.sha256(branch_entry.read_bytes()).hexdigest())
+        self.assertEqual(verifier_manifest.current_block(branch_entry.read_text(encoding="utf-8")).group(1),
+                         verifier_manifest.render(REPO / "verify"), "the manifest the pin binds must be current")
+
+        def check(root):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                return verifier_manifest.main(["check", "--root", str(root)])
+
+        self.assertEqual(check(REPO), 0)
+        # Positive control: the same check rejects a copy whose source pin differs from the recorded one.
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            shutil.copytree(REPO / "verify", root / "verify", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            shutil.copy2(branch_entry, root / "verify-workflow.sh")
+            (root / "global-config/plugins").mkdir(parents=True)
+            (root / "global-config/plugins/workflow-health-check.ts").write_text(source.replace(pin, "0" * 64), encoding="utf-8")
+            self.assertEqual(check(root), 1)
+
+
+@unittest.skipUnless(shutil.which("bun"), "bun is required to execute the plugin")
+class HealthCheckNotices(unittest.TestCase):
+    """Folded in from test_health_check_dual_mode.py in U2a: setup injects the health notice text."""
+
+    def system(self, health=None):
+        rc, r = run(health)
+        self.assertEqual(rc, 0, r)
+        return r["system"]
+
+    def test_clean_state_injects_nothing(self):
+        self.assertEqual(self.system({"state": "clean", "tail": ""}), [{"type": "text", "text": "base"}])
+
+    def test_no_state_injects_nothing(self):
+        self.assertEqual(self.system(), [{"type": "text", "text": "base"}])
+
+    def test_failed_notice_text(self):
+        notice = self.system({"state": "failed", "tail": "boom line"})[1]["text"]
+        self.assertIn("## Workflow health check FAILED", notice)
+        self.assertIn("boom line", notice)
+        self.assertIn("verify-workflow.sh", notice)
+
+    def test_repaired_notice_text(self):
+        notice = self.system({"state": "repaired", "tail": "fixed it"})[1]["text"]
+        self.assertIn("## Workflow health check SELF-REPAIRED", notice)
+        self.assertIn("recommend restarting OpenCode", notice)
+
+    def test_probe_guard_text_is_still_present_for_the_verifier(self):
+        self.assertIn("WORKFLOW_HEALTH_CHECK_PROBE", PLUGIN.read_text(encoding="utf-8"))
+
+
+LAUNCH_RUNNER = """
+const mod = await import(%s)
+const plugin = mod.default
+await plugin.setup({ session: { hook: async () => ({ dispose: async () => {} }) } })
+await new Promise((resolve) => setTimeout(resolve, 1500))
+""" % json.dumps(str(PLUGIN))
+
+
+def launched(extra_env=None):
+    """True if starting the plugin launched the verifier. The verifier's first step is `sha256sum`, so a
+    fake one on PATH that leaves a marker shows the launch without running the real verifier."""
+    import os
+    import stat
+    import tempfile
+    work = Path(tempfile.mkdtemp())
+    shim = work / "bin"
+    shim.mkdir()
+    marker = work / "launched"
+    tool = shim / "sha256sum"
+    tool.write_text(f"#!/bin/sh\necho launched > {marker}\necho 0000 $2\n")
+    tool.chmod(tool.stat().st_mode | stat.S_IEXEC)
+    env = {**os.environ, "PATH": f"{shim}:{os.environ['PATH']}", **(extra_env or {})}
+    env.pop("WORKFLOW_HEALTH_CHECK_PROBE", None)
+    env.pop("RUN_ENTRY", None)
+    out = subprocess.run(["bun", "-e", LAUNCH_RUNNER], env=env, cwd=str(REPO), capture_output=True, text=True,
+                         stdin=subprocess.DEVNULL, timeout=60)
+    assert out.returncode == 0, out.stderr
+    return marker.exists()
+
+
+@unittest.skipUnless(shutil.which("bun"), "bun is required to execute the plugin")
+class VerifierLaunch(unittest.TestCase):
+    """The V2 setup entry keeps the opt-in gate: the verifier run is still not launched by a plain V2 start."""
+
+    def test_setup_does_not_launch_the_verifier_by_default(self):
+        self.assertFalse(launched())
+
+    def test_setup_launches_it_only_when_explicitly_opted_in(self):
+        self.assertTrue(launched({"WORKFLOW_HEALTH_CHECK_V2": "1"}))
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, te
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
+import { makeV2 } from "./v2-harness"
 import {
   isPmOnlyWriter,
   PM_ONLY_WRITERS,
@@ -30,7 +31,11 @@ const SYS = "workflow-systematic"
 let root: string
 let warnSpy: ReturnType<typeof spyOn>
 let guard: any
-let hooks: any
+let v2: ReturnType<typeof makeV2>
+let cleanups: Array<() => Promise<void>> = []
+// The agent the host reports for each session. OpenCode V2 supplies it on every tool event;
+// an absent entry models an event without an agent (an unbound session).
+const agentOf = new Map<string, string | undefined>()
 
 const keyRoot = () => join(root, ".local", "share", "opencode", "routing-keys")
 const sessionDir = (sid: string) => join(keyRoot(), sid)
@@ -63,15 +68,40 @@ const consoleCount = (needle: string) =>
     String(c[0]).includes(needle) && !String(c[0]).includes("workflow key status="),
   ).length
 
-const before = (tool: string, sid: string, args: Record<string, unknown>) =>
-  hooks["tool.execute.before"]({ tool, sessionID: sid, callID: "c1" }, { args })
-const after = (tool: string, sid: string, args: Record<string, unknown>, output: unknown = "") =>
-  hooks["tool.execute.after"]({ tool, sessionID: sid, callID: "c1", args }, { args, output, title: "", metadata: {} })
-const dispatch = (sid: string, subagent: string) =>
-  before("task", sid, { subagent_type: subagent, description: "do work", prompt: "do work" })
-const message = (sid: string, agent: string) => hooks["chat.message"]({ sessionID: sid, agent })
-const sessionCreated = (child: string, parent: string) =>
-  hooks.event({ event: { type: "session.created", properties: { info: { id: child, parentID: parent } } } })
+const v2Event = (tool: string, sid: string, input: Record<string, unknown>, agent: string | undefined) =>
+  ({ tool, sessionID: sid, ...(agent === undefined ? {} : { agent }), id: "c1", messageID: "m1", input })
+const before = (tool: string, sid: string, input: Record<string, unknown>, agent = agentOf.get(sid)) =>
+  v2.hooks["tool:execute.before"](v2Event(tool, sid, input, agent))
+const after = (tool: string, sid: string, input: Record<string, unknown>, result: unknown, agent = agentOf.get(sid)) =>
+  v2.hooks["tool:execute.after"]({ ...v2Event(tool, sid, input, agent), status: "completed", result })
+const dispatch = (sid: string, agent: string, description = "do work") =>
+  before("subagent", sid, { agent, description, prompt: "do work" })
+// execute.after only: it never observes the agent, so a skill load reads the persisted binding.
+const skill = (sid: string, id: string, on = v2, agent = agentOf.get(sid)) => on.hooks["tool:execute.after"](
+  { ...v2Event("skill", sid, { id }, agent), status: "completed", result: { content: [{ type: "text", text: "loaded" }] } })
+const subagentDone = (sid: string, child: string) =>
+  after("subagent", sid, { agent: "general", description: "do work", prompt: "do work" }, {
+    output: { sessionID: child, status: "completed" },
+    content: [{ type: "text", text: `<subagent sessionID="${child}" state="completed">\nok\n</subagent>` }],
+    metadata: { sessionID: child },
+  })
+// V1 chat.message split onto V2: the prompt hook starts the turn, and the agent is observed from
+// the host-supplied agent of the session's next tool event (here a non-gated `read`).
+const message = async (sid: string, agent: string | undefined) => {
+  agentOf.set(sid, agent)
+  await v2.hooks["session:prompt"]({ sessionID: sid, prompt: { parts: [] } })
+  await before("read", sid, {})
+}
+const settle = () => new Promise((r) => setTimeout(r, 60))
+const sessionCreated = async (child: string, parent: string, ctx = v2) => {
+  ctx.sessions.set(child, { id: child, parentID: parent })
+  ctx.emit({ type: "session.created", data: { sessionID: child } })
+  await settle()
+}
+const setupInstance = async (ctx = makeV2()) => {
+  cleanups.push(await guard.default.setup(ctx.ctx))
+  return ctx
+}
 
 // Positive control for absence assertions: proves this test's guard output really lands under the
 // per-test state root, so "no warning" / "no marker" cannot pass vacuously.
@@ -94,10 +124,12 @@ beforeEach(async () => {
   process.env.SYSTEMATIC_ROUTING_GUARD_STATE_ROOT = root
   process.env.SYSTEMATIC_ROUTING_GUARD_MODE = "warn"
   guard = await import(GUARD)
-  hooks = await guard.default.server({} as any)
+  agentOf.clear()
+  v2 = await setupInstance()
 })
 
-afterEach(() => {
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) await cleanup()
   delete process.env.SYSTEMATIC_ROUTING_GUARD_STATE_ROOT
   delete process.env.SYSTEMATIC_ROUTING_GUARD_MODE
   rmSync(root, { recursive: true, force: true })
@@ -156,7 +188,7 @@ describe("0. state-root seam", () => {
 })
 
 describe("7. exported stage table", () => {
-  test("plugin exports no function besides its dual-mode default object", () => {
+  test("plugin exports no named function; its default object carries the id and setup", () => {
     const functionExports = Object.entries(guard)
       .filter(([, value]) => typeof value === "function")
       .map(([name]) => name)
@@ -165,19 +197,10 @@ describe("7. exported stage table", () => {
     expect(typeof guard.default).toBe("object")
     expect(guard.default.id).toBe("systematic-routing-guard")
     expect(typeof guard.default.setup).toBe("function")
-    expect(typeof guard.default.server).toBe("function")
   })
 
-  test("plugin factory returns its recognized hooks", () => {
-    const recognizedHooks = Object.keys(hooks).sort()
-    expect(recognizedHooks).toEqual([
-      "chat.message",
-      "command.execute.before",
-      "event",
-      "tool.execute.after",
-      "tool.execute.before",
-    ])
-    console.log(`[plugin factory hooks] ${recognizedHooks.join(", ")}`)
+  test("setup registers the prompt, execute.before and execute.after hooks", () => {
+    expect(Object.keys(v2.hooks).sort()).toEqual(["session:prompt", "tool:execute.after", "tool:execute.before"])
   })
 
   test("ROUTE_STAGES is exported and well formed", () => {
@@ -423,8 +446,7 @@ describe("1b. orchestrator writer dispatch warning", () => {
 // Every case seeds BOTH the agent binding (message) AND a valid route key; without them the
 // stage gates never fire and the "no warning" assertions would pass vacuously.
 describe("1d. tiny-fix one-shot permit", () => {
-  const tinyDispatch = (sid: string, subagent: string) =>
-    before("task", sid, { subagent_type: subagent, description: "[tiny-fix] tiny", prompt: "tiny" })
+  const tinyDispatch = (sid: string, subagent: string) => dispatch(sid, subagent, "[tiny-fix] tiny")
 
   test("exempts a writer dispatch from every stage gate", async () => {
     const sid = "ses_tiny_exempt"
@@ -444,11 +466,7 @@ describe("1d. tiny-fix one-shot permit", () => {
     await message(sid, "gentle-orchestrator")
     seedKey(sid, ODD)
 
-    await expect(before("task", sid, {
-      subagent_type: "gentle-ai-worker",
-      description: "tiny fix for the routing guard",
-      prompt: "do work",
-    })).resolves.toBeUndefined()
+    await expect(dispatch(sid, "gentle-ai-worker", "tiny fix for the routing guard")).resolves.toBeUndefined()
 
     expect(logCount("orchestrator dispatched writing specialist gentle-ai-worker")).toBe(1)
     expect(logCount(`${ODD} specialist gentle-ai-worker dispatched before tracker`)).toBe(1)
@@ -461,11 +479,7 @@ describe("1d. tiny-fix one-shot permit", () => {
     await message(sid, "gentle-orchestrator")
     seedKey(sid, ODD)
 
-    await before("task", sid, {
-      subagent_type: "gentle-ai-worker",
-      description: "please do this [tiny-fix]",
-      prompt: "do work",
-    })
+    await dispatch(sid, "gentle-ai-worker", "please do this [tiny-fix]")
 
     expect(logCount("orchestrator dispatched writing specialist gentle-ai-worker")).toBe(1)
     expect(logCount("tiny-fix permit consumed")).toBe(0)
@@ -667,7 +681,7 @@ describe("2. route-namespaced stage markers", () => {
 
   test("child namespaced markers merge into the parent", async () => {
     marker("ses_child1", `artifact-${ODD}-tracker`)
-    await after("task", "ses_parent1", { subagent_type: "general" }, 'task id="ses_child1" completed')
+    await subagentDone("ses_parent1", "ses_child1")
     expect(hasFile("ses_parent1", `artifact-${ODD}-tracker`)).toBe(true)
   })
 })
@@ -806,23 +820,23 @@ describe("3. written-path extraction", () => {
 
 describe("4. awaited writes", () => {
   test("loading an adapter skill mints its key before the hook returns", async () => {
-    await after("skill", "ses_w1", { name: ODD }, "loaded")
+    await skill("ses_w1", ODD)
     expect(hasFile("ses_w1", `${ODD}.key`)).toBe(true)
   })
 
   test("loading a Systematic skill writes its skill marker before the hook returns", async () => {
-    await after("skill", "ses_w2", { name: "ce:plan" }, "loaded")
+    await skill("ses_w2", "ce:plan")
     expect(hasFile("ses_w2", "skill-ce-plan")).toBe(true)
   })
 
   test("a qualified skill name is canonicalised to the same marker", async () => {
-    await after("skill", "ses_w2q", { name: "systematic:ce:plan" }, "loaded")
+    await skill("ses_w2q", "systematic:ce:plan")
     expect(hasFile("ses_w2q", "skill-ce-plan")).toBe(true)
     expect(hasFile("ses_w2q", "skill-systematic-ce-plan")).toBe(false)
   })
 
   test("task completion links the child before the hook returns", async () => {
-    await after("task", "ses_w3", { subagent_type: "general" }, 'task id="ses_w3child" done')
+    await subagentDone("ses_w3", "ses_w3child")
     expect(readFileSync(join(sessionDir("ses_w3child"), ".parent"), "utf8")).toBe("ses_w3")
     expect(JSON.parse(readFileSync(join(sessionDir("ses_w3child"), "inherited.key"), "utf8")).inherited_from).toBe("ses_w3")
   })
@@ -834,7 +848,7 @@ describe("4. awaited writes", () => {
     let watchdog: ReturnType<typeof setTimeout> | undefined
     try {
       await Promise.race([
-        after("task", "ses_timeout", { subagent_type: "general" }, 'task id="ses_timeoutchild" done'),
+        subagentDone("ses_timeout", "ses_timeoutchild"),
         new Promise<never>((_resolve, reject) => {
           watchdog = setTimeout(() => reject(new Error("task-result hook hung past watchdog")), 2000)
         }),
@@ -938,8 +952,8 @@ describe("6. warning de-duplication", () => {
 
   test("skill-load gate warnings are de-duplicated", async () => {
     seedKey("ses_d3", SYS)
-    await after("skill", "ses_d3", { name: "ce:work" }, "loaded")
-    await after("skill", "ses_d3", { name: "ce:work" }, "loaded")
+    await skill("ses_d3", "ce:work")
+    await skill("ses_d3", "ce:work")
     expect(consoleCount("ce-work")).toBe(1)
     expect(logCount("ce-work")).toBe(2)
   })
@@ -1049,7 +1063,7 @@ describe("8. PM own-route key binding", () => {
   test("a parent-linked PM mints its own key when it loads its adapter skill", async () => {
     seedInherited("ses_pm_mint", "ses_pm_mint_parent")
     await message("ses_pm_mint", "pm-odd")
-    await after("skill", "ses_pm_mint", { name: ODD }, "loaded")
+    await skill("ses_pm_mint", ODD)
     expect(hasFile("ses_pm_mint", `${ODD}.key`)).toBe(true)
     await before("host_git_commit", "ses_pm_mint", {})
     expect(logCount("requires its own")).toBe(0)
@@ -1059,7 +1073,7 @@ describe("8. PM own-route key binding", () => {
   test("a non-PM parent-linked session keeps inherited-key minting", async () => {
     seedInherited("ses_nonpm_mint", "ses_nonpm_mint_parent")
     await message("ses_nonpm_mint", "gentle-orchestrator")
-    await after("skill", "ses_nonpm_mint", { name: ODD }, "loaded")
+    await skill("ses_nonpm_mint", ODD)
     expect(hasFile("ses_nonpm_mint", `${ODD}.key`)).toBe(false)
     expect(hasFile("ses_nonpm_mint", "inherited.key")).toBe(true)
   })
@@ -1080,15 +1094,13 @@ describe("8. PM own-route key binding", () => {
     await probe()
   })
 
-  test("tool.execute.before uses the persisted binding, not input.agent or output.agent", async () => {
-    await message("ses_pm_input", "pm-odd")
-    await hooks["tool.execute.before"](
-      { tool: "host_git_commit", sessionID: "ses_pm_input", callID: "c1", agent: "pm-sdd" },
-      { args: {}, agent: "pm-systematic" },
-    )
+  test("execute.before binds the host event agent and never consults input.agent", async () => {
+    await before("host_git_commit", "ses_pm_input", { agent: "pm-systematic" }, "pm-odd")
     expect(logText()).toContain(pmWarning("pm-odd", ODD, "host_git_commit"))
-    expect(logCount("pm-sdd requires")).toBe(0)
     expect(logCount("pm-systematic requires")).toBe(0)
+    await before("host_git_commit", "ses_pm_input_other", { agent: "pm-odd" }, "general")
+    expect(logCount("requires its own")).toBe(1)
+    expect(readFileSync(join(sessionDir("ses_pm_input_other"), ".agent"), "utf8")).toBe("general")
   })
 
   test("every host_review_* lifecycle call requires the PM own key", async () => {
@@ -1145,11 +1157,20 @@ describe("8. PM own-route key binding", () => {
     await probe()
   })
 
-  test("the binding persists for a new plugin factory in the same session", async () => {
-    await message("ses_pm_resume", "pm-odd")
-    hooks = await guard.default.server({} as any)
-    await before("host_git_commit", "ses_pm_resume", {})
-    expect(logCount(pmWarning("pm-odd", ODD, "host_git_commit"))).toBe(1)
+  test("the binding persists for a second setup instance in the same state root", async () => {
+    const [parent, pm, other] = ["ses_pm_resume_parent", "ses_pmresume", "ses_pmresumeother"]
+    for (const child of [pm, other]) await subagentDone(parent, child)
+    await message(pm, "pm-odd")
+    await message(other, "gentle-orchestrator")
+    // A second context whose sessions carry their parent, and a second setup in the same state root.
+    const second = await setupInstance()
+    for (const child of [pm, other]) await sessionCreated(child, parent, second)
+    // Swapped event agents: only the persisted .agent binding can give the expected result.
+    await skill(pm, ODD, second, "gentle-orchestrator")
+    await skill(other, ODD, second, "pm-odd")
+    expect(hasFile(pm, ".parent") && hasFile(other, ".parent")).toBe(true)
+    expect(hasFile(pm, `${ODD}.key`)).toBe(true)
+    expect(hasFile(other, `${ODD}.key`)).toBe(false)
   })
 
   test("an invalid session id cannot persist a binding or warn as a PM", async () => {
@@ -1158,25 +1179,26 @@ describe("8. PM own-route key binding", () => {
     expect(logCount("requires its own")).toBe(0)
   })
 
-  test("a message without an agent clears the previous PM binding", async () => {
+  test("an event without an agent clears the previous PM binding (read through execute.after)", async () => {
+    seedInherited("ses_pm_no_agent", "ses_pm_no_agent_parent")
     await message("ses_pm_no_agent", "pm-odd")
-    await hooks["chat.message"]({ sessionID: "ses_pm_no_agent" })
-    await before("host_git_commit", "ses_pm_no_agent", {})
-    expect(logCount("requires its own")).toBe(0)
+    await message("ses_pm_no_agent", undefined)
+    await skill("ses_pm_no_agent", ODD)
+    expect(hasFile("ses_pm_no_agent", `${ODD}.key`)).toBe(false)
     await message("ses_pm_no_agent", "pm-odd")
-    await before("host_git_commit", "ses_pm_no_agent", {})
-    expect(logCount(pmWarning("pm-odd", ODD, "host_git_commit"))).toBe(1)
+    await skill("ses_pm_no_agent", ODD)
+    expect(hasFile("ses_pm_no_agent", `${ODD}.key`)).toBe(true)
   })
 
-  test("a malformed persisted binding is treated as no binding", async () => {
+  test("a malformed persisted binding is treated as no binding (read through execute.after)", async () => {
+    seedInherited("ses_pm_malformed", "ses_pm_malformed_parent")
     await message("ses_pm_malformed", "pm-odd")
-    mkdirSync(sessionDir("ses_pm_malformed"), { recursive: true })
     writeFileSync(join(sessionDir("ses_pm_malformed"), ".agent"), "{not-json", "utf8")
-    await expect(before("host_git_commit", "ses_pm_malformed", {})).resolves.toBeUndefined()
-    expect(logCount("requires its own")).toBe(0)
+    await skill("ses_pm_malformed", ODD)
+    expect(hasFile("ses_pm_malformed", `${ODD}.key`)).toBe(false)
     await message("ses_pm_malformed", "pm-odd")
-    await before("host_git_commit", "ses_pm_malformed", {})
-    expect(logCount(pmWarning("pm-odd", ODD, "host_git_commit"))).toBe(1)
+    await skill("ses_pm_malformed", ODD)
+    expect(hasFile("ses_pm_malformed", `${ODD}.key`)).toBe(true)
   })
 })
 

@@ -22,8 +22,8 @@ function normalizeModel(value: unknown): string | undefined {
 
   const model = value as Record<string, unknown>
   const providerID = model.providerID ?? model.providerId
-  // V1 spells it modelID; the V2 agent model is { providerID, id, variant? }.
-  const modelID = model.modelID ?? model.modelId ?? model.id
+  // The V2 agent model is { providerID, id, variant? }; the V1 modelID spelling is not read.
+  const modelID = model.id
   return typeof providerID === "string" && typeof modelID === "string"
     ? `${providerID}/${modelID}`
     : undefined
