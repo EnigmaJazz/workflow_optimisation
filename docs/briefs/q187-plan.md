@@ -1,6 +1,6 @@
 # Q187 initial plan: use quota before it resets (repository questions and planning drafts)
 
-Status: Tier 2 plan r2 (Codex round 1 `msg_4b23ef366526`), 04/12/26. Owner decision 04/12/26: option B (repository questions and planning
+Status: Tier 2 plan r3 (Codex round 1 `msg_4b23ef366526`, round 2 `msg_ba7d42c3905e`; r3 fixes by Tier 2, no third round, D43), 04/12/26. Owner decision 04/12/26: option B (repository questions and planning
 drafts; not implementer or review seats). Builds on Q183 (`usage_ledger.py route`, main `c64bf2c`).
 Route: D40 direct for U1 (Claude implementer), Tier 2 for U2.
 
@@ -32,7 +32,9 @@ a compromised account, other local users.
    - `hours_left` = `resets_at - now` from that sample. It must satisfy `0 < hours_left`; an elapsed or null
      reset, or a stale sample, gives unknown and no priority.
    - `burn` = percentage points per hour over the last 24 h: newest fresh sample minus the oldest sample in
-     [now - 24 h, now] with the same `resets_at`. Samples from before a reset are not used. Unknown with
+     [now - 24 h, now] in the same cycle. r3: two samples are in the same cycle when their `resets_at`
+     values differ by at most 2 h (the Claude countdown shows hours only and the file mtime varies;
+     cycles of a 5 h, 7 d or month window are at least 5 h apart). Samples from another cycle are not used. Unknown with
      fewer than 2 samples or less than 2 h between them.
    - `surplus` = `long_headroom - burn * hours_left`, floored at 0. The short windows only decide
      eligibility (Q183 rules); they never reduce the surplus. Unknown when an input is unknown.
@@ -45,7 +47,9 @@ a compromised account, other local users.
 6. **Choice.** Expiring pools come first, ordered by smallest `hours_left`, then largest surplus. If no pool
    is expiring, the Q183 rule applies unchanged (largest headroom, ties opencode, codex, claude; for
    `plan` ties antigravity, codex, claude).
-7. Output adds `expiring`, `surplus` and `hours_left` per pool (text and JSON). Exit codes unchanged.
+7. Output adds `expiring`, `surplus` and `hours_left` per pool (text and JSON), and `ranked`: the eligible
+   pools in choice order (r3), so a caller can fall back without re-ranking. `choice` is `ranked[0]` or none.
+   Exit codes unchanged.
 8. Tests first: a pool 20 h before a weekly reset with 40% surplus wins over a pool with more headroom;
    the same pool with burn that uses the surplus before reset does not get priority; samples from before a
    reset are not used for burn; sparse samples give unknown burn and no priority; a pool outside 48 h gets
@@ -54,13 +58,16 @@ a compromised account, other local users.
    priority; opencode with only cc expiring gets no priority; the Claude statusline line above stores both
    resets, and a line without a reset still imports; `--task plan` can choose
    antigravity and `--task question` never does; antigravity in `question` dies with exit 3; the default
-   task is `question` and its output for the Q183 cases is unchanged; the real config loads.
+   task is `question`, and with no expiring pool its `choice`, `eligible` and `headroom` values equal the
+   Q183 values (r3: field values, not identical output); `ranked` lists only eligible pools in rank order
+   (an ineligible codex row between antigravity and claude is skipped); two Claude samples whose resets
+   differ by 9 min share a cycle and give a burn; the real config loads.
 
 ## U2: procedure (tracker docs, Tier 2 writes)
 
 1. `roles/tier-2.md` "Repository questions (Q183)": the `route` command stays; text notes the new ranking.
 2. `roles/tier-2.md` "Tier 3 draft (D42)": before a planning draft, run `route --task plan --json`. Take
-   the pools in the returned order (r2):
+   the pools in `ranked` order only (r3: never the `pools` rows, which include ineligible pools):
    - `antigravity`: use the Tier 3 draft procedure. Its checks stay: one Tier 3 worker at a time and the S8
      gate. If D42 refuses, take the next pool.
    - `codex`: a Codex worker writes the draft. If the Codex slot is in use, take the next pool.
