@@ -856,7 +856,7 @@ class DispatchTier3(DispatchBase):
         (argv,) = self.starts()
         self.assertEqual(argv[:4], ["orchestration", "worker-start", "--worktree", "path:%s" % self.wt])
         self.assertEqual(argv[argv.index("--agent") + 1], "antigravity")
-        self.assertEqual(argv[argv.index("--model") + 1], "gemini-pro-orchestrator-neon")
+        self.assertNotIn("--model", argv)
         self.assertEqual(argv[argv.index("--run") + 1], "run_x")
         self.assertEqual(argv[argv.index("--environment") + 1], "local")
         self.assertNotIn("--change-id", argv)
@@ -888,7 +888,7 @@ class DispatchTier3(DispatchBase):
                 i = args.index(flag)
                 del args[i:i + 2]
                 self.refused(*args, why=name)
-        extras = {"other model": ["--model", "gemini-3-pro"], "terminal reuse": ["--terminal", "term_1"],
+        extras = {"other model": ["--model", "gemini-3-pro"], "pinned model": ["--model", "gemini-pro-orchestrator-neon"], "terminal reuse": ["--terminal", "term_1"],
                   "skip permissions": ["--dangerously-skip-permissions"], "stdin brief": ["--spec-stdin"],
                   "two briefs": ["--spec-file", "/etc/hostname"], "duplicate run": ["--run", "run_y"],
                   "duplicate base": ["--base-commit", self.head], "duplicate change id": ["--change-id", "c2"],
@@ -908,7 +908,7 @@ class DispatchTier3(DispatchBase):
             args[args.index("--spec") + 1] = ""
             self.refused(*args, why="empty spec")
         self.assertIsNone(self.slot())
-        self.assertEqual(self.dispatch(*self.ARGS, "--model", "gemini-pro-orchestrator-neon").returncode, 0)  # control
+        self.assertEqual(self.dispatch(*self.ARGS).returncode, 0)  # control
 
     def test_spec_file_is_read_and_sent_inline(self):
         f = self.home / "brief.txt"

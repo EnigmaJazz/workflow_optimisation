@@ -9,7 +9,7 @@
 # `--agent antigravity` is the Tier 3 planning worker (Q186, D42): a fresh, local, Run-bound launch in a
 # reserved ~/ai-workspace/worktrees/<repo>/tier3-<name> checkout, with a Tier 3-only `--change-id <id>`
 # (and optional `--base-commit <sha>`) that is not forwarded to Orca. roles/tier-3.md is prepended to the
-# spec, the model is pinned, one machine-local slot (~/.local/state/orca/tier3-worker.json) is reserved
+# spec, the model is Orca's antigravity default (--model is refused), one machine-local slot (~/.local/state/orca/tier3-worker.json) is reserved
 # before worker-start, and the installed `tier3-readonly` hook is checked before and after the launch.
 set -eu
 dir=${1:?usage: dispatch-worker.sh <worktree-dir> <worker-start args...>}
@@ -103,9 +103,8 @@ def prepare(d, outfile, argv):
             brief = v
             keep.append("--spec"); keep.append(None)
         else:
-            if a == "--model":
-                if v != MODEL: refuse("model must be " + MODEL)
-                model = True
+            if a == "--model":  # Orca cannot build an antigravity launch with --model; its default supplies MODEL
+                refuse("do not pass --model: Orca launches antigravity with its default model " + MODEL)
             if a == "--environment" and v != "local": refuse("--environment must be local")
             if a == "--agent" and v != "antigravity": refuse("--agent must be antigravity")
             keep.append(a)
@@ -138,7 +137,6 @@ def prepare(d, outfile, argv):
     draft = os.path.join(home, "orca", "plan-drafts", repo, cid + ".md")
     text = "%s\n## Dispatch\nRepository: %s\nChange ID: %s\nDraft path: %s\n\n## Task\n%s" % (role, repo, cid, draft, brief)
     keep[keep.index(None)] = text
-    if not model: keep += ["--model", MODEL]
     with open(outfile, "wb") as f:
         f.write(b"\0".join(x.encode() for x in keep) + b"\0")
 
