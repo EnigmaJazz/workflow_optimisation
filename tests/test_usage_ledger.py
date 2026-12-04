@@ -1290,16 +1290,31 @@ class Statusline(Case):
         out = self.table(self.sync())
         self.assertEqual(out["claude-statusline"]["inserted"], "2")
         got = self.quota()
-        expected = iso(datetime.fromtimestamp(p.stat().st_mtime, timezone.utc))
+        mt = datetime.fromtimestamp(p.stat().st_mtime, timezone.utc)
+        expected = iso(mt)
         self.assertEqual([(r["source"], r["subscription"], r["window"], r["used_pct"], r["resets_at"])
                           for r in got],
-                         [("claude-statusline", "claude", "5h", 2.0, None),
-                          ("claude-statusline", "claude", "7d", 10.0, None)])
+                         [("claude-statusline", "claude", "5h", 2.0, iso(mt + timedelta(hours=2))),
+                          ("claude-statusline", "claude", "7d", 10.0, iso(mt + timedelta(days=3)))])
         self.assertEqual({r["ts"] for r in got}, {expected})
         again = self.table(self.sync())
         self.assertEqual((again["claude-statusline"]["inserted"],
                           again["claude-statusline"]["unchanged"]), ("0", "2"))
         self.assertEqual(self.quota(), got)
+
+    def test_reset_durations_are_stored_and_a_line_without_a_reset_still_imports(self):
+        t = utcnow().replace(microsecond=0) - timedelta(minutes=3)
+        self.statusline("a.txt", "session 26%, resets in 1h 29m \u00b7 week 10%, resets in 6d 13h\n", t)
+        self.sync()
+        self.assertEqual({r["window"]: r["resets_at"] for r in self.quota()},
+                         {"5h": iso(t + timedelta(hours=1, minutes=29)), "7d": iso(t + timedelta(days=6, hours=13))})
+        self.statusline("a.txt", "session 5% \u00b7 week 3%\n", t + timedelta(minutes=1))
+        self.statusline("b.txt", "session 9%, resets in 1h \u00b7 week 4%\n", t + timedelta(minutes=2))
+        self.sync()
+        got = {(r["ts"], r["window"]): (r["used_pct"], r["resets_at"]) for r in self.quota()}
+        self.assertEqual(got[(iso(t + timedelta(minutes=1)), "7d")], (3.0, None))
+        self.assertEqual(got[(iso(t + timedelta(minutes=2)), "5h")], (9.0, iso(t + timedelta(minutes=62))))
+        self.assertEqual(got[(iso(t + timedelta(minutes=2)), "7d")], (4.0, None))
 
     def test_multi_stamp_conflicts_resolve_to_the_maximum_with_unknown_reset(self):
         t = utcnow().replace(microsecond=0) - timedelta(minutes=3)
@@ -1307,7 +1322,7 @@ class Statusline(Case):
         self.statusline("b.txt", self.status_line("5", "4"), t)
         self.sync()
         self.assertEqual([(r["window"], r["used_pct"], r["resets_at"]) for r in self.quota()],
-                         [("5h", 5.0, None), ("7d", 10.0, None)])
+                         [("5h", 5.0, iso(t + timedelta(hours=2))), ("7d", 10.0, iso(t + timedelta(days=3)))])
 
     def test_zero_is_valid_and_malformed_or_out_of_range_samples_are_skipped(self):
         t = utcnow().replace(microsecond=0) - timedelta(minutes=3)
@@ -1888,10 +1903,15 @@ class Route(Case):
              "codex": {"members": ["openai"]}, "claude": {"members": ["claude"]}}
     PEAK_CFG = {"days": ["mon", "tue", "wed", "thu", "fri"], "utc": ["01:00-04:00", "06:00-10:00"]}
 
-    def cfg(self, pools=None, subs=None):
+    UBR = dict(long_window={"claude": "7d", "openai": "7d", "antigravity": "7d", "opencode-go": "month",
+                            "opencode-cc": "month"},
+               use_before_reset_hours={"7d": 48, "month": 168}, min_surplus=10)
+
+    def cfg(self, pools=None, subs=None, extra=None):
         qt = {s: {w: {**self.T, "max_age_hours": h} for w, h in self.WINDOWS.items() if w != "month" or s.startswith("opencode")}
               for s in subs or ("opencode-go", "opencode-cc", "openai", "claude")}
-        return self.config(quota_thresholds=qt, route_pools=pools or self.POOLS, peak_hours=self.PEAK_CFG)
+        return self.config(quota_thresholds=qt, route_pools=pools or self.POOLS, peak_hours=self.PEAK_CFG,
+                           **self.UBR, **(extra or {}))
 
     def put(self, sub, pct, window=None, ts="2026-12-04T00:00:00Z", resets=None):
         self.run_cli("report")
@@ -1903,10 +1923,129 @@ class Route(Case):
         finally:
             c.close()
 
-    def route(self, now=None, expect=0, **kw):
-        out = self.run_cli("route", "--config", self.cfg(**kw), "--now", now or self.NOW, "--json", expect=expect)
+    def route(self, now=None, expect=0, task=None, **kw):
+        args = ["--task", task] if task else []
+        out = self.run_cli("route", "--config", self.cfg(**kw), "--now", now or self.NOW, "--json", *args,
+                           expect=expect)
         d = json.loads(out)
+        self.ranked = d["ranked"]
         return d["choice"], {p["pool"]: p for p in d["pools"]}
+
+    def seed(self, sub, used, resets, long="7d", first=None, short=5, earlier=()):
+        """Long-window samples at 14:00 yesterday (first, default `used`) and 11:00 today; short windows at 11:00."""
+        for ts, pct, rs in (*earlier, ("2026-12-03T14:00:00Z", used if first is None else first, resets),
+                            ("2026-12-04T11:00:00Z", used, resets)):
+            self.put(sub, pct, window=long, ts=ts, resets=rs)
+        for w in ("5h", "7d", "month"):
+            if w != long and (w != "month" or sub.startswith("opencode")):
+                self.put(sub, short if w == "5h" else 10, window=w, ts="2026-12-04T11:00:00Z")
+
+    R20 = "2026-12-05T08:00:00Z"  # 20 h after NOW
+
+    def test_pool_close_to_its_weekly_reset_with_surplus_wins_over_more_headroom(self):
+        self.seed("claude", 60, self.R20)
+        self.seed("openai", 10, "2026-12-09T08:00:00Z")
+        choice, pools = self.route(pools={k: self.POOLS[k] for k in ("codex", "claude")})
+        self.assertEqual(choice, "claude")
+        self.assertEqual(self.ranked, ["claude", "codex"])
+        self.assertEqual((pools["claude"]["expiring"], pools["claude"]["surplus"], pools["claude"]["hours_left"]),
+                         (True, 40, 20))
+        self.assertFalse(pools["codex"]["expiring"])
+
+    def test_burn_that_uses_the_surplus_before_reset_gives_no_priority(self):
+        self.seed("claude", 60, self.R20, first=20)  # 40 points in 21 h: surplus 40 - 38.1 < 10
+        self.seed("openai", 10, "2026-12-09T08:00:00Z")
+        choice, pools = self.route(pools={k: self.POOLS[k] for k in ("codex", "claude")})
+        self.assertEqual(choice, "codex")
+        self.assertFalse(pools["claude"]["expiring"])
+
+    def test_samples_from_before_a_reset_are_not_used_for_burn(self):
+        old = ("2026-12-03T14:00:00Z", 0, "2026-12-03T20:00:00Z")  # previous cycle, used 0
+        for ts, pct in (("2026-12-04T06:00:00Z", 60), ("2026-12-04T11:00:00Z", 60)):
+            self.put("claude", pct, window="7d", ts=ts, resets=self.R20)
+        self.put("claude", 0, window="7d", ts=old[0], resets=old[2])
+        self.put("claude", 5, window="5h", ts="2026-12-04T11:00:00Z")
+        self.seed("openai", 10, "2026-12-09T08:00:00Z")
+        choice, pools = self.route(pools={k: self.POOLS[k] for k in ("codex", "claude")})
+        self.assertEqual((choice, pools["claude"]["surplus"]), ("claude", 40))
+
+    def test_two_claude_samples_with_resets_9_minutes_apart_share_a_cycle(self):
+        self.put("claude", 40, window="7d", ts="2026-12-03T14:00:00Z", resets="2026-12-05T08:00:00Z")
+        self.put("claude", 60, window="7d", ts="2026-12-04T11:00:00Z", resets="2026-12-05T08:09:00Z")
+        self.put("claude", 5, window="5h", ts="2026-12-04T11:00:00Z")
+        choice, pools = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertTrue(pools["claude"]["expiring"])
+        self.assertAlmostEqual(pools["claude"]["surplus"], 40 - 20 / 21 * (20 + 9 / 60), places=3)
+
+    def test_sparse_samples_give_unknown_burn_and_no_priority(self):
+        self.put("claude", 60, window="7d", ts="2026-12-04T11:00:00Z", resets=self.R20)
+        self.put("claude", 5, window="5h", ts="2026-12-04T11:00:00Z")
+        self.put("claude", 60, window="7d", ts="2026-12-04T10:00:00Z", resets=self.R20)  # only 1 h apart
+        _, pools = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((pools["claude"]["expiring"], pools["claude"]["surplus"]), (False, None))
+
+    def test_pool_outside_the_priority_window_gets_none(self):
+        self.seed("claude", 60, "2026-12-06T20:00:00Z")  # 56 h
+        self.seed("openai", 10, "2026-12-09T08:00:00Z")
+        choice, pools = self.route(pools={k: self.POOLS[k] for k in ("codex", "claude")})
+        self.assertEqual((choice, pools["claude"]["expiring"]), ("codex", False))
+
+    def test_expiring_pool_with_a_skip_tier3_short_window_is_ineligible(self):
+        self.seed("claude", 60, self.R20, short=95)
+        self.seed("openai", 10, "2026-12-09T08:00:00Z")
+        choice, pools = self.route(pools={k: self.POOLS[k] for k in ("codex", "claude")})
+        self.assertEqual((choice, pools["claude"]["eligible"], pools["claude"]["expiring"]), ("codex", False, False))
+        self.assertEqual(self.ranked, ["codex"])
+
+    def test_short_windows_never_reduce_the_surplus(self):
+        self.seed("claude", 40, self.R20, short=85)  # eligible (downgrade tier), little 5h room left
+        _, pools = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((pools["claude"]["expiring"], pools["claude"]["surplus"]), (True, 60))
+
+    def test_fresh_sample_with_an_elapsed_reset_gives_no_priority(self):
+        self.seed("claude", 60, "2026-12-04T09:00:00Z")
+        _, pools = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((pools["claude"]["expiring"], pools["claude"]["hours_left"]), (False, None))
+
+    def test_opencode_needs_every_eligible_member_expiring(self):
+        self.seed("opencode-cc", 50, "2026-12-08T20:00:00Z", long="month")  # 104 h, inside 168 h
+        self.seed("opencode-go", 50, "2027-01-01T00:00:00Z", long="month")
+        self.seed("openai", 5, "2026-12-09T08:00:00Z")
+        pools = {k: self.POOLS[k] for k in ("opencode", "codex")}
+        choice, rows = self.route(pools=pools)
+        self.assertEqual((choice, rows["opencode"]["expiring"]), ("codex", False))
+        c = sqlite3.connect(self.db)  # positive control: both members inside the window
+        c.execute("delete from quota where subscription='opencode-go'")
+        c.commit()
+        c.close()
+        self.seed("opencode-go", 50, "2026-12-08T20:00:00Z", long="month")
+        choice, rows = self.route(pools=pools)
+        self.assertEqual((choice, rows["opencode"]["expiring"]), ("opencode", True))
+
+    def test_plan_task_can_choose_antigravity_and_question_never_does(self):
+        pools = {**self.POOLS, "antigravity": {"members": ["antigravity"]}}
+        subs = ("opencode-go", "opencode-cc", "openai", "claude", "antigravity")
+        self.put("antigravity", 5)
+        self.put("openai", 20)
+        self.put("claude", 20)
+        choice, rows = self.route(pools=pools, subs=subs, task="plan")
+        self.assertEqual((choice, sorted(rows)), ("antigravity", ["antigravity", "claude", "codex"]))
+        choice, rows = self.route(pools=pools, subs=subs)
+        self.assertEqual((choice, "antigravity" in rows), ("codex", False))
+        self.run_cli("route", "--config", self.cfg(pools=pools, subs=subs,
+                                                  extra={"route_tasks": {"question": ["antigravity", "codex"]}}),
+                     "--now", self.NOW, expect=3)
+
+    def test_plan_ties_prefer_antigravity_then_codex_then_claude_and_ranked_skips_ineligible(self):
+        pools = {**self.POOLS, "antigravity": {"members": ["antigravity"]}}
+        subs = ("opencode-go", "opencode-cc", "openai", "claude", "antigravity")
+        for sub in ("antigravity", "openai", "claude"):
+            self.put(sub, 20)
+        self.route(pools=pools, subs=subs, task="plan")
+        self.assertEqual(self.ranked, ["antigravity", "codex", "claude"])
+        self.put("openai", 95, ts="2026-12-04T01:00:00Z")  # newer, skip-tier3: codex ineligible
+        _, rows = self.route(pools=pools, subs=subs, task="plan")
+        self.assertEqual((rows["codex"]["eligible"], self.ranked), (False, ["antigravity", "claude"]))
 
     def test_route_never_creates_or_migrates_the_ledger(self):
         self.db.unlink(missing_ok=True)
@@ -1948,10 +2087,9 @@ class Route(Case):
                                capture_output=True, text=True, env={**os.environ})
         self.assertEqual(p.returncode, 3, p.stderr)
 
-    def test_antigravity_or_unknown_pool_is_a_bad_config(self):
-        self.put("antigravity", 0, window="5h")
-        for pools in ({**self.POOLS, "antigravity": {"members": ["antigravity"]}}, {"other": {"members": ["claude"]}}):
-            self.run_cli("route", "--config", self.cfg(pools=pools), "--now", self.NOW, expect=3)
+    def test_unknown_pool_or_task_is_a_bad_config(self):
+        self.run_cli("route", "--config", self.cfg(pools={"other": {"members": ["claude"]}}), "--now", self.NOW, expect=3)
+        self.run_cli("route", "--config", self.cfg(), "--now", self.NOW, "--task", "nope", expect=3)
 
     def test_cc_only_member_headroom_when_go_is_skip(self):
         self.put("opencode-go", 97)
@@ -2041,6 +2179,8 @@ class Route(Case):
         real = SCRIPT.parent / "usage-ledger.thresholds.json"
         pool = json.loads(real.read_text())["route_pools"]["opencode"]
         p = self.run_proc("route", "--config", real, "--now", self.NOW)
+        self.assertIn(p.returncode, (0, 2), p.stderr)
+        p = self.run_proc("route", "--task", "plan", "--config", real, "--now", self.NOW)
         self.assertIn(p.returncode, (0, 2), p.stderr)
         v2 = Path.home() / ".local/share/opencode-v2/config/opencode/opencode.json"
         reg = Path.home() / "opencode-go-proxy-worktrees/live/src/registry.jsonc"

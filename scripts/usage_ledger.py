@@ -67,8 +67,8 @@ PROXY_WINDOWS = (("fiveHour", "5h"), ("weekly", "7d"), ("monthly", "month"))
 CODEX_WINDOWS = {300: "5h", 10080: "7d"}  # rate-limit window_minutes -> ledger window
 STATUSLINE_SEGMENT = r"[0-9]+[dhm](?: [0-9]+[dhm])*"
 STATUSLINE_LINE = re.compile(
-    rf"^session (?P<session>[0-9]{{1,3}})%, resets in (?P<session_reset>{STATUSLINE_SEGMENT})"
-    rf" · week (?P<week>[0-9]{{1,3}})%, resets in (?P<week_reset>{STATUSLINE_SEGMENT})$")
+    rf"^session (?P<session>[0-9]{{1,3}})%(?:, resets in (?P<session_reset>{STATUSLINE_SEGMENT}))?"
+    rf" · week (?P<week>[0-9]{{1,3}})%(?:, resets in (?P<week_reset>{STATUSLINE_SEGMENT}))?$")
 QUOTA_SCHEMA = """CREATE TABLE IF NOT EXISTS quota (
   source TEXT NOT NULL, subscription TEXT NOT NULL,
   window TEXT NOT NULL CHECK (window IN ('5h','7d','month')), ts TEXT NOT NULL,
@@ -729,6 +729,14 @@ def statusline_files(root):
     return sorted(p for p in glob.glob(os.path.join(root, "**", "*"), recursive=True) if os.path.isfile(p))
 
 
+def statusline_reset(mtime, text):
+    """mtime + a `[Nd] [Nh] [Nm]` countdown as an ISO time (minute precision), or None without a countdown."""
+    if not text:
+        return None
+    secs = sum(int(n) * {"d": 86400, "h": 3600, "m": 60}[u] for n, u in re.findall(r"([0-9]+)([dhm])", text))
+    return iso_utc(mtime + timedelta(seconds=secs))
+
+
 def statusline_sync(db, a, floor_ms, floor_day):
     """READ the last rendered statusline line per file; nothing is ever written under the root."""
     root = a.statusline_root
@@ -757,11 +765,16 @@ def statusline_sync(db, a, floor_ms, floor_day):
             continue
         if last is None or parse_ts(ts) > parse_ts(last):
             last = ts
-        for window, pct in (("5h", int(m["session"])), ("7d", int(m["week"]))):
+        mtime = parse_ts(ts)
+        for window, pct, reset in (("5h", int(m["session"]), m["session_reset"]), ("7d", int(m["week"]), m["week_reset"])):
             key = (window, ts)
             if key not in samples or pct > samples[key]["used_pct"]:
+                try:
+                    resets_at = statusline_reset(mtime, reset)
+                except (OverflowError, ValueError):
+                    resets_at = None
                 samples[key] = dict(source="claude-statusline", subscription="claude", window=window,
-                                    ts=ts, used_pct=float(pct), resets_at=None, cap_usd=None)
+                                    ts=ts, used_pct=float(pct), resets_at=resets_at, cap_usd=None)
     counts = {"inserted": 0, "updated": 0, "unchanged": 0}
     for key in sorted(samples):
         counts[put_quota(db, **samples[key])] += 1
@@ -1190,7 +1203,9 @@ def check(db, a):
 
 # --------------------------------------------------------------------------- route
 
-ROUTE_ORDER = ("opencode", "codex", "claude")  # tie-break order; Antigravity is not a pool
+ROUTE_POOLS = ("opencode", "codex", "claude", "antigravity")  # the pools a route config may name
+ROUTE_TASKS = {"question": ("opencode", "codex", "claude"), "plan": ("antigravity", "codex", "claude")}
+SAME_CYCLE = timedelta(hours=2)  # resets_at values this close belong to one window cycle
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 
@@ -1230,16 +1245,52 @@ def subscription_state(db, cfg, sub, now):
     return 100 - max(u for u, _ in states), max(st for _, st in states)
 
 
+def long_window_surplus(db, cfg, sub, now):
+    """(surplus, hours_left) from a member's long window only; None when any input is unknown."""
+    window = (cfg.get("long_window") or {}).get(sub)
+    t = (cfg.get("quota_thresholds", {}).get(sub) or {}).get(window)
+    latest = latest_sample(db, sub, window, now) if t else None
+    if not latest or now - latest[0] > timedelta(hours=t["max_age_hours"]) or not latest[3]:
+        return None
+    try:
+        hours_left = (parse_ts(latest[3]) - now).total_seconds() / 3600
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+    if hours_left <= 0:
+        return None
+    old = None
+    for ts, pct, resets in db.execute("SELECT ts, used_pct, resets_at FROM quota WHERE subscription=? AND window=?",
+                                      (sub, window)):
+        try:
+            when, reset = parse_ts(ts), parse_ts(resets)
+        except (ValueError, TypeError, OverflowError, OSError):
+            continue
+        if now - timedelta(hours=24) <= when <= now and abs(reset - parse_ts(latest[3])) <= SAME_CYCLE \
+                and (old is None or when < old[0]):
+            old = (when, pct)
+    gap = (latest[0] - old[0]).total_seconds() / 3600 if old else 0
+    if gap < 2:
+        return None
+    return max(0.0, 100 - latest[2] - max(0.0, (latest[2] - old[1]) / gap) * hours_left), hours_left
+
+
 def route_pool(db, cfg, pool, spec, now):
-    """(eligible, headroom, reason) for one pool."""
+    """(eligible, headroom, reason, expiring, surplus, hours_left) for one pool."""
     if pool == "opencode" and in_peak(cfg, now):
-        return False, None, "peak hours"
+        return False, None, "peak hours", False, None, None
     members = {m: subscription_state(db, cfg, m, now) for m in spec["members"]}
-    ok = [h for h, st in (v for v in members.values() if v) if st < 2]
+    ok = {m: v[0] for m, v in members.items() if v and v[1] < 2}
     if not ok:
         why = ", ".join(f"{m} {'unknown' if v is None else STATES[v[1]]}" for m, v in members.items())
-        return False, None, f"no eligible member ({why})"
-    return True, min(ok), "ok"
+        return False, None, f"no eligible member ({why})", False, None, None
+    longs = [long_window_surplus(db, cfg, m, now) for m in ok]
+    if None in longs:
+        return True, min(ok.values()), "ok", False, None, None
+    surplus, hours_left = min(x[0] for x in longs), max(x[1] for x in longs)
+    hours = cfg.get("use_before_reset_hours") or {}
+    expiring = all(x[1] <= hours.get(cfg["long_window"][m], 0) and x[0] >= cfg.get("min_surplus", 10)
+                   for m, x in zip(ok, longs))
+    return True, min(ok.values()), "ok", expiring, surplus, hours_left
 
 
 def route(db, a):
@@ -1248,20 +1299,32 @@ def route(db, a):
     pools = cfg.get("route_pools")
     if not isinstance(pools, dict) or not all(isinstance(v, dict) and v.get("members") for v in pools.values()):
         die("bad config: route_pools must map pool names to {members: [...]}")
-    if set(pools) - set(ROUTE_ORDER):  # each pool needs a Tier 2 route; Antigravity has none
-        die(f"bad config: route_pools allows only {ROUTE_ORDER}, got {sorted(set(pools) - set(ROUTE_ORDER))}")
+    if set(pools) - set(ROUTE_POOLS):
+        die(f"bad config: route_pools allows only {ROUTE_POOLS}, got {sorted(set(pools) - set(ROUTE_POOLS))}")
+    tasks = {**ROUTE_TASKS, **(cfg.get("route_tasks") or {})}
+    order = tasks.get(a.task)
+    if order is None:
+        die(f"unknown task {a.task!r}: use {sorted(tasks)}")
+    if not isinstance(order, (list, tuple)) or set(order) - set(ROUTE_POOLS) or (
+            "antigravity" in order and a.task != "plan"):
+        die(f"bad config: route_tasks.{a.task} must list pools from {ROUTE_POOLS}; antigravity only in plan")
     rows = []
-    for pool in sorted(pools, key=lambda p: ROUTE_ORDER.index(p) if p in ROUTE_ORDER else len(ROUTE_ORDER)):
-        eligible, headroom, reason = route_pool(db, cfg, pool, pools[pool], now)
-        rows.append({"pool": pool, "eligible": eligible, "headroom": headroom, "reason": reason})
-    best = [r for r in rows if r["eligible"]]
-    choice = max(best, key=lambda r: r["headroom"])["pool"] if best else None  # max keeps the first on ties
+    for pool in (p for p in order if p in pools):
+        eligible, headroom, reason, expiring, surplus, hours_left = route_pool(db, cfg, pool, pools[pool], now)
+        rows.append({"pool": pool, "eligible": eligible, "headroom": headroom, "reason": reason,
+                     "expiring": expiring, "surplus": surplus, "hours_left": hours_left})
+    best = [r for r in rows if r["eligible"]]  # rows are in tie order and sorted() is stable
+    ranked = [r["pool"] for r in sorted((r for r in best if r["expiring"]), key=lambda r: (r["hours_left"], -r["surplus"]))
+              + sorted((r for r in best if not r["expiring"]), key=lambda r: -r["headroom"])]
+    choice = ranked[0] if ranked else None
     if a.json_out:
-        print(json.dumps({"pools": rows, "choice": choice}))
+        print(json.dumps({"pools": rows, "ranked": ranked, "choice": choice}))
     else:
+        f = lambda v: "-" if v is None else f"{v:.15g}"
         for r in rows:
-            h = "-" if r["headroom"] is None else f"{r['headroom']:.15g}"
-            print(f"{r['pool']}\t{'yes' if r['eligible'] else 'no'}\t{h}\t{r['reason']}")
+            print(f"{r['pool']}\t{'yes' if r['eligible'] else 'no'}\t{f(r['headroom'])}\t{r['reason']}\t"
+                  f"{'yes' if r['expiring'] else 'no'}\t{f(r['surplus'])}\t{f(r['hours_left'])}")
+        print(f"ranked {','.join(ranked) or 'none'}")
         print(f"choice {choice or 'none'}")
     return 0 if choice else 2
 
@@ -1546,6 +1609,7 @@ def main(argv=None):
     cmd("check", check, now=None).add_argument("--config", required=True)
     s = cmd("route", route, now=None)
     s.add_argument("--config", required=True)
+    s.add_argument("--task", default="question", help="question (default) or plan")
     s.add_argument("--json", action="store_true", dest="json_out")
     s = sub.add_parser("rollup", help="derive usage, quota and coverage for inclusive local days")
     s.set_defaults(fn=rollup)

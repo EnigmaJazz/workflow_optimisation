@@ -101,6 +101,11 @@
       "members": [
         "claude"
       ]
+    },
+    "antigravity": {
+      "members": [
+        "antigravity"
+      ]
     }
   },
   "peak_hours": {
@@ -115,5 +120,29 @@
       "01:00-04:00",
       "06:00-10:00"
     ]
-  }
+  },
+  "route_tasks": {
+    "question": [
+      "opencode",
+      "codex",
+      "claude"
+    ],
+    "plan": [
+      "antigravity",
+      "codex",
+      "claude"
+    ]
+  },
+  "long_window": {
+    "claude": "7d",
+    "openai": "7d",
+    "antigravity": "7d",
+    "opencode-go": "month",
+    "opencode-cc": "month"
+  },
+  "use_before_reset_hours": {
+    "7d": 48,
+    "month": 168
+  },
+  "min_surplus": 10
 }
