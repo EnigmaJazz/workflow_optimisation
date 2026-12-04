@@ -207,6 +207,9 @@ owner's actual setup, not enterprise-grade adversaries. YAGNI applies to every p
 - **Recheck is delta only.** A recheck examines only the listed blockers. A new finding blocks only if
   it is a severe real-use failure inside the threat model.
 - **Codex plan review only for the initial plan (D1).** Row-level test plans go to `advisor-spec-pre`.
+- **No third round for late findings (owner, 04/12/26).** A real-use fault that Codex does not reach goes to
+  the host tests, the native review, and the owner and Tier 1 review when the staged work is applied.
+  Keep plans short and at design level.
 - **Evidence gate stays with Tier 2.** The host suite and one RED per new row, run by Tier 2, prove the tests.
 
 ## Minimality
