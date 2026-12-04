@@ -68,6 +68,45 @@ for exploration and to auto approve readonly prompts similarly to codex".
   U2 finds how to make Orca start `agy --agent tier3_planner` (Orca agent settings, or a wrapper that
   keeps the binary unmodified, terms (b)).
 
+## U2 design facts (Tier 2, 04/12/26, read from agy 1.5.24 built-in docs and local config)
+
+- **Hooks:** agy reads `hooks.json` from `~/.gemini/config/` (global) and `.agents/` (project).
+  A `PreToolUse` hook gets `{"toolCall":{"name":"run_command","args":{"CommandLine":...}}}` on stdin and
+  returns `{"decision":"allow"|"deny"|"ask"|"force_ask","reason":...}`
+  (`builtin/skills/agy-customizations/docs/hooks.md`). Named hooks for one event run in sequence.
+  Orca already installs a global named hook `orca-status` (matcher `*`, all events) that reports state
+  through `~/.orca/agent-hooks/antigravity-hook.sh` when `ORCA_PANE_KEY` or `ORCA_AGENT_PANE` is set.
+- **Read-only auto-approve:** add a global named hook `tier3-readonly` (`PreToolUse`, matcher
+  `run_command`) and a script in this repository. It returns `allow` only when the command parses as a
+  single read-only command or a pipe of read-only commands from a fixed list, with no redirection,
+  no `;`/`&&` chains that hold a non-listed command, no command substitution, and no write flags
+  (for example `sed -i`, `git` subcommands other than `log`, `show`, `diff`, `status`, `rev-parse`,
+  `ls-files`). For every other command it returns `ask`. The model never sees an allow it did not earn.
+  Scope: active only when an Orca worker variable is set and the worktree is under `~/ai-workspace/worktrees/`
+  or a scratch probe path, so owner-driven Tier 1 sessions keep their current prompts.
+- **Explorer subagent:** global custom agent `~/.gemini/config/agents/tier3_explorer/agent.md`,
+  `subagent: true`, `model:` a Hydrogen model ID (`gemini-4-hydrogen-medium` default, chosen in U2 by
+  one test), tools `view_file`, `grep_search`, `find_by_name`, `list_dir`, `run_command`. The
+  `invoke_subagent` model field takes a tier alias or a model ID (`builtin/skills/conversations/SKILL.md:85`).
+- **Planner:** Orca starts plain `agy --model <id>`; `orca agent launch` and the worker start take
+  `--model` but no agy `--agent`. So the planner stays the default agy agent. `roles/tier-3.md`
+  (prepended to the brief by the dispatch script) tells it to delegate exploration to `tier3_explorer`
+  with a fixed Hydrogen model, and to write only the draft. No wrapper binary (terms (b)).
+- **Draft write outside the workspace:** U0 showed a prompt. U2 tests two options and keeps the first
+  that works: (1) a `PreToolUse` allow for the file-write tool when the target is under
+  `~/orca/plan-drafts/`; (2) the worker returns the draft in the `worker_done` body and Tier 2 writes
+  the file.
+- **Release:** `worker-list` has no agent field. The release script must find the agent from
+  `orca terminal list --json` (`agentIdentity`), as the dispatch script does, and release settled
+  Antigravity workers.
+
+## Open points for the Opus check
+
+1. Is the read-only command classifier safe enough under the threat model, or should it allow only
+   a smaller list (no pipes)?
+2. Does a global hook scoped by environment and path keep Tier 1 unchanged?
+3. Is the default agy agent plus a role contract enough, or must the planner be a custom main agent?
+
 ## Constraints
 
 - Run the unmodified `agy` only. Never extract or reuse its credentials, and never call it in a loop as a
