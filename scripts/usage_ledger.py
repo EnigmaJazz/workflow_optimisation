@@ -741,7 +741,9 @@ def statusline_reset(mtime, text):
     parts = re.findall(r"([0-9]+)([dhm])", text)
     if not parts:
         return None
-    secs = sum(int(n) * units[u] for n, u in parts) + min(units[u] for _, u in parts)
+    # The renderer shows minutes, or hours, below a day and omits a zero hour after days ("1d" = 24h-25h), so
+    # the truncation is under 1 m with minutes shown and under 1 h otherwise.
+    secs = sum(int(n) * units[u] for n, u in parts) + (60 if any(u == "m" for _, u in parts) else 3600)
     return iso_utc(mtime + timedelta(seconds=secs))
 
 
@@ -1313,9 +1315,9 @@ def route(db, a):
         die("bad config: route_pools must map pool names to {members: [...]}")
     if set(pools) - set(ROUTE_POOLS):
         die(f"bad config: route_pools allows only {ROUTE_POOLS}, got {sorted(set(pools) - set(ROUTE_POOLS))}")
-    if not isinstance(cfg.get("route_tasks") or {}, dict):
+    if not isinstance(cfg.get("route_tasks", {}), dict):
         die("bad config: route_tasks must map task names to pool lists")
-    tasks = {**ROUTE_TASKS, **(cfg.get("route_tasks") or {})}
+    tasks = {**ROUTE_TASKS, **cfg.get("route_tasks", {})}
     order = tasks.get(a.task)
     if order is None:
         die(f"unknown task {a.task!r}: use {sorted(tasks)}")

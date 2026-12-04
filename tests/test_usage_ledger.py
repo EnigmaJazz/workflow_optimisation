@@ -1295,7 +1295,7 @@ class Statusline(Case):
         self.assertEqual([(r["source"], r["subscription"], r["window"], r["used_pct"], r["resets_at"])
                           for r in got],
                          [("claude-statusline", "claude", "5h", 2.0, iso(mt + timedelta(hours=2 + 1))),
-                          ("claude-statusline", "claude", "7d", 10.0, iso(mt + timedelta(days=3 + 1)))])
+                          ("claude-statusline", "claude", "7d", 10.0, iso(mt + timedelta(days=3, hours=1)))])
         self.assertEqual({r["ts"] for r in got}, {expected})
         again = self.table(self.sync())
         self.assertEqual((again["claude-statusline"]["inserted"],
@@ -1322,7 +1322,7 @@ class Statusline(Case):
         self.statusline("b.txt", self.status_line("5", "4"), t)
         self.sync()
         self.assertEqual([(r["window"], r["used_pct"], r["resets_at"]) for r in self.quota()],
-                         [("5h", 5.0, iso(t + timedelta(hours=2 + 1))), ("7d", 10.0, iso(t + timedelta(days=3 + 1)))])
+                         [("5h", 5.0, iso(t + timedelta(hours=2 + 1))), ("7d", 10.0, iso(t + timedelta(days=3, hours=1)))])
 
     def test_zero_is_valid_and_malformed_or_out_of_range_samples_are_skipped(self):
         t = utcnow().replace(microsecond=0) - timedelta(minutes=3)
@@ -2064,10 +2064,20 @@ class Route(Case):
 
     def test_route_tasks_must_be_an_object(self):
         cfg = json.loads(Path(self.cfg()).read_text())
-        cfg["route_tasks"] = "plan"
-        bad = self.tmp / "bad-tasks.json"
-        bad.write_text(json.dumps(cfg))
-        self.run_cli("route", "--config", bad, "--now", self.NOW, expect=3)
+        for value in ("plan", "", [], False, 0, None):
+            cfg["route_tasks"] = value
+            bad = self.tmp / "bad-tasks.json"
+            bad.write_text(json.dumps(cfg))
+            self.run_cli("route", "--config", bad, "--now", self.NOW, expect=3)
+
+    def test_day_and_hour_countdowns_of_one_reset_share_a_cycle(self):
+        spec = importlib.util.spec_from_file_location("usage_ledger_under_test", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        t = datetime(2026, 12, 4, 0, 0, tzinfo=timezone.utc)
+        a = mod.parse_ts(mod.statusline_reset(t, "1d"))  # shown at T-24h30m
+        b = mod.parse_ts(mod.statusline_reset(t + timedelta(hours=4, minutes=30), "20h"))  # shown at T-20h
+        self.assertLessEqual(abs(a - b), timedelta(hours=2))
 
     def test_route_never_creates_or_migrates_the_ledger(self):
         self.db.unlink(missing_ok=True)
