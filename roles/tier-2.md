@@ -196,6 +196,19 @@ owner's actual setup, not enterprise-grade adversaries. YAGNI applies to every p
   closed, not fixed. If a finding suggests the threat model itself is wrong, that goes to the owner as
   one question, not into another fix round.
 
+## Review budget and blocker bar (D43, owner 04/12/26)
+
+- **Real-use blocker bar.** A Codex blocker names a realistic in-scope scenario that gives a wrong result
+  in real owner use, or a break of the spec. A gap that only lets a wrong implementation pass a test is
+  `NON-BLOCKING`. Tier 2 carries it to a list that a later unit closes.
+- **Two Codex rounds per artifact.** One review and one recheck, for a plan and for a diff. After the
+  recheck, Tier 2 sorts each open item: fix it without another Codex round, park it, or ask the owner.
+  A third round needs the owner's approval.
+- **Recheck is delta only.** A recheck examines only the listed blockers. A new finding blocks only if
+  it is a severe real-use failure inside the threat model.
+- **Codex plan review only for the initial plan (D1).** Row-level test plans go to `advisor-spec-pre`.
+- **Evidence gate stays with Tier 2.** The host suite and one RED per new row, run by Tier 2, prove the tests.
+
 ## Minimality
 
 Pending owner review. Plan the smallest set of stages and work units that meets the requirement; no

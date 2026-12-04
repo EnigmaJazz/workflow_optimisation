@@ -140,6 +140,11 @@ The queue with statuses and prerequisites is `docs/TODO.md`. Its Phases block is
   `opencode-go/muse-spark-1.3-contributor` (`high`); the owner accepted the model's training-data
   terms. The local Go usage limit is unavailable and remains unknown, not a numeric assumption.
   The model-family verifier maps Muse Spark to `muse`. Tracker: `odd/tasks/model-assignments.md`.
+- **D43 (owner, 04/12/26): review budget and real-use blocker bar.** A Codex blocker is a real-use failure
+  inside the threat model or a spec break; test-proof gaps are non-blocking and carried. Two Codex rounds
+  per artifact (review and delta recheck); further rounds need the owner. Codex plan review only for the
+  initial plan (D1). Cause: Q178 3b needed 10 plan and 4+ diff rounds, almost all proof gaps after plan r6.
+  Rules in `roles/tier-2.md` and `roles/tier-4.md`.
 - **Owner decision (2026-10-07) — session writing model: cloud.** This project uses
   `gentle-ai-worker` (`deepseek-v4.1-flash`); a PM unit may rely on this explicit decision without
   inferring it. The local option, `gentle-ai-worker-local` (`kinver/professional`), exists but was

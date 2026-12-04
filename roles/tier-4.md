@@ -26,6 +26,12 @@ one line each, and never makes the verdict `CHANGES REQUIRED`. If the brief has 
 return `NOT_REVIEWED: threat model missing` instead of reviewing. If you believe the threat model is too
 weak for a real risk in this owner's setup, say so once in a `THREAT MODEL` note for the owner.
 
+## Blocker bar (D43)
+
+Raise a BLOCKER only for behaviour that is wrong in real owner use inside the threat model, or that breaks
+the spec. Name the scenario. A test that could pass a wrong implementation is `NON-BLOCKING`. On a
+recheck, examine only the listed blockers; a new finding blocks only if it is a severe real-use failure.
+
 ## May
 
 - Explore with the Codex `search` or `grep` agent (model `gpt-6-luna`, set in `~/.codex/agents/`); if neither is available, explore inline, never on a Sol subagent.
