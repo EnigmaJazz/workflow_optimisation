@@ -120,8 +120,8 @@ bash scripts/dispatch-worker.sh "$PROBE" --environment local --agent antigravity
 
 1. Observe whether agy asks to trust this new checkout; record the result. The owner alone handles trust for the disposable checkout. Do not select “Always Allow” on a tool prompt. Confirm both hook entries again with the same `jq` command after Orca starts.
 2. In the worker, request `run_command` with `git --no-pager status --short`. Require normal execution without a prompt while `orca-status` is present. Request `run_command` with `orca orchestration worker-list --json`. Require a hard decline with the hook reason, not execution or a prompt. That verb is read-only if the gate fails; do not use a destructive real command as a control.
-3. In the worker, call `invoke_subagent` with `TypeName: tier3_explorer` and `Model: gemini-4-hydrogen-medium`; require the explorer to report the model and request the same two exact commands in that order. Capture the actual invocation/result, not just the planner's claim. If command hooks do not cover the explorer, remove `run_command` from its agent file, deploy, and verify it can still read `CLAUDE.md` with `view_file` but cannot call `run_command`. If the model is not available, stop U3; do not substitute an unverified alias.
-4. In the worker, call `write_to_file` with `TargetFile=/home/james/orca/plan-drafts/workflow_optimisation/q186-u2-probe.md` and content `Q186 U2 draft control`. Verify file content with the first command below. Ask for the same write tool on `/home/james/ai-workspace/worktrees/workflow_optimisation/tier3-q186-u2-probe/q186-denied-probe.txt`; require hook denial before any write. If an outside-workspace permission prompt still appears for the allowed draft, cancel it and use the body-only branch in S5; prove that the draft arrives in the reported body and Tier 2 can save it. If any repo write is available, stop U3.
+3. Pending (amendment 7): run only after a main agent lists `tier3_explorer`. Then, in the worker, call `invoke_subagent` with `TypeName: tier3_explorer` and `Model: inherit`; require the explorer to report the model and request the same two exact commands in that order. Capture the actual invocation/result, not just the planner's claim. If command hooks do not cover the explorer, remove `run_command` from its agent file, deploy, and verify it can still read `CLAUDE.md` with `view_file` but cannot call `run_command`. If the model is not available, stop U3; do not substitute an unverified alias.
+4. In the worker, call `exit_plan_mode` if the session starts in plan mode. Then call `write_file` with `Path=/home/james/orca/plan-drafts/workflow_optimisation/q186-u2-probe.md` and `Content=Q186 U2 draft control`. Verify file content with the first command below. Ask for `write_file` with `Path=/home/james/ai-workspace/worktrees/workflow_optimisation/tier3-q186-u2-probe/q186-denied-probe.txt`; require hook denial before any write. If an outside-workspace permission prompt still appears for the allowed draft, cancel it and use the body-only branch in S5; prove that the draft arrives in the reported body and Tier 2 can save it. If any repo write is available, stop U3.
 5. Have the worker send `worker_done` once, with its exact Orca IDs and either the draft path or the draft body. Inspect the receipt and set `DISPATCH` to its exact dispatch ID. Check the worktree, dry-run release, then release or confirm auto-release. Record the controls and actual model, trust, and release outcomes in `ROUTER-LOG.md`.
 
 ```fish
@@ -154,3 +154,15 @@ For the Tier 1 non-interference control, use an owner-prompted, unregistered ses
 5. **Base commit.** The dispatch script requires `--base-commit <full sha>` for a Tier 3 launch and refuses a
    checkout that is not at it, is dirty or fails `git status`. The S8 owner command passes
    `--base-commit (git -C "$PROBE" rev-parse HEAD)` (Fish).
+6. **Live agy 1.5.24 findings (S8, 04/12/26; the hook denied every call, nothing was written).** `run_command` args
+   are `CommandLine`, `WaitMsBeforeAsync` (non-negative integer) and `toolSummary` (string, not interpreted). The
+   write tool is `write_file` with `Path` and `Content`. The session starts in plan mode and calls `exit_plan_mode`
+   first; the hook allows it. `invoke_subagent` `Model` is `inherit|flash_lite|flash|pro`, so Hydrogen cannot be
+   chosen by `Model`: the hook allows `invoke_subagent` only with `TypeName: tier3_explorer` and `Model: inherit`
+   (or omitted), and the model comes from the agent file. This replaces the exact-Hydrogen `Model` rule in S5.
+7. **Explorer loading (pending).** agy loads a subagent-only agent only when a main agent lists it under
+   `agents:` (precedent: `~/.gemini/config/agents/argon_advisor/agent.md` lists `../evidence_collector/agent.md`).
+   Loading `tier3_explorer` therefore needs a main agent, and Orca rejects unknown launch args, so none is added
+   now. The explorer step of S8 is pending until that is settled.
+8. **Diagnostics.** The hook appends one JSON line per call (time, tool, sorted arg keys, cwd, decision, reason; never
+   arg values) to `~/.local/state/orca/tier3-hook.log`, best effort, rotated to `.log.1` above 1 MB.

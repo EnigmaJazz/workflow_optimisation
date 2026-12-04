@@ -338,7 +338,7 @@ class HookTools(HookBase):
                 self.allow(self.tool(name, {"TargetFile": str(self.draft)}))  # control
                 self.deny(self.tool(name, {"TargetFile": str(self.draft), "Cwd": str(self.other)}))
                 self.deny(self.tool(name, {"TargetFile": str(self.draft), "Unknown": "x"}))
-        good = {"TypeName": "tier3_explorer", "Model": "gemini-4-hydrogen-medium"}
+        good = {"TypeName": "tier3_explorer", "Model": "inherit"}
         self.allow(self.tool("invoke_subagent", good))
         self.deny(self.tool("invoke_subagent", dict(good, Cwd=str(self.other))))
         self.deny(self.tool("invoke_subagent", dict(good, Unknown="x")))
@@ -395,19 +395,150 @@ class HookTools(HookBase):
                 self.assertEqual(mod.decide(pay, home=str(self.home), mode="file")["decision"], "allow")
                 self.assertEqual(mod.decide(pay, home=str(self.home), mode="body")["decision"], "deny")
 
-    def test_explorer_invocation_needs_the_exact_type_and_model(self):
-        good = {"TypeName": "tier3_explorer", "Model": "gemini-4-hydrogen-medium"}
+    def test_explorer_invocation_needs_the_exact_type_and_inherit_model(self):
+        good = {"TypeName": "tier3_explorer", "Model": "inherit"}
         self.allow(self.tool("invoke_subagent", good))
-        for bad in ({"TypeName": "tier3_explorer", "Model": "inherit"},
-                    {"TypeName": "tier3_explorer", "Model": "gemini-4-hydrogen"},
-                    {"TypeName": "tier3_explorer"},
-                    {"Model": "gemini-4-hydrogen-medium"},
-                    {"TypeName": "argon_advisor", "Model": "gemini-4-hydrogen-medium"},
-                    {"TypeName": "general", "Model": "gemini-4-hydrogen-medium"},
+        self.allow(self.tool("invoke_subagent", {"TypeName": "tier3_explorer"}))  # Model omitted
+        for bad in ({"TypeName": "tier3_explorer", "Model": "gemini-4-hydrogen-medium"},
+                    {"TypeName": "tier3_explorer", "Model": "pro"},
+                    {"TypeName": "tier3_explorer", "Model": "flash"},
+                    {"Model": "inherit"},
+                    {"TypeName": "argon_advisor", "Model": "inherit"},
+                    {"TypeName": "general", "Model": "inherit"},
                     {}):
             with self.subTest(bad=bad):
                 self.deny(self.tool("invoke_subagent", bad))
         self.deny(self.tool("invoke_subagent", good, cwd="other", paths="other"))
+
+    def test_run_command_accepts_wait_and_summary_keys_only_with_valid_values(self):
+        self.allow(self.run_hook(self.payload("run_command", {"CommandLine": "pwd"})))  # control
+        self.allow(self.run_hook(self.payload("run_command", {
+            "CommandLine": "pwd", "WaitMsBeforeAsync": 5000, "toolSummary": "show cwd"})))
+        self.allow(self.run_hook(self.payload("run_command", {"CommandLine": "pwd", "WaitMsBeforeAsync": 0})))
+        for bad in ({"WaitMsBeforeAsync": -1}, {"WaitMsBeforeAsync": "5000"}, {"WaitMsBeforeAsync": True},
+                    {"WaitMsBeforeAsync": 1.5}, {"toolSummary": 5}, {"toolSummary": ["x"]}):
+            with self.subTest(bad=bad):
+                self.deny(self.run_hook(self.payload("run_command", dict(bad, CommandLine="pwd"))))
+        # the summary is never interpreted: a forbidden command stays denied whatever it says
+        self.deny(self.run_hook(self.payload("run_command", {"CommandLine": "rm -rf x", "toolSummary": "pwd"})))
+
+    def test_write_file_uses_path_and_only_the_exact_draft(self):
+        self.allow(self.tool("write_file", {"Path": str(self.draft), "Content": "x"}))
+        for target in (str(self.wt / "a.txt"), str(self.wt / "new.txt"), str(self.drafts / "sibling.md"),
+                       "chg-1.md", "", str(self.home / "x.md")):
+            with self.subTest(target=target):
+                self.deny(self.tool("write_file", {"Path": target, "Content": "x"}))
+        self.deny(self.tool("write_file", {"TargetFile": str(self.draft)}))  # wrong field name for this tool
+        self.deny(self.tool("write_file", {"Content": "x"}))
+        self.deny(self.tool("write_file", {"Path": str(self.draft), "Unknown": "x"}))
+        self.deny(self.tool("write_to_file", {"Path": str(self.draft)}))
+        mod = load(HOOK, "tier3_hook_c")
+        pay = self.payload("write_file", {"Path": str(self.draft), "Content": "x"})
+        self.assertEqual(mod.decide(pay, home=str(self.home), mode="file")["decision"], "allow")
+        self.assertEqual(mod.decide(pay, home=str(self.home), mode="body")["decision"], "deny")
+
+    def test_exit_plan_mode_is_allowed_inside_scope_only(self):
+        self.allow(self.tool("exit_plan_mode", {}))
+        self.allow(self.tool("exit_plan_mode", {"toolSummary": "x"}))
+        self.deny(self.tool("exit_plan_mode", {}, cwd="other", paths="other"))  # control: scope still applies
+        self.assertEqual(self.tool("exit_plan_mode", {}, cwd="ordinary", paths="ordinary"), {})
+
+
+class HookNonTier3(HookBase):
+    """Item 5: a workspace outside tier3-* must always get `{}`, whatever else is odd in the payload."""
+
+    def test_probe_namespace_worktree_always_gets_no_decision(self):
+        probe = self.home / "ai-workspace/worktrees/workflow_optimisation/q186-u0-probe"
+        probe.mkdir(parents=True)
+        base = self.payload("exit_plan_mode", {}, cwd=str(probe), paths=str(probe))
+        self.assertEqual(self.run_hook(base), {})
+        self.deny(self.run_hook(self.payload("exit_plan_mode", {}, cwd="other", paths="other")))  # control
+        for name, over in (("no cwd", {"cwd": None}), ("no paths", {"workspacePaths": None}),
+                           ("empty paths", {"workspacePaths": []}), ("nul in cwd", {"cwd": str(probe) + "/a\0b"}),
+                           ("nul in path", {"workspacePaths": [str(probe) + "/a\0b"]}),
+                           ("cwd int", {"cwd": 5}), ("paths dict", {"workspacePaths": {"a": 1}}),
+                           ("no tool call", {"toolCall": None}), ("slot absent", {"_slot": False})):
+            with self.subTest(name=name):
+                pay = dict(base)
+                if over.pop("_slot", True) is False:
+                    self.slot_path.unlink()
+                for k, v in over.items():
+                    pay.pop(k) if v is None else pay.__setitem__(k, v)
+                self.assertEqual(self.run_hook(pay), {})
+                self.write_slot()
+
+
+class HookLog(HookBase):
+    def log(self):
+        return self.home / ".local/state/orca/tier3-hook.log"
+
+    def test_each_call_appends_one_json_line_without_argument_values(self):
+        self.allow(self.cmd("pwd"))
+        self.deny(self.run_hook(self.payload("run_command", {"CommandLine": "rm SECRETVALUE", "Zeta": 1})))
+        self.assertEqual(self.run_hook(self.payload("run_command", {"CommandLine": "pwd"}, cwd="ordinary",
+                                                    paths="ordinary")), {})
+        text = self.log().read_text()
+        self.assertNotIn("SECRETVALUE", text)
+        rows = [json.loads(x) for x in text.splitlines()]
+        self.assertEqual([r["decision"] for r in rows], ["allow", "deny", "none"])
+        self.assertEqual(rows[1]["tool"], "run_command")
+        self.assertEqual(rows[1]["argKeys"], ["CommandLine", "Zeta"])
+        self.assertEqual(rows[0]["cwd"], str(self.wt))
+        self.assertIn("unknown argument key", rows[1]["reason"])
+        self.assertTrue(rows[0]["time"])
+
+    def plant(self, link, target):
+        link.symlink_to(target)
+        self.addCleanup(lambda: link.unlink() if link.is_symlink() else None)
+
+    def test_log_link_is_never_followed(self):
+        target = self.wt / "planted.txt"
+        self.log().parent.mkdir(parents=True, exist_ok=True)
+        self.plant(self.log(), target)
+        self.allow(self.cmd("pwd"))  # decision unaffected
+        self.assertFalse(target.exists())
+
+    def test_rotation_link_suppresses_the_append(self):
+        self.log().parent.mkdir(parents=True, exist_ok=True)
+        self.log().write_text("old\n")
+        self.plant(self.log().with_name("tier3-hook.log.1"), self.wt / "planted.txt")
+        self.allow(self.cmd("pwd"))
+        self.assertEqual(self.log().read_text(), "old\n")
+        self.assertFalse((self.wt / "planted.txt").exists())
+
+    def test_state_directory_link_is_never_followed(self):
+        state = self.log().parent
+        moved = state.with_name("orca-real")
+        state.rename(moved)
+        self.addCleanup(lambda: moved.rename(state) if moved.exists() else None)
+        self.plant(state, self.wt)
+        self.cmd("pwd")  # the slot moved with the directory, so the decision is deny; only the log matters here
+        self.assertFalse((self.wt / "tier3-hook.log").exists())
+
+    def test_ancestor_link_is_checked_before_mkdir(self):
+        local_state = self.home / ".local/state"
+        moved = local_state.with_name("state-real")
+        local_state.rename(moved)
+        self.addCleanup(lambda: moved.rename(local_state) if moved.exists() else None)
+        self.plant(local_state, self.wt)
+        self.cmd("pwd")
+        self.assertFalse((self.wt / "orca").exists())
+
+    def test_plain_log_control(self):
+        self.allow(self.cmd("pwd"))
+        self.assertTrue(self.log().is_file())
+        self.assertFalse(self.log().is_symlink())
+
+    def test_log_failure_never_changes_the_decision_and_large_log_rotates(self):
+        self.log().parent.joinpath("tier3-hook.log").mkdir()  # a directory: the write must fail
+        self.allow(self.cmd("pwd"))  # control: decision unaffected
+        self.deny(self.cmd("rm x"))
+        self.log().rmdir()
+        self.log().write_text("x" * (1024 * 1024 + 1))
+        self.allow(self.cmd("pwd"))
+        self.assertTrue(self.log().with_name("tier3-hook.log.1").exists())
+        self.assertLess(self.log().stat().st_size, 4096)
+        self.assertEqual(len(self.log().read_text().splitlines()), 1)
 
 
 # ---------------------------------------------------------------- U2b: fake Orca, release, dispatch, change-set
