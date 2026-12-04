@@ -1032,6 +1032,13 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **First step:** an inventory of every V1-only path with its consumer, so nothing V2 depends on is removed (for example shared helpers in `verify/10-env.sh`, digest pins, `derive-v2-config.py` inputs read from V1-era files).
 - **Threat model:** to be set at plan time (D41). Risk: high (verifier and plugin logic, digest pins). Route: lean, sliced under ~400 lines per unit.
 
+### Q187. Use quota before it resets: route repository questions and planning drafts (owner, 04/12/26)
+
+- **Status:** IN PROGRESS. Plan `docs/briefs/q187-plan.md`. Prerequisite: Q183 (done, `c64bf2c`).
+- **Goal:** prioritise the tools that will have quota left near their long-window reset (weekly: Claude,
+  Codex, Antigravity; monthly: OpenCode Go, Command Code). Owner chose option B: repository questions and
+  planning drafts, not implementer or review seats.
+
 ### Q183. Repo queries go to the master with evidence, routed by subscription headroom (owner, 28/11/26)
 
 - **Status 04/12/26:** U2 (roles) committed in the tracker. U1 `route` on `feat/q183-route` (`c9b77d0`, `cfa13fd`, `c64bf2c`); Codex D43 two rounds done, last finding (realpath) fixed by Tier 2 with a test; merged to `main` at `c64bf2c` (owner, 04/12/26). DONE. Plan `docs/briefs/q183-plan.md` r3.
