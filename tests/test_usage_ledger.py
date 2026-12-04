@@ -452,6 +452,96 @@ class Check(Case):
         self.run_cli("check", "--config", example, "--now", self.NOW)
 
 
+class QuotaCheck(Case):
+    NOW = "2026-12-04T12:00:00Z"
+    T = {"downgrade_at": 70, "skip_tier3_at": 90, "max_age_hours": 6}
+
+    def put(self, pct, ts="2026-12-04T11:00:00Z", sub="claude", window="5h"):
+        self.run_cli("report")  # creates the schema
+        c = sqlite3.connect(self.db)
+        try:
+            c.execute("insert into quota values ('s',?,?,?,?,null,null)", (sub, window, ts, pct))
+            c.commit()
+        finally:
+            c.close()
+
+    def qcheck(self, t=None, expect=0, **cfg):
+        qt = cfg.pop("quota_thresholds", {"claude": {"5h": t or self.T}})
+        return self.run_cli("check", "--config", self.config(quota_thresholds=qt, **cfg),
+                            "--now", self.NOW, expect=expect)
+
+    def test_states_at_the_boundaries(self):
+        for pct, expect, state in ((69.99, 0, "ok"), (70, 1, "downgrade-model"), (89.99, 1, "downgrade-model"),
+                                   (90, 2, "skip-tier3"), (100, 2, "skip-tier3")):
+            self.db.unlink(missing_ok=True)
+            self.put(pct)
+            out = self.qcheck(expect=expect)
+            self.assertEqual(out.split("\t")[:3], ["claude", "5h", state], out)
+            self.assertIn(f"{pct:g}% (sample 2026-12-04T11:00:00Z)", out)
+
+    def test_newest_sample_wins_over_an_older_higher_one(self):
+        self.put(95, ts="2026-12-04T09:00:00Z")
+        self.put(10, ts="2026-12-04T10:00:00.500Z")
+        self.assertEqual(self.qcheck().split("\t")[2], "ok")
+
+    def test_stale_or_missing_sample_is_unknown_and_never_blocks(self):
+        out = self.qcheck()  # no ledger rows at all
+        self.assertEqual(out.strip(), "claude\t5h\tunknown\tno recent sample")
+        self.put(99, ts="2026-12-04T05:59:00Z")  # 6h01m old
+        self.assertEqual(self.qcheck().strip(), "claude\t5h\tunknown\tno recent sample")
+        self.assertEqual(self.qcheck({**self.T, "max_age_hours": 7}, expect=2).split("\t")[2], "skip-tier3")
+
+    def test_sample_after_now_is_ignored(self):
+        self.put(99, ts="2026-12-04T12:00:01Z")
+        self.put(5, ts="2026-12-04T11:00:00Z")
+        self.assertEqual(self.qcheck().split("\t")[2], "ok")
+        self.db.unlink()
+        self.put(99, ts="2026-12-04T12:00:01Z")
+        self.assertEqual(self.qcheck().split("\t")[2], "unknown")
+
+    def test_invalid_config_values_exit_3(self):
+        bad = [{"downgrade_at": 0, "skip_tier3_at": 90, "max_age_hours": 6},
+               {"downgrade_at": 91, "skip_tier3_at": 90, "max_age_hours": 6},
+               {"downgrade_at": 70, "skip_tier3_at": 101, "max_age_hours": 6},
+               {"downgrade_at": 70, "skip_tier3_at": 90, "max_age_hours": 0},
+               {"downgrade_at": True, "skip_tier3_at": 90, "max_age_hours": 6},
+               {"downgrade_at": 70, "skip_tier3_at": 90, "max_age_hours": True},
+               {"downgrade_at": 70, "skip_tier3_at": float("inf"), "max_age_hours": 6},
+               {"downgrade_at": 70, "skip_tier3_at": 90, "max_age_hours": float("nan")},
+               {"downgrade_at": "70", "skip_tier3_at": 90, "max_age_hours": 6},
+               {"downgrade_at": 70, "skip_tier3_at": 90}]
+        for t in bad:
+            self.qcheck(t, expect=3)
+        self.qcheck(quota_thresholds={"claude": {"1d": self.T}}, expect=3)
+        self.qcheck(quota_thresholds=[], expect=3)
+        self.qcheck(quota_thresholds={"claude": []}, expect=3)
+
+    def test_underscore_keys_are_ignored(self):
+        self.qcheck(_note="x")
+
+    def test_exit_code_combines_token_and_quota_states(self):
+        tok = {"thresholds": Check.CFG["thresholds"]}
+        self.record("claude", "2", "2026-12-04T10:00:00Z", input="800")  # token state 1
+        self.put(95)  # quota state 2
+        out = self.qcheck(expect=2, **tok)
+        self.assertIn("claude\tdowngrade-model\t800/1000", out)
+        self.assertIn("claude\t5h\tskip-tier3", out)
+        self.db.unlink()
+        self.record("claude", "2", "2026-12-04T10:00:00Z", input="950")  # token state 2
+        self.put(10)
+        self.qcheck(expect=2, **tok)
+
+    def test_real_thresholds_file_loads_and_names_match_the_ledger(self):
+        path = SCRIPT.with_name("usage-ledger.thresholds.json")
+        cfg = json.loads(path.read_text())
+        subs = {"claude", "openai", "opencode-go", "opencode-cc", "antigravity", "antigravity-3p"}
+        self.assertEqual(set(cfg["quota_thresholds"]), subs)
+        for sub, windows in cfg["quota_thresholds"].items():
+            self.assertTrue(set(windows) <= {"5h", "7d", "month"} and {"5h", "7d"} <= set(windows), sub)
+        out = self.run_cli("check", "--config", path, "--now", self.NOW)
+        self.assertEqual(out.count("unknown"), sum(len(w) for w in cfg["quota_thresholds"].values()))
+
+
 class Migration(Case):
     def legacy(self, version=1):
         c = sqlite3.connect(self.db)

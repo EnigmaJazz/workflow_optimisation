@@ -1,0 +1,87 @@
+{
+  "_note": "Quota percentages reported by each provider; measured baseline 23/11-03/12/26 (Q120 U4b)",
+  "quota_thresholds": {
+    "claude": {
+      "5h": {
+        "downgrade_at": 70,
+        "skip_tier3_at": 90,
+        "max_age_hours": 6
+      },
+      "7d": {
+        "downgrade_at": 70,
+        "skip_tier3_at": 90,
+        "max_age_hours": 24
+      }
+    },
+    "openai": {
+      "5h": {
+        "downgrade_at": 70,
+        "skip_tier3_at": 90,
+        "max_age_hours": 6
+      },
+      "7d": {
+        "downgrade_at": 70,
+        "skip_tier3_at": 90,
+        "max_age_hours": 24
+      }
+    },
+    "opencode-go": {
+      "5h": {
+        "downgrade_at": 70,
+        "skip_tier3_at": 90,
+        "max_age_hours": 6
+      },
+      "7d": {
+        "downgrade_at": 70,
+        "skip_tier3_at": 90,
+        "max_age_hours": 24
+      },
+      "month": {
+        "downgrade_at": 80,
+        "skip_tier3_at": 95,
+        "max_age_hours": 24
+      }
+    },
+    "opencode-cc": {
+      "5h": {
+        "downgrade_at": 70,
+        "skip_tier3_at": 90,
+        "max_age_hours": 6
+      },
+      "7d": {
+        "downgrade_at": 70,
+        "skip_tier3_at": 90,
+        "max_age_hours": 24
+      },
+      "month": {
+        "downgrade_at": 80,
+        "skip_tier3_at": 95,
+        "max_age_hours": 24
+      }
+    },
+    "antigravity": {
+      "5h": {
+        "downgrade_at": 70,
+        "skip_tier3_at": 90,
+        "max_age_hours": 6
+      },
+      "7d": {
+        "downgrade_at": 70,
+        "skip_tier3_at": 90,
+        "max_age_hours": 24
+      }
+    },
+    "antigravity-3p": {
+      "5h": {
+        "downgrade_at": 70,
+        "skip_tier3_at": 90,
+        "max_age_hours": 6
+      },
+      "7d": {
+        "downgrade_at": 70,
+        "skip_tier3_at": 90,
+        "max_age_hours": 24
+      }
+    }
+  }
+}

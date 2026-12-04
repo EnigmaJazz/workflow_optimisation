@@ -1043,6 +1043,31 @@ def die(msg):
     sys.exit(3)
 
 
+QUOTA_WINDOWS = ("5h", "7d", "month")
+
+
+def finite_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def validate_quota_thresholds(qt):
+    if not isinstance(qt, dict):
+        raise ValueError("quota_thresholds must be an object")
+    for sub, windows in qt.items():
+        if sub.startswith("_"):
+            continue
+        if not isinstance(windows, dict):
+            raise ValueError(f"{sub}: windows must be an object")
+        for window, t in windows.items():
+            if window not in QUOTA_WINDOWS or not isinstance(t, dict):
+                raise ValueError(f"{sub}: window must be one of {QUOTA_WINDOWS}")
+            d, k, h = (t.get(x) for x in ("downgrade_at", "skip_tier3_at", "max_age_hours"))
+            if not all(finite_number(v) for v in (d, k, h)):
+                raise ValueError(f"{sub} {window}: downgrade_at, skip_tier3_at, max_age_hours must be finite numbers")
+            if not 0 < d <= k <= 100 or h <= 0:
+                raise ValueError(f"{sub} {window}: need 0 < downgrade_at <= skip_tier3_at <= 100 and max_age_hours > 0")
+
+
 def load_config(path):
     if not path:
         return {}
@@ -1054,6 +1079,7 @@ def load_config(path):
                 raise ValueError(f"{sub}: unit must be tokens|calls; limit and window_hours must be positive")
             if not 0 < t["downgrade_at"] <= t["skip_tier3_at"] <= 1:
                 raise ValueError(f"{sub}: need 0 < downgrade_at <= skip_tier3_at <= 1")
+        validate_quota_thresholds(cfg.get("quota_thresholds", {}))
     except (OSError, ValueError, KeyError, TypeError) as e:
         die(f"bad config {path}: {e!r}")
     return cfg
@@ -1103,6 +1129,20 @@ def check(db, a):
         state = 2 if frac >= t["skip_tier3_at"] else 1 if frac >= t["downgrade_at"] else 0
         worst = max(worst, state)
         print(f"{sub}\t{STATES[state]}\t{used}/{t['limit']} {t['unit']} in {t['window_hours']}h")
+    for sub, windows in sorted(cfg.get("quota_thresholds", {}).items()):
+        if sub.startswith("_"):
+            continue
+        for window, t in sorted(windows.items()):
+            samples = [(parse_ts(ts), ts, pct) for ts, pct in db.execute(
+                "SELECT ts, used_pct FROM quota WHERE subscription=? AND window=?", (sub, window))]
+            samples = [x for x in samples if x[0] <= now]  # parsed, not string-compared: ts formats differ
+            if not samples or now - max(samples)[0] > timedelta(hours=t["max_age_hours"]):
+                print(f"{sub}\t{window}\tunknown\tno recent sample")
+                continue
+            _, ts, pct = max(samples)
+            state = 2 if pct >= t["skip_tier3_at"] else 1 if pct >= t["downgrade_at"] else 0
+            worst = max(worst, state)
+            print(f"{sub}\t{window}\t{STATES[state]}\t{pct:g}% (sample {ts})")
     return worst
 
 
