@@ -1924,6 +1924,30 @@ class Route(Case):
         self.put("claude", 10)  # positive control: a current ledger still routes
         self.assertEqual(self.route()[0], "claude")
 
+    def test_route_reads_the_kernel_resolved_ledger_and_refuses_a_future_schema(self):
+        self.put("claude", 10)
+        (self.tmp / "state" / "run").mkdir(parents=True)
+        self.db.rename(self.tmp / "state" / "ledger.sqlite")
+        (self.tmp / "work").mkdir()
+        (self.tmp / "work" / "current").symlink_to(self.tmp / "state" / "run")
+        decoy = sqlite3.connect(self.tmp / "work" / "ledger.sqlite")  # what a lexical fold of ".." would open
+        decoy.execute("create table quota (source,subscription,window,ts,used_pct,resets_at,cap_usd)")
+        decoy.commit()
+        decoy.close()
+        env = {"USAGE_LEDGER_DB": f"{self.tmp}/work/current/../ledger.sqlite"}
+        with mock.patch.dict(os.environ, env):
+            p = subprocess.run([sys.executable, str(SCRIPT), "route", "--config", str(self.cfg()), "--now", self.NOW],
+                               capture_output=True, text=True, env={**os.environ})
+        self.assertIn("choice claude", p.stdout, p.stderr)
+        c = sqlite3.connect(self.tmp / "state" / "ledger.sqlite")
+        c.execute("PRAGMA user_version=999")
+        c.commit()
+        c.close()
+        with mock.patch.dict(os.environ, env):
+            p = subprocess.run([sys.executable, str(SCRIPT), "route", "--config", str(self.cfg()), "--now", self.NOW],
+                               capture_output=True, text=True, env={**os.environ})
+        self.assertEqual(p.returncode, 3, p.stderr)
+
     def test_antigravity_or_unknown_pool_is_a_bad_config(self):
         self.put("antigravity", 0, window="5h")
         for pools in ({**self.POOLS, "antigravity": {"members": ["antigravity"]}}, {"other": {"members": ["claude"]}}):

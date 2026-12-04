@@ -150,9 +150,10 @@ def connect():
 
 def connect_read_only():
     """For `route`: never create, migrate or write the ledger. A missing ledger or quota table reads as empty."""
-    path = os.environ.get("USAGE_LEDGER_DB") or os.path.expanduser("~/.local/state/usage-ledger/ledger.sqlite")
+    # realpath, not abspath: resolve "link/.." the way the kernel does, so the checked and opened file agree
+    path = os.path.realpath(os.environ.get("USAGE_LEDGER_DB") or os.path.expanduser("~/.local/state/usage-ledger/ledger.sqlite"))
     if os.path.exists(path):
-        db = sqlite3.connect(Path(os.path.abspath(path)).as_uri() + "?mode=ro", uri=True)
+        db = sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True)
         if db.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:
             db.close()
             raise LedgerError("future ledger schema version")
