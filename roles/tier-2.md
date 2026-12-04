@@ -80,6 +80,14 @@ Threat model: accidental breach of Antigravity terms section 6 (a)-(c), a Tier 3
 repository worktree, and quota exhaustion. Out of scope: hostile actors, a compromised account, multi-user use.
 Live use starts only after the owner has passed S8 of `docs/specs/q186-spec.md`.
 
+0. **Choose the drafter (Q187, owner 04/12/26).** Run `usage_ledger.py route --task plan --json` (paths as in
+   "Repository questions"). Take the pools in its `ranked` list only, in order:
+   - `antigravity`: follow steps 1-7 below. If a D42 check refuses (slot in use, S8 not passed), take the next pool.
+   - `codex`: a Run-bound Codex worker writes the independent draft from the same brief (step 3 rules). If the
+     Codex slot is in use, take the next pool.
+   - `claude`: a Claude subagent writes the independent draft from the same brief.
+   If `ranked` is empty or every pool refuses, write no independent draft. Your own plan and the D1 Codex
+   plan review do not change.
 1. **Classify.** Skip a change the owner marked routine. Skip it if the owner already started the draft (Tier 1
    names the path). One dispatch is one bounded planning task; never loop, pool or run a second worker.
 2. **Independent worktree.** Create `~/ai-workspace/worktrees/<repo>/tier3-<name>` at the change's base commit
@@ -164,6 +172,7 @@ needs more than a quick lookup.
 1. Answer tracker-repo questions and quick lookups (one known file, under about 5 reads) with your own reads.
 2. For other repository questions, run
    `python3 ~/ai-workspace/workflow_optimisation-main/scripts/usage_ledger.py route --config ~/ai-workspace/workflow_optimisation-main/scripts/usage-ledger.thresholds.json`.
+   `route` first gives quota that would expire at its long-window reset (Q187); then the most headroom.
    Use the route of the chosen pool:
    - `opencode`: the repository's retained OpenCode master, through `dispatch-worker.sh --terminal`.
    - `codex`: a Run-bound Codex worker.
