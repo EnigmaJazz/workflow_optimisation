@@ -20,7 +20,7 @@ a compromised account, other local users.
 
 ## U1: `usage_ledger.py route` (code, about 180 lines with tests)
 
-Revision r2 (Codex round 1 `msg_504acd7358c1`). A new read-only subcommand:
+Revision r3 (Codex round 1 `msg_504acd7358c1`, round 2 `msg_4ddd493c049c`; r3 fixes by Tier 2, no third round, D43). A new read-only subcommand:
 `route --config <thresholds> [--now T] [--json]`.
 
 1. **Pools map to one route each** (config key `route_pools`, in `usage-ledger.thresholds.json`):
@@ -34,13 +34,15 @@ Revision r2 (Codex round 1 `msg_504acd7358c1`). A new read-only subcommand:
    A test checks that the configured `opencode` model and members match the live V2 agent model and the proxy
    registry backends for that model (read-only, skipped with a reason when the files are absent).
 2. **Window state at reset.** For each configured window take the newest sample with `ts <= now` (as `check`).
-   If its `resets_at` is not null and `resets_at <= now`, the window has reset: used 0, state ok.
-   Otherwise, if the sample is older than `max_age_hours`, the window is unknown. Else use `used_pct`.
+   If the sample is older than `max_age_hours`, the window is unknown, whatever its `resets_at` says (r3: a
+   week-old 5 h sample proves nothing about the current window). Else, if its `resets_at` is not null and
+   `resets_at <= now`, the window has reset since a fresh sample: used 0, state ok. Else use `used_pct`.
 3. **Subscription.** A subscription is known only when every configured window is known. Its headroom is
    `100 - max(used_pct)` over its windows; its state is the worst window state. One missing window makes the
    whole subscription unknown (a fresh 5 h reading does not prove weekly headroom).
-4. **Pool.** Eligible members are known and not skip-tier3. Pool headroom is the largest eligible member
-   headroom. A pool with no eligible member is not eligible. The `opencode` pool is not eligible in peak hours
+4. **Pool.** Eligible members are known and not skip-tier3. Pool headroom is the smallest eligible member
+   headroom (r3: the proxy keeps a session pinned to its backend, so the question may run on either member;
+   rank the worst case, not the best). A pool with no eligible member is not eligible. The `opencode` pool is not eligible in peak hours
    (`peak_hours` config: UTC hour ranges and weekdays, the owner rule's numbers).
 5. **Choice.** Among eligible pools, the largest headroom wins. Ties go to `opencode`, then `codex`. State is
    not a rank key: downgrade-model is eligible.
@@ -48,8 +50,10 @@ Revision r2 (Codex round 1 `msg_504acd7358c1`). A new read-only subcommand:
    answers from its own reads with no subagent, or holds the question and tells the owner.
 7. Output: one line per pool, `pool eligible headroom reason`, then `choice <pool|none>`. `--json` gives the
    same data. Exit 0 when a choice exists.
-8. Tests first: Go 97 and cc 54 with the master model on both gives opencode eligible with headroom 46; the
-   same samples with a Go-only member list give opencode not eligible; a sample past `resets_at` counts as 0;
+8. Tests first: Go 97 and cc 54 with the master model on both gives opencode eligible with headroom 46 (cc only; Go is skip-tier3); the
+   same samples with a Go-only member list give opencode not eligible; Go 60 and cc 79 used gives opencode
+   headroom 21, so codex at 71 used (29) wins (retained-pin case); a sample older than `max_age_hours` with a
+   past `resets_at` is unknown; a sample past `resets_at` counts as 0;
    a missing weekly window makes the subscription unknown; 79% opencode against 71% codex picks codex;
    peak hours remove opencode; ties; `choice none` with exit 2; the real config loads and passes the
    live-match test.
