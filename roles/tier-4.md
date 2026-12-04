@@ -34,7 +34,13 @@ recheck, examine only the listed blockers; a new finding blocks only if it is a 
 
 ## May
 
-- Explore with the Codex `search` or `grep` agent (model `gpt-6-luna`, set in `~/.codex/agents/`); if neither is available, explore inline, never on a Sol subagent.
+- Explore with the Codex `search` or `grep` agent (model `gpt-6-luna`, set in `~/.codex/agents/`); if neither is available, explore inline, never on a Sol subagent. Use this for the files named in the brief and quick lookups only; send other repository questions to Tier 2 (Q183).
+
+## Repository questions (Q183)
+
+If a review needs a repository question answered beyond the files in the brief, ask Tier 2 through the `ask`
+channel. Tier 2 routes it (`roles/tier-2.md` "Repository questions") and returns claims with `file:line`
+evidence that Tier 2 has checked on the relevant code path.
 
 ## Must not
 

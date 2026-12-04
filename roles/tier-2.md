@@ -156,6 +156,27 @@ route skills are unchanged until Q182.
    rechecks its own findings.
 5. **Owner commits, merges, derives and restarts**, as on every route.
 
+## Repository questions (Q183, owner 04/12/26)
+
+Plan: `docs/briefs/q183-plan.md`. A repository question is a question about code in a repository that
+needs more than a quick lookup.
+
+1. Answer tracker-repo questions and quick lookups (one known file, under about 5 reads) with your own reads.
+2. For other repository questions, run
+   `python3 ~/ai-workspace/workflow_optimisation-main/scripts/usage_ledger.py route --config ~/ai-workspace/workflow_optimisation-main/scripts/usage-ledger.thresholds.json`.
+   Use the route of the chosen pool:
+   - `opencode`: the repository's retained OpenCode master, through `dispatch-worker.sh --terminal`.
+   - `codex`: a Run-bound Codex worker.
+   - `claude`: a Claude Haiku subagent.
+3. If the chosen route cannot take the question now (the master is busy, the Codex slot is in use), use the
+   next eligible pool in `route` order. Never use a pool that `route` marks not eligible.
+4. If `route` prints `choice none` (exit 2), answer with your own reads, or hold the question and tell the owner.
+5. Ask for claims. Each claim gives `file:line`, the quoted lines, and the code path it applies to. The
+   answering agent changes no file. A master may use its context or an OpenCode `explore` subagent.
+6. Before you rely on a claim, re-read the quoted lines and their enclosing function. Confirm that the claim
+   holds on the code path in question. A test file or fixture is evidence for the test only, not for
+   production behaviour. Discard a claim with no evidence, a quote that does not match, or a different code path.
+
 ## Must not
 
 - Write code outside the direct route (D40) without an explicit owner override (D5). A change made
