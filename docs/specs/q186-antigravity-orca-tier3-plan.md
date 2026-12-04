@@ -1,0 +1,63 @@
+# Q186 initial plan r1: Antigravity called through Orca as Tier 3 planner
+
+Status: initial plan (Tier 2, 04/12/26). Owner approved the direction 04/12/26: "Yes, and i think we
+should be able to use orca to call antigravity, which will allow us to use tier3 parallel planning and
+hopefully reduce the multiple review and fix cycles".
+
+## Goal
+
+Tier 2 dispatches Antigravity through Orca, bound to the Run, to write an independent plan draft
+(D39) in parallel with the Tier 2 plan. Tier 2 compares the two plans (D17) before the plan goes to
+review. The aim is fewer Codex review and fix rounds per change.
+
+## Evidence that started this
+
+- Google Antigravity Additional Terms of Service, section 6 (read 04/12/26, tracker Q139 "Terms
+  update"). Permitted: the unmodified harness "calling it as a tool or subagent from another harness",
+  and the CLI in headless mode. Prohibited: (a) Antigravity credentials outside the official runtime;
+  (b) a modified runtime, or the harness used as a raw model proxy; (c) entitlements shared across users.
+- `orca agent installed` lists `antigravity` as a supported agent ID (04/12/26).
+- `agy` 04/12/26 has `--print`, `--mode plan`, `--output-format json`, `--json-schema`, `--model`,
+  `--agent` and an `acp` server.
+- Review cost today: Q184 S3a needed four Codex rounds (CHANGES REQUIRED x3, then APPROVE); Q178
+  spec reached r9; the S2A-4b-2b-3b plan r1 failed Codex review with seven blockers (04/12/26).
+
+## Threat model (D41)
+
+In scope: accidental breach of section 6 (a) to (c) that suspends Antigravity access; an Antigravity
+worker that writes into a repository worktree; quota exhaustion that stops owner-driven Tier 1 work.
+Out of scope: hostile actors, a compromised Google account, multi-user use, prompt injection through
+repository content beyond the normal review route.
+
+## Rules this changes (owner decisions to record)
+
+| Rule | Today | Proposed |
+|---|---|---|
+| D4 | Tier 3 cannot be delegated to; the owner enters the prompt | Tier 2 may dispatch Tier 3 through Orca with the unmodified `agy` |
+| D38 constraint | Nothing starts a turn in Tier 1 Antigravity | Kept for the owner-driven Tier 1 session. Tier 3 workers are separate sessions |
+| D39 | Tier 1 starts the Antigravity draft | Tier 2 dispatches the draft when it receives a non-routine change; Tier 1 may still do it |
+| Memory `antigravity-owner-pastes-prompt` | Owner pastes every prompt | Applies to Tier 1 only |
+
+## Units
+
+| Unit | Content | Size | Gate |
+|---|---|---|---|
+| U0 probe | One Run-bound `worker-start --agent antigravity` in a scratch worktree with a short planning brief. Record: the command Orca runs (flags, model, mode), whether the spec arrives, whether the worker can call `orca orchestration worker_done` and `ask`, whether it writes outside the draft path, terminal state at the end, and how release works | Probe only | Tier 2 reads the result |
+| U1 policy | New decision D42; amend D4, D38 and D39 rows, tier rows 1 to 3, `roles/tier-1.md`, `roles/tier-2.md`, `roles/README.md`; new `roles/tier-3.md` (read-only, plan mode, draft path `~/orca/plan-drafts/<repo>/<change-id>.md`, draft format, `worker_done`, no edits, no `--dangerously-skip-permissions`) | ~200 doc lines | Codex review against this plan |
+| U2 tooling | `scripts/dispatch-worker.sh`: prepend `roles/tier-3.md` for `--agent antigravity`, as for Codex. `scripts/release-settled-workers.py`: release settled Antigravity workers (one-shot). `~/.claude/hooks/opencode-peak.py`: exempt `--agent antigravity` (it is not OpenCode). Update the two Antigravity memory files | ~80 lines | Tests for the script changes; hook check with a positive control |
+| U3 trial | Run the parallel draft on the next two non-routine changes. Record Codex rounds per plan in `ROUTER-LOG.md` and compare with the recent rounds above | Measurement | Owner reads the result and keeps or drops the step |
+
+## Constraints
+
+- Run the unmodified `agy` only. Never extract or reuse its credentials, and never call it in a loop as a
+  model backend: each dispatch is one whole planning task.
+- Tier 3 workers read the repository and write only the draft file. Prefer `--mode plan`. If Orca cannot
+  pass the mode, the brief and `roles/tier-3.md` carry the rule and Tier 2 checks the worktree is clean.
+- Tier 2 waits at most 30 minutes for the draft (D39 point 2); a late draft is advice.
+- Routine changes skip the draft (D39 point 3).
+
+## Open points for U0 to settle
+
+1. Does Orca's `antigravity` launch accept a Run-bound `--spec`, and does the worker report `worker_done`?
+2. Does Orca pass a model or mode, and can Tier 2 set them?
+3. Does the draft step reduce review rounds? Only U3 answers this.

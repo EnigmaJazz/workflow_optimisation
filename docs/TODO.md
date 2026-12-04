@@ -41,6 +41,7 @@ Default route is lean (`roles/tier-2.md`).
 - **Queued behind Q178:** Q179 (version pinning), Q182 (lean as deployed default, needs evidence).
 - **V1 removal:** Q184 (inventory first; absorbs Q143).
 - **Communication:** Q185 (STE and quiet reporting, after Q184 S1a U2 dispatch).
+- **Planning:** Q186 (Antigravity through Orca as Tier 3 planner; U0 probe after 10:00 UTC 04/12/26).
 - **After Q120 thresholds:** Q183 (repo queries to the master, routed by subscription headroom).
 - **Triaged 28/11/26 (owner approved):** 29 items merged into Q182, 20 closed (advisor lane, finished
   upgrades, V1-only, adopted or deployed); bodies in `docs/TODO-DONE.md`. Q132 (Gemini lens) runs on
@@ -1005,6 +1006,14 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Owner requirement:** once versions are pinned, hold regular maintenance sessions that review and apply updates across OpenCode V2, every plugin and gentle-ai, together with any changes our setup needs (config, relay, installer, derive-v2-config, docs), so important new features are not missed.
 - **Done means:** (1) exact versions pinned in workflow `global-config/opencode.json` and carried by `derive-v2-config.py`; `"automations": false` unless the owner opts in; (2) a recurring maintenance schedule agreed with the owner (cadence, trigger, which session runs it), each session producing a short report: release notes read, binary/types diffs for the hooks and APIs we depend on (subagent report gate, session create, tool editor, permission.assert, context and model.request hooks), magic-context and gentle-ai contract checks, a proposed upgrade set with risk, owner-run commands; (3) a checklist doc in the tracker that each session follows; (4) the first session run and recorded. Coordinate with the workflow session (shared gentle-ai and OpenCode).
 - **Inputs:** 2026-11-23 OpenCode 2.4.0/2.4.1 review (`~/orca/STATE-sandbox.md`); Q178 probe (`docs/specs/q178-probe/`) as the template for live host checks.
+
+### Q186. Antigravity called through Orca as Tier 3 parallel planner (owner, 04/12/26)
+
+- **Status:** INITIAL PLAN r1 (04/12/26): `docs/specs/q186-antigravity-orca-tier3-plan.md`. Owner, verbatim: "Yes, and i think we should be able to use orca to call antigravity, which will allow us to use tier3 parallel planning and hopefully reduce the multiple review and fix cycles".
+- **Source:** Antigravity terms section 6 (Q139 "Terms update"); `orca agent installed` lists `antigravity`.
+- **Units:** U0 Run-bound probe; U1 policy (D42; D4, D38, D39, roles, new `roles/tier-3.md`); U2 tooling (dispatch, release, peak-hours hook exemption, memory files); U3 trial on two non-routine changes, Codex rounds recorded in `ROUTER-LOG.md`.
+- **Blocker for U0 now:** `~/.claude/hooks/opencode-peak.py` blocks every non-Codex dispatch in peak hours, `antigravity` included. U2 exempts it; until then U0 runs off-peak.
+- **Prerequisites:** none.
 
 ### Q185. ASD-STE100 and quiet reporting across all tiers (owner, 29/11/26)
 
