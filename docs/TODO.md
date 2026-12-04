@@ -1034,7 +1034,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q187. Use quota before it resets: route repository questions and planning drafts (owner, 04/12/26)
 
-- **Status 05/12/26:** U2 (roles) committed. U1 on `feat/q187-use-before-reset` (`e0f0aff`, `96aa429`, last fix); Codex D43 two rounds done, last findings fixed by Tier 2 with tests; awaiting owner merge. Plan `docs/briefs/q187-plan.md` r3.
+- **Status 05/12/26:** U2 (roles) committed. U1 on `feat/q187-use-before-reset` (`e0f0aff`, `96aa429`, last fix); Codex D43 two rounds done, last findings fixed by Tier 2 with tests; merged to `main` at `ad7962b` (owner, 05/12/26). Live `route --task plan` chose `antigravity`. DONE. Plan `docs/briefs/q187-plan.md` r3.
 - **Goal:** prioritise the tools that will have quota left near their long-window reset (weekly: Claude,
   Codex, Antigravity; monthly: OpenCode Go, Command Code). Owner chose option B: repository questions and
   planning drafts, not implementer or review seats.
