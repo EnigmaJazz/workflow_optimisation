@@ -72,7 +72,8 @@ a compromised account, other local users.
      gate. If D42 refuses, take the next pool.
    - `codex`: a Codex worker writes the draft. If the Codex slot is in use, take the next pool.
    - `claude`: a Claude subagent writes the draft.
-   If no pool can take the draft (none eligible, or all refused), Tier 2 writes it in its own session.
+   If no pool can take the draft (none eligible, or all refused), no independent draft is written: Tier 2
+   always writes its own plan (D42 step 2), so the draft is extra advice, not a required step.
    The D1 Codex plan review is unchanged: review is not a planning draft.
 
 ## Out of scope
