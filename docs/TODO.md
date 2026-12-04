@@ -32,7 +32,7 @@ Default route is lean (`roles/tier-2.md`).
 - **Critical path, native review (sandbox Tier 2 owns):** Q178 remaining slices, then S2a
   activation and the workflow S2w merge (`a1376d3`). Unblocks Q176 merge, Q90-D1 U1b, Q108.
 - **Ready in the sandbox repo:** Q174 (Q108 S0), then Q175 (Q108 S1); then Q108 W1 merges.
-- **Due 29/11/26:** Q120 baseline week ends; set thresholds, then `docs/q120-u4b`.
+- **Q120 done 04/12/26:** U4b merged (`9d90666`): Antigravity quota source and quota-percentage thresholds.
 - **Workflow repo, open and small:** Q12 (recheck on V2 workers), Q62, Q68, Q70, Q118; Q10.2-.4 (recheck first).
 - **Partial, finish or park:** Q42 (fork adapter), Q87 (live activation), Q126 (verifier check),
   Q139 (D38 edits), Q101 with Q120-Q125 (Track A), Q73 (after Q178), Q102, Q103, Q110, Q111, Q121-Q123, Q134.
@@ -812,6 +812,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q120. Usage ledger and one-week baseline per subscription (Track A; D6, D25, OPEN-14)
 
+- **Status 04/12/26: DONE.** U4b merged to `main` at `9d90666` (owner): `agy /usage` quota source, `quota_thresholds` in `check`, `scripts/usage-ledger.thresholds.json` (70/90; month 80/95). Codex D43 two rounds, APPROVE `msg_2fc4dde9487a`. Carried non-blocking: `.15g` display for a float just under a threshold; symlink test uses an absolute path.
 - **Reconciled 28/11/26 (git-checked):** Code merged (`d57becb`). Baseline week ends 29/11/26; then set thresholds. `docs/q120-u4b` pending.
 - **Status:** CODE MERGED (2026-11-20, U1-U4a at `d57becb`); live baseline week 2026-11-23..29 pending, thresholds wait for it. Worktree `~/ai-workspace/worktrees/workflow_optimisation/q120-usage-ledger`, branch `feat/q120-usage-ledger` from workflow `main` `cd0f84d`. Steps: Tier 2 initial plan with Opus review (advisor ladder trigger 3), Codex spec (D1), then a workflow master. Was: IN PROGRESS (2026-11-20, owner: "progressing with q120"); was: PLANNED. **Prerequisites:** none. **Source:** owner, 2026-11-08.
 - **Description:** Metering first (D6 makes feasibility a gate). Build the ledger in `workflow_optimisation`, capture a one-week baseline (7 consecutive local dates) per subscription, and feed the numbers to Q103 and Q112.
@@ -1033,7 +1034,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q183. Repo queries go to the master with evidence, routed by subscription headroom (owner, 28/11/26)
 
-- **Status:** PLANNED. Prerequisite: Q120 thresholds (baseline week ends 29/11/26).
+- **Status:** PLANNED. Prerequisite met: Q120 thresholds merged (`9d90666`, 04/12/26).
 - **Goal:** Tier 2 and Tier 4 stop searching code with Claude or Codex subagents by default. A repository
   question goes to that repository's retained OpenCode master. It answers from its own context, or through an
   OpenCode `explore` subagent, as claims each with `file:line` evidence; Tier 2 re-reads only the quoted
