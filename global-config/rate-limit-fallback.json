@@ -11,6 +11,15 @@
   "agentFallbackModels": {
     "frontend-apply": [
       {
+        "providerID": "opencode-go",
+        "modelID": "deepseek-v4.1-flash@worker",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      },
+      {
         "providerID": "deepseek",
         "modelID": "deepseek-flash",
         "variant": "high",
