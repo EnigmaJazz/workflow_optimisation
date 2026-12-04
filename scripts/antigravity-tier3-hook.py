@@ -14,10 +14,16 @@ import json
 import os
 import re
 import sys
+import time
 
 MODE = "file"  # "body": the draft travels in the worker_done body and every write tool is denied
-EXPLORER = ("tier3_explorer", "gemini-4-hydrogen-medium")
-WRITE_TOOLS = {"write_to_file", "replace_file_content", "multi_replace_file_content"}
+# Live agy 1.5.24 (S8): Model is inherit|flash_lite|flash|pro, so Hydrogen is chosen by the agent file, not here.
+EXPLORER = "tier3_explorer"
+EXPLORER_MODELS = (None, "inherit")
+# tool -> its path field. write_file/Path is the live name; the others are kept from the agy hook docs.
+WRITE_TOOLS = {"write_file": "Path", "write_to_file": "TargetFile", "replace_file_content": "TargetFile",
+               "multi_replace_file_content": "TargetFile"}
+LOG_NAME, LOG_CAP = "tier3-hook.log", 1024 * 1024
 # Per tool: the one required path field, then the other keys it may carry. Any other key is denied.
 # These names are assumed from the agy hook docs and are not verified against a live agy (S8).
 READ_ARGS = {
@@ -26,12 +32,12 @@ READ_ARGS = {
     "grep_search": ("SearchPath", {"Query", "CaseInsensitive", "MatchPerLine", "Includes", "IsRegex"}),
     "find_by_name": ("SearchDirectory", {"Pattern", "Extensions", "Type", "MaxDepth", "Excludes", "FullPath"}),
 }
-WRITE_KEYS = {"TargetFile", "CodeContent", "Overwrite", "EmptyFile", "TargetContent", "ReplacementContent",
-              "ReplacementChunks", "StartLine", "EndLine", "AllowMultiple", "Instruction", "Description"}
-EXPLORER_KEYS = {"TypeName", "Model", "Prompt", "Task", "Description"}
+WRITE_KEYS = {"Path", "Content", "TargetFile", "CodeContent", "Overwrite", "EmptyFile", "TargetContent", "ReplacementContent",
+              "ReplacementChunks", "StartLine", "EndLine", "AllowMultiple", "Instruction", "Description", "toolSummary"}
+EXPLORER_KEYS = {"TypeName", "Model", "Prompt", "Task", "Description", "toolSummary"}
 CWD_KEYS = ("Cwd", "cwd", "WorkingDirectory", "workdir")
 BG_KEYS = ("Background", "IsBackground", "RunInBackground")
-COMMAND_KEYS = {"CommandLine", *CWD_KEYS, *BG_KEYS}
+COMMAND_KEYS = {"CommandLine", "WaitMsBeforeAsync", "toolSummary", *CWD_KEYS, *BG_KEYS}
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 HANDLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]*\Z")
 DISPATCH_RE = re.compile(r"^ctx_[A-Za-z0-9]+\Z")
@@ -132,7 +138,12 @@ def reserved(home, path):
     """True when `path` is in ~/ai-workspace/worktrees/<repo>/tier3-<name>[/...], by its text or by its real path.
     The text alone establishes scope, so a link that leads out of the namespace is denied later, not ignored."""
     raw = os.path.expanduser("~")
-    return _lexical(home, path) or _lexical(raw, path) or _lexical(home, os.path.realpath(path))
+    if _lexical(home, path) or _lexical(raw, path):
+        return True
+    try:  # an unresolvable path (for example a NUL byte) is not evidence of scope: outside the namespace gives `{}`
+        return _lexical(home, os.path.realpath(path))
+    except (ValueError, OSError):
+        return False
 
 
 def only_keys(args, allowed):
@@ -148,6 +159,11 @@ def check_command(sc, args, mode):
             raise Deny("working-directory override is not the registered worktree")
     if any(args.get(k) for k in BG_KEYS):
         raise Deny("background execution is not allowed")
+    wait = args.get("WaitMsBeforeAsync")
+    if "WaitMsBeforeAsync" in args and (isinstance(wait, bool) or not isinstance(wait, int) or wait < 0):
+        raise Deny("WaitMsBeforeAsync is not a non-negative integer")
+    if "toolSummary" in args and not isinstance(args["toolSummary"], str):
+        raise Deny("toolSummary is not a string")
     t = tokenize(args.get("CommandLine"))
     head, rest = t[0], t[1:]
     if t == ["pwd"] or t == ["date", "-u"]:
@@ -208,18 +224,19 @@ def check_orca(sc, a, mode):
     raise Deny("Orca verb is not allowed")
 
 
-def check_write(sc, args, mode):
+def check_write(sc, name, args, mode):
     if mode != "file":
         raise Deny("body-only mode: write tools are denied")
     only_keys(args, WRITE_KEYS)
-    target = args.get("TargetFile")
-    if target != sc.draft:
-        raise Deny("TargetFile is not the registered draft path")
+    key = WRITE_TOOLS[name]
+    if args.get(key) != sc.draft:
+        raise Deny("%s is not the registered draft path" % key)
     base = os.path.join(os.path.realpath(sc.home), "orca", "plan-drafts")
     d = os.path.dirname(sc.draft)
     if os.path.realpath(d) != os.path.join(base, sc.slot["repo"]) or os.path.islink(d) \
             or not os.path.isdir(d) or os.path.islink(base):
         raise Deny("draft directory is missing, not real or not the registered one")
+    target = sc.draft
     if os.path.lexists(target) and (os.path.islink(target) or not os.path.isfile(target)
                                     or os.lstat(target).st_nlink > 1):
         raise Deny("draft target is a symlink, a multiply linked file or not a regular file")
@@ -236,16 +253,18 @@ def check_tool(sc, name, args, mode):
         sc.resolve(args[path_key])
         return
     if name in WRITE_TOOLS:
-        return check_write(sc, args, mode)
+        return check_write(sc, name, args, mode)
     if name == "invoke_subagent":
         only_keys(args, EXPLORER_KEYS)
-        if (args.get("TypeName"), args.get("Model")) != EXPLORER:
-            raise Deny("only tier3_explorer on gemini-4-hydrogen-medium may be invoked")
+        if args.get("TypeName") != EXPLORER or args.get("Model") not in EXPLORER_MODELS:
+            raise Deny("only tier3_explorer with Model inherit (or omitted) may be invoked")
+        return
+    if name == "exit_plan_mode":
         return
     raise Deny("tool %r is not allowed for Tier 3" % name)
 
 
-def decide(payload, home=None, mode=None):
+def _decide(payload, home=None, mode=None):
     home = os.path.realpath(home or os.path.expanduser("~"))
     mode = mode or MODE
     if not isinstance(payload, dict):
@@ -282,6 +301,36 @@ def decide(payload, home=None, mode=None):
     except Exception as e:  # fail closed inside the reserved namespace
         return {"decision": "deny", "reason": "tier3-readonly: internal error (%s)" % type(e).__name__}
     return {"decision": "allow", "reason": "tier3-readonly: allowed"}
+
+
+def log_call(home, payload, decision):
+    """One JSON line per call: time, tool, sorted arg keys, cwd, decision, reason. Never arg values. Best effort."""
+    try:
+        call = payload.get("toolCall") if isinstance(payload, dict) else None
+        call = call if isinstance(call, dict) else {}
+        args = call.get("args")
+        cwd = payload.get("cwd") if isinstance(payload, dict) else None
+        row = {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "tool": call.get("name"),
+               "argKeys": sorted(str(k) for k in args) if isinstance(args, dict) else None,
+               "cwd": cwd if isinstance(cwd, str) else None, "decision": decision.get("decision", "none"),
+               "reason": decision.get("reason")}
+        path = os.path.join(home, ".local", "state", "orca", LOG_NAME)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        try:
+            if os.path.getsize(path) > LOG_CAP:
+                os.replace(path, path + ".1")
+        except OSError:
+            pass
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row) + "\n")
+    except Exception:
+        pass
+
+
+def decide(payload, home=None, mode=None):
+    out = _decide(payload, home, mode)
+    log_call(os.path.realpath(home or os.path.expanduser("~")), payload, out)
+    return out
 
 
 def main():

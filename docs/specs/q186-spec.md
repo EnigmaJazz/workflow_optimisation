@@ -154,3 +154,15 @@ For the Tier 1 non-interference control, use an owner-prompted, unregistered ses
 5. **Base commit.** The dispatch script requires `--base-commit <full sha>` for a Tier 3 launch and refuses a
    checkout that is not at it, is dirty or fails `git status`. The S8 owner command passes
    `--base-commit (git -C "$PROBE" rev-parse HEAD)` (Fish).
+6. **Live agy 1.5.24 findings (S8, 04/12/26; the hook denied every call, nothing was written).** `run_command` args
+   are `CommandLine`, `WaitMsBeforeAsync` (non-negative integer) and `toolSummary` (string, not interpreted). The
+   write tool is `write_file` with `Path` and `Content`. The session starts in plan mode and calls `exit_plan_mode`
+   first; the hook allows it. `invoke_subagent` `Model` is `inherit|flash_lite|flash|pro`, so Hydrogen cannot be
+   chosen by `Model`: the hook allows `invoke_subagent` only with `TypeName: tier3_explorer` and `Model: inherit`
+   (or omitted), and the model comes from the agent file. This replaces the exact-Hydrogen `Model` rule in S5.
+7. **Explorer loading (pending).** agy loads a subagent-only agent only when a main agent lists it under
+   `agents:` (precedent: `~/.gemini/config/agents/argon_advisor/agent.md` lists `../evidence_collector/agent.md`).
+   Loading `tier3_explorer` therefore needs a main agent, and Orca rejects unknown launch args, so none is added
+   now. The explorer step of S8 is pending until that is settled.
+8. **Diagnostics.** The hook appends one JSON line per call (time, tool, sorted arg keys, cwd, decision, reason; never
+   arg values) to `~/.local/state/orca/tier3-hook.log`, best effort, rotated to `.log.1` above 1 MB.
