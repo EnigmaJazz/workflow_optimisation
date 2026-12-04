@@ -782,7 +782,8 @@ def agy_buckets(doc):
 
 def agy_sync(db, a, floor_ms, floor_day):
     """Run `agy /usage` (zero token cost) and store one quota row per known bucket."""
-    path = os.path.abspath(a.agy)  # run the file that was checked, never a PATH lookup
+    # run the file that was checked, never a PATH lookup; join, not abspath: abspath folds "link/.." lexically
+    path = a.agy if os.path.isabs(a.agy) else os.path.join(os.getcwd(), a.agy)
     if not (os.path.isfile(path) and os.access(path, os.X_OK)):
         raise MissingSource()
     try:
@@ -793,7 +794,7 @@ def agy_sync(db, a, floor_ms, floor_day):
         buckets = agy_buckets(json.loads(proc.stdout))
     except (subprocess.SubprocessError, OSError, ValueError):
         raise BadSource()
-    ts, rejected, rows, dup = now_iso(), 0, {}, set()
+    ts, rejected, rows, seen = now_iso(), 0, {}, {}
     unused = parse_ts(AGY_UNUSED_RESET)
     for bucket in buckets:
         if not isinstance(bucket, dict):
@@ -809,14 +810,14 @@ def agy_sync(db, a, floor_ms, floor_day):
         reset = quota_reset(bucket.get("reset_time"))
         if reset is not None and parse_ts(reset) <= unused:
             reset = None
-        if (subscription, AGY_WINDOWS[window]) in rows:  # two buckets for one window: store neither
-            dup.add((subscription, AGY_WINDOWS[window]))
+        seen[(subscription, AGY_WINDOWS[window])] = seen.get((subscription, AGY_WINDOWS[window]), 0) + 1
         rows[(subscription, AGY_WINDOWS[window])] = dict(
             source="antigravity-usage", subscription=subscription, window=AGY_WINDOWS[window], ts=ts,
             used_pct=round((1 - fraction) * 100, 2), resets_at=reset, cap_usd=None)
-    for key in dup:
-        del rows[key]
-        rejected += 2
+    for key, n in seen.items():
+        if n > 1:  # two or more buckets for one window: store none, reject each
+            del rows[key]
+            rejected += n
     counts = {"inserted": 0, "updated": 0, "unchanged": 0}
     for key in sorted(rows):
         counts[put_quota(db, **rows[key])] += 1
@@ -1046,8 +1047,14 @@ def die(msg):
 QUOTA_WINDOWS = ("5h", "7d", "month")
 
 
+QUOTA_MAX_AGE_HOURS = 24 * 366  # bounds timedelta(hours=...) well inside its range
+
+
 def finite_number(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    try:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    except OverflowError:  # a huge JSON integer
+        return False
 
 
 def validate_quota_thresholds(qt):
@@ -1064,8 +1071,9 @@ def validate_quota_thresholds(qt):
             d, k, h = (t.get(x) for x in ("downgrade_at", "skip_tier3_at", "max_age_hours"))
             if not all(finite_number(v) for v in (d, k, h)):
                 raise ValueError(f"{sub} {window}: downgrade_at, skip_tier3_at, max_age_hours must be finite numbers")
-            if not 0 < d <= k <= 100 or h <= 0:
-                raise ValueError(f"{sub} {window}: need 0 < downgrade_at <= skip_tier3_at <= 100 and max_age_hours > 0")
+            if not 0 < d <= k <= 100 or not 0 < h <= QUOTA_MAX_AGE_HOURS:
+                raise ValueError(f"{sub} {window}: need 0 < downgrade_at <= skip_tier3_at <= 100 "
+                                 f"and 0 < max_age_hours <= {QUOTA_MAX_AGE_HOURS}")
 
 
 def load_config(path):
@@ -1133,16 +1141,22 @@ def check(db, a):
         if sub.startswith("_"):
             continue
         for window, t in sorted(windows.items()):
-            samples = [(parse_ts(ts), ts, pct) for ts, pct in db.execute(
-                "SELECT ts, used_pct FROM quota WHERE subscription=? AND window=?", (sub, window))]
-            samples = [x for x in samples if x[0] <= now]  # parsed, not string-compared: ts formats differ
+            samples = []
+            for ts, pct in db.execute("SELECT ts, used_pct FROM quota WHERE subscription=? AND window=?",
+                                      (sub, window)):
+                try:  # parsed, not string-compared: ts formats differ; an unparseable row is skipped
+                    when = parse_ts(ts)
+                except (ValueError, TypeError, OverflowError, OSError):
+                    continue
+                if when <= now:
+                    samples.append((when, ts, pct))
             if not samples or now - max(samples)[0] > timedelta(hours=t["max_age_hours"]):
                 print(f"{sub}\t{window}\tunknown\tno recent sample")
                 continue
             _, ts, pct = max(samples)
             state = 2 if pct >= t["skip_tier3_at"] else 1 if pct >= t["downgrade_at"] else 0
             worst = max(worst, state)
-            print(f"{sub}\t{window}\t{STATES[state]}\t{pct:g}% (sample {ts})")
+            print(f"{sub}\t{window}\t{STATES[state]}\t{pct:.15g}% (sample {ts})")
     return worst
 
 

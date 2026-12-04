@@ -478,11 +478,25 @@ class QuotaCheck(Case):
             out = self.qcheck(expect=expect)
             self.assertEqual(out.split("\t")[:3], ["claude", "5h", state], out)
             self.assertIn(f"{pct:g}% (sample 2026-12-04T11:00:00Z)", out)
+        self.db.unlink()
+        self.put(89.99999)  # just under the skip threshold: never printed as 90%
+        out = self.qcheck(expect=1)
+        self.assertIn("downgrade-model\t89.99999% (sample", out)
 
     def test_newest_sample_wins_over_an_older_higher_one(self):
-        self.put(95, ts="2026-12-04T09:00:00Z")
+        self.put(95, ts="2026-12-04T10:00:00Z")  # same second: string order and time order differ
         self.put(10, ts="2026-12-04T10:00:00.500Z")
         self.assertEqual(self.qcheck().split("\t")[2], "ok")
+        self.db.unlink()
+        self.put(10, ts="2026-12-04T10:00:00Z")
+        self.put(95, ts="2026-12-04T10:00:00.500Z")
+        self.assertEqual(self.qcheck(expect=2).split("\t")[2], "skip-tier3")
+
+    def test_unparseable_sample_ts_is_skipped(self):
+        self.put(99, ts="not-a-date")
+        self.assertEqual(self.qcheck().split("\t")[2], "unknown")  # positive control: the row exists
+        self.put(95, ts="2026-12-04T11:00:00Z")
+        self.assertEqual(self.qcheck(expect=2).split("\t")[2], "skip-tier3")
 
     def test_stale_or_missing_sample_is_unknown_and_never_blocks(self):
         out = self.qcheck()  # no ledger rows at all
@@ -509,12 +523,17 @@ class QuotaCheck(Case):
                {"downgrade_at": 70, "skip_tier3_at": float("inf"), "max_age_hours": 6},
                {"downgrade_at": 70, "skip_tier3_at": 90, "max_age_hours": float("nan")},
                {"downgrade_at": "70", "skip_tier3_at": 90, "max_age_hours": 6},
-               {"downgrade_at": 70, "skip_tier3_at": 90}]
+               {"downgrade_at": 70, "skip_tier3_at": 90},
+               {"downgrade_at": 70, "skip_tier3_at": 90, "max_age_hours": 1e20}]
         for t in bad:
             self.qcheck(t, expect=3)
         self.qcheck(quota_thresholds={"claude": {"1d": self.T}}, expect=3)
         self.qcheck(quota_thresholds=[], expect=3)
         self.qcheck(quota_thresholds={"claude": []}, expect=3)
+        huge = self.tmp / "huge.json"
+        huge.write_text('{"quota_thresholds": {"claude": {"5h": {"downgrade_at": %s, "skip_tier3_at": 90, '
+                        '"max_age_hours": 6}}}}' % ("9" * 401))
+        self.run_cli("check", "--config", huge, "--now", self.NOW, expect=3)
 
     def test_underscore_keys_are_ignored(self):
         self.qcheck(_note="x")
@@ -1472,6 +1491,9 @@ class AntigravityUsage(Case):
         out = self.agy_sync(self.fake_agy(stdout=doc))
         self.assertEqual((out["status"], out["inserted"], out["rejected"]), ("ok", 1, 2))
         self.assertEqual([r[:2] for r in self.agy_rows()], [("antigravity-3p", "5h")])
+        three = agy_doc(agy_bucket(bid="3p-5h"), *(agy_bucket(bid=f"gemini-{i}", fraction=0.1 * i) for i in (1, 2, 3)))
+        out = self.agy_sync(self.fake_agy(stdout=three))
+        self.assertEqual((out["status"], out["rejected"]), ("ok", 3))
         out = self.agy_sync(self.fake_agy(stdout=huge))
         self.assertIn("9" * 401, (self.tmp / "agy-out.txt").read_text())  # the huge integer reached the script
         self.assertEqual((out["status"], out["rejected"]), ("ok", 1))
@@ -1491,6 +1513,16 @@ class AntigravityUsage(Case):
         status = {r["source"]: r for r in json.loads(p.stdout)["sources"]}["antigravity-usage"]["status"]
         self.assertEqual(status, "ok", p.stderr)
         self.assertEqual(Path(json.loads((self.tmp / "agy-argv.json").read_text())[0]), self.tmp / "agy")
+
+    def test_dotdot_through_a_symlink_runs_the_kernel_resolved_file(self):
+        agy = self.fake_agy()
+        (self.tmp / "v1" / "bin").mkdir(parents=True)
+        agy.rename(self.tmp / "v1" / "agy")
+        (self.tmp / "v1" / "agy-out.txt").write_text((self.tmp / "agy-out.txt").read_text())
+        (self.tmp / "link").symlink_to(self.tmp / "v1" / "bin")
+        self.assertFalse((self.tmp / "agy").exists())  # a lexical fold of link/.. finds nothing
+        out = self.agy_sync(f"{self.tmp}/link/../agy")
+        self.assertEqual((out["status"], out["inserted"]), ("ok", 4))
 
     def test_default_agy_flag_is_documented(self):
         p = self.run_proc("sync", "--help")
