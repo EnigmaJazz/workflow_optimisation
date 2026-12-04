@@ -314,14 +314,19 @@ def log_call(home, payload, decision):
                "argKeys": sorted(str(k) for k in args) if isinstance(args, dict) else None,
                "cwd": cwd if isinstance(cwd, str) else None, "decision": decision.get("decision", "none"),
                "reason": decision.get("reason")}
-        path = os.path.join(home, ".local", "state", "orca", LOG_NAME)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        state = os.path.join(home, ".local", "state", "orca")
+        path = os.path.join(state, LOG_NAME)
+        os.makedirs(state, exist_ok=True)
+        # Never follow a link: the directory must resolve to itself, and the log files must not be links.
+        if os.path.realpath(state) != state or os.path.islink(path) or os.path.islink(path + ".1"):
+            return
         try:
-            if os.path.getsize(path) > LOG_CAP:
+            if os.lstat(path).st_size > LOG_CAP:
                 os.replace(path, path + ".1")
         except OSError:
             pass
-        with open(path, "a", encoding="utf-8") as f:
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
     except Exception:
         pass
