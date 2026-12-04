@@ -32,6 +32,7 @@ import math
 import os
 import re
 import sqlite3
+import subprocess
 import sys
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -749,6 +750,79 @@ def statusline_sync(db, a, floor_ms, floor_day):
     return counts, last, seen, rejected, 0, ok
 
 
+AGY_TIMEOUT_S = 60
+AGY_ARGV_TAIL = ["-p", "/usage", "--output-format", "json"]
+AGY_SUBSCRIPTIONS = {"gemini-": "antigravity", "3p-": "antigravity-3p"}
+AGY_WINDOWS = {"5h": "5h", "weekly": "7d"}
+AGY_UNUSED_RESET = "1970-01-02T00:00:00Z"  # an unused bucket reports the 1970 epoch
+
+
+def quota_fraction(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value) and 0 <= value <= 1
+    except OverflowError:  # a huge JSON integer
+        return False
+
+
+def agy_buckets(doc):
+    """The bucket list of an `agy /usage` document; any other shape is a bad source."""
+    if not isinstance(doc, dict) or doc.get("status") != "SUCCESS":
+        raise BadSource()
+    try:
+        groups = doc["command"]["data"]["groups"]
+        if not isinstance(groups, list) or not all(isinstance(g, dict) and isinstance(g.get("buckets"), list)
+                                                   and g["buckets"] for g in groups) or not groups:
+            raise BadSource()
+        return [b for g in groups for b in g["buckets"]]
+    except (KeyError, TypeError):
+        raise BadSource()
+
+
+def agy_sync(db, a, floor_ms, floor_day):
+    """Run `agy /usage` (zero token cost) and store one quota row per known bucket."""
+    path = os.path.abspath(a.agy)  # run the file that was checked, never a PATH lookup
+    if not (os.path.isfile(path) and os.access(path, os.X_OK)):
+        raise MissingSource()
+    try:
+        proc = subprocess.run([path, *AGY_ARGV_TAIL], capture_output=True, stdin=subprocess.DEVNULL,
+                              timeout=AGY_TIMEOUT_S, check=False)
+        if proc.returncode != 0:
+            raise BadSource()
+        buckets = agy_buckets(json.loads(proc.stdout))
+    except (subprocess.SubprocessError, OSError, ValueError):
+        raise BadSource()
+    ts, rejected, rows, dup = now_iso(), 0, {}, set()
+    unused = parse_ts(AGY_UNUSED_RESET)
+    for bucket in buckets:
+        if not isinstance(bucket, dict):
+            rejected += 1
+            continue
+        bid, window, fraction = bucket.get("id"), bucket.get("window"), bucket.get("remaining_fraction")
+        subscription = next((sub for prefix, sub in AGY_SUBSCRIPTIONS.items()
+                             if isinstance(bid, str) and bid.startswith(prefix)), None)
+        if (subscription is None or not isinstance(window, str) or window not in AGY_WINDOWS
+                or not quota_fraction(fraction)):
+            rejected += 1
+            continue
+        reset = quota_reset(bucket.get("reset_time"))
+        if reset is not None and parse_ts(reset) <= unused:
+            reset = None
+        if (subscription, AGY_WINDOWS[window]) in rows:  # two buckets for one window: store neither
+            dup.add((subscription, AGY_WINDOWS[window]))
+        rows[(subscription, AGY_WINDOWS[window])] = dict(
+            source="antigravity-usage", subscription=subscription, window=AGY_WINDOWS[window], ts=ts,
+            used_pct=round((1 - fraction) * 100, 2), resets_at=reset, cap_usd=None)
+    for key in dup:
+        del rows[key]
+        rejected += 2
+    counts = {"inserted": 0, "updated": 0, "unchanged": 0}
+    for key in sorted(rows):
+        counts[put_quota(db, **rows[key])] += 1
+    return counts, ts, len(buckets), rejected, 0, True
+
+
 V2_PROJECTED = """SELECT id, session_id, time_created,
   json_extract(data, '$.model.id'), json_extract(data, '$.model.providerID'),
   json_extract(data, '$.agent'), CASE WHEN json_type(data, '$.tokens.input') IN ('true','false') THEN -1
@@ -909,6 +983,7 @@ def sync(db, a):
         ("codex-limits", lambda d, x, f, day: jsonl_sync(d, "codex-limits", x.codex_root, bool(x.since),
                                                          f, day, codex_quota_events, put_quota)),
         ("claude-statusline", statusline_sync),
+        ("antigravity-usage", agy_sync),
     )]
     if a.json_out:
         print(json.dumps({"schema_version": SCHEMA_VERSION,
@@ -1038,7 +1113,7 @@ ROLLUP_GROUPS = ("claude", "openai", "opencode-go", "opencode-cc", "google-api",
 ROLLUP_WINDOWS = ("5h", "7d", "month")
 ROLLUP_TZ = "Europe/London"
 ROLLUP_SOURCES = ("claude", "codex", "opencode", "opencode-v2", "proxy-polls",
-                  "codex-limits", "claude-statusline")
+                  "codex-limits", "claude-statusline", "antigravity-usage")
 ROLLUP_COLS = ("row_type date subscription tier calls input output cache_read cache_write "
                "cost_usd cost_observed_calls window sample_count max_used_pct "
                "observed_increase_pct comparable_delta_count source status last_seen "
@@ -1046,7 +1121,8 @@ ROLLUP_COLS = ("row_type date subscription tier calls input output cache_read ca
 
 ROLLUP_CAPABILITIES = {"claude": ["usage"], "codex": ["usage"], "opencode": ["usage"],
                        "opencode-v2": ["usage"], "proxy-polls": ["quota"],
-                       "codex-limits": ["quota"], "claude-statusline": ["quota"]}
+                       "codex-limits": ["quota"], "claude-statusline": ["quota"],
+                       "antigravity-usage": ["quota"]}
 
 
 def rollup_dates(frm, to):
@@ -1295,6 +1371,8 @@ def main(argv=None):
     s.add_argument("--opencode-db", default=home("~/.local/share/opencode-v2/data/opencode/opencode.db"))
     s.add_argument("--statusline-root", default=home("~/.codecast/statusline"),
                    help="Claude statusline READ root: the last rendered line is read, never written")
+    s.add_argument("--agy", default=home("~/.local/bin/agy"),
+                   help="Antigravity CLI; `agy -p /usage --output-format json` supplies its quota")
     s.add_argument("--json", action="store_true", dest="json_out",
                    help="emit {schema_version:2,sources:[...]} with allow-listed counts only")
     r = cmd("record", record, tier=None, ts=None, kind="usage", session=None, model=None, project=None, stage=None)

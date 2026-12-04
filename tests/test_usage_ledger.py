@@ -4,7 +4,10 @@ Every test drives the CLI as production does, with synthetic fixtures only.
 Run: python3 -m unittest tests.test_usage_ledger -v
 """
 
+import contextlib
 import glob
+import importlib.util
+import io
 import json
 import os
 import sqlite3
@@ -12,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -19,7 +23,7 @@ SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "usage_ledger.py"
 SECRET = "SECRET-MESSAGE-CONTENT"
 JSON_COLS = ["source", "status", "inserted", "updated", "unchanged", "last_seen", "rejected"]
 SYNC_SOURCES = ["claude", "codex", "opencode", "opencode-v2",
-                "proxy-polls", "codex-limits", "claude-statusline"]
+                "proxy-polls", "codex-limits", "claude-statusline", "antigravity-usage"]
 LEGACY_SCHEMA = """CREATE TABLE usage (
   source TEXT NOT NULL, key TEXT NOT NULL, ts TEXT NOT NULL, subscription TEXT NOT NULL, tier TEXT,
   kind TEXT NOT NULL DEFAULT 'usage', session TEXT, model TEXT, project TEXT, stage TEXT,
@@ -49,6 +53,8 @@ class Case(unittest.TestCase):
         self.db = self.tmp / "ledger.sqlite"
 
     def run_proc(self, *args, env=None):
+        if args and args[0] == "sync" and "--agy" not in args:  # the real agy must never run in tests
+            args = (*args, "--agy", self.tmp / "none-agy")
         e = {**os.environ, "USAGE_LEDGER_DB": str(self.db), **(env or {})}
         return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], capture_output=True, text=True, env=e)
 
@@ -971,11 +977,12 @@ class U1Fixes(Case):
         result = {r["source"]: r for r in json.loads(out)["sources"]}
         self.assertEqual({s: r["rejected"] for s, r in result.items()},
                          {"claude": 12, "codex": 6, "opencode": 1, "opencode-v2": 7,
-                          "proxy-polls": 0, "codex-limits": 0, "claude-statusline": 0})
+                          "proxy-polls": 0, "codex-limits": 0, "claude-statusline": 0,
+                          "antigravity-usage": 0})
         rows = self.rows()
         self.assertEqual(len(rows), 5)  # four healthy sources plus valid parent of bad advisor
         self.assertEqual({r["source"] for r in rows}, {"claude", "codex", "opencode", "opencode-v2"})
-        self.assertEqual(set(result), set(SYNC_SOURCES))  # all seven sources report
+        self.assertEqual(set(result), set(SYNC_SOURCES))  # all eight sources report
         self.assertIn(SECRET, path.read_text())  # positive control for privacy scan
         self.assertNotIn(SECRET, json.dumps(rows) + out)
         self.assertNotIn(SECRET.encode(), self.db.read_bytes())
@@ -1216,6 +1223,188 @@ class Statusline(Case):
         out = self.table(self.sync("--statusline-root", fresh))
         self.assertEqual(out["claude-statusline"]["status"], "missing")
         self.assertFalse(fresh.exists())
+
+
+AGY_SAMPLE = {
+    "conversation_id": "", "status": "SUCCESS", "response": "...", "duration_seconds": 0, "num_turns": 0,
+    "usage": {"input_tokens": 0, "output_tokens": 0},
+    "command": {"name": "usage", "data": {"description": "...", "groups": [
+        {"name": "Gemini Models", "description": "Models within this group: Gemini 4 Neon", "buckets": [
+            {"id": "gemini-weekly", "name": "Weekly Limit Remaining", "window": "weekly",
+             "remaining_fraction": 0.9727614521980286, "reset_time": "2026-12-11T06:23:23Z"},
+            {"id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h",
+             "remaining_fraction": 0.94985032081604, "reset_time": "2026-12-04T21:18:26Z"}]},
+        {"name": "Claude and GPT models", "description": "Models within this group: Claude Opus 5.5",
+         "buckets": [
+            {"id": "3p-weekly", "name": "Weekly Limit Remaining", "window": "weekly",
+             "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"},
+            {"id": "3p-5h", "name": "Five Hour Limit Remaining", "window": "5h",
+             "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"}]}]}}}
+
+
+def agy_doc(*buckets, status="SUCCESS"):
+    return {"status": status, "command": {"name": "usage", "data": {"groups": [
+        {"name": "g", "buckets": list(buckets)}]}}}
+
+
+def agy_bucket(bid="gemini-5h", window="5h", fraction=0.5, reset="2026-12-04T21:18:26Z"):
+    return {"id": bid, "window": window, "remaining_fraction": fraction, "reset_time": reset}
+
+
+class AntigravityUsage(Case):
+    ARGV = ["-p", "/usage", "--output-format", "json"]
+
+    def fake_agy(self, stdout=None, code=0, sleep=0, mode=0o755):
+        """A fake agy that records its argv; stdout is written verbatim (a dict is dumped as JSON)."""
+        out = stdout if isinstance(stdout, str) else json.dumps(AGY_SAMPLE if stdout is None else stdout)
+        (self.tmp / "agy-out.txt").write_text(out)
+        path = self.tmp / "agy"
+        path.write_text(f"#!{sys.executable}\n"
+                        "import json, pathlib, sys, time\n"
+                        "d = pathlib.Path(__file__).parent\n"
+                        "(d / 'agy-argv.json').write_text(json.dumps(sys.argv))\n"
+                        f"time.sleep({sleep})\n"
+                        "sys.stdout.write((d / 'agy-out.txt').read_text())\n"
+                        f"sys.exit({code})\n")
+        path.chmod(mode)
+        return path
+
+    def agy_sync(self, agy, *extra, expect=0):
+        out = self.sync("--agy", agy, "--json", *extra, expect=expect)
+        return {r["source"]: r for r in json.loads(out)["sources"]}["antigravity-usage"]
+
+    def agy_rows(self):
+        return [(r["subscription"], r["window"], r["used_pct"], r["resets_at"], r["source"], r["cap_usd"])
+                for r in self.quota("select * from quota where source='antigravity-usage'"
+                                    " order by subscription, window")]
+
+    def test_real_sample_yields_four_rows(self):
+        out = self.agy_sync(self.fake_agy())
+        self.assertEqual((out["status"], out["inserted"], out["rejected"]), ("ok", 4, 0))
+        self.assertEqual(self.agy_rows(), [
+            ("antigravity", "5h", 5.01, "2026-12-04T21:18:26.000Z", "antigravity-usage", None),
+            ("antigravity", "7d", 2.72, "2026-12-11T06:23:23.000Z", "antigravity-usage", None),
+            ("antigravity-3p", "5h", 0.0, None, "antigravity-usage", None),
+            ("antigravity-3p", "7d", 0.0, None, "antigravity-usage", None)])
+        self.assertEqual(len({r["ts"] for r in self.quota()}), 1)  # one sync time for the whole run
+        again = self.agy_sync(self.fake_agy())
+        self.assertEqual(again["status"], "ok")
+
+    def test_fake_receives_exactly_the_five_element_argv(self):
+        self.assertFalse((self.tmp / "agy-argv.json").exists())  # positive control: absent before the run
+        self.agy_sync(self.fake_agy())
+        argv = json.loads((self.tmp / "agy-argv.json").read_text())
+        self.assertEqual(len(argv), 5)
+        self.assertEqual(argv[1:], self.ARGV)
+        self.assertEqual(Path(argv[0]), self.tmp / "agy")
+
+    def test_rollup_shows_antigravity_five_hour_and_weekly_use(self):
+        self.agy_sync(self.fake_agy())
+        from zoneinfo import ZoneInfo
+        today = datetime.now(ZoneInfo("Europe/London")).date().isoformat()
+        doc = json.loads(self.run_cli("rollup", "--from", today, "--to", today, "--json"))
+        quota = doc["period"]["quota"]["antigravity"]
+        self.assertEqual((quota["5h"]["max_used_pct"], quota["7d"]["max_used_pct"]), (5.01, 2.72))
+        self.assertEqual(doc["period"]["quota"]["antigravity-3p"]["5h"]["max_used_pct"], 0.0)
+        cov = {c["source"]: c for c in doc["coverage"]}["antigravity-usage"]
+        self.assertEqual((cov["status"], cov["capabilities"]), ("ok", ["quota"]))
+
+    def test_missing_or_non_executable_binary_is_missing_and_isolated(self):
+        t = utcnow() - timedelta(hours=1)
+        self.claude_file("a.jsonl", [self.claude_event("m1", iso(t))])
+        for agy in (self.tmp / "none-agy", self.fake_agy(mode=0o644)):
+            out = self.table(self.sync("--claude-root", self.tmp / "claude", "--agy", agy))
+            self.assertEqual(out["antigravity-usage"]["status"], "missing")
+            self.assertEqual(out["claude"]["status"], "ok")
+        self.assertEqual(self.agy_rows(), [])
+
+    def test_failures_are_errors_and_other_sources_still_report(self):
+        t = utcnow() - timedelta(hours=1)
+        self.claude_file("a.jsonl", [self.claude_event("m1", iso(t))])
+        cases = {"non-zero exit": self.fake_agy(code=1),
+                 "bad json": self.fake_agy(stdout="not json " + SECRET),
+                 "status not SUCCESS": self.fake_agy(stdout=agy_doc(agy_bucket(), status="ERROR")),
+                 "no groups": self.fake_agy(stdout={"status": "SUCCESS", "command": {}})}
+        for label, agy in cases.items():
+            with self.subTest(label):
+                p = self.run_proc("sync", "--claude-root", self.tmp / "claude",
+                                  "--codex-root", self.tmp / "none-codex", "--proxy", self.tmp / "none-proxy.sqlite",
+                                  "--opencode-db", self.tmp / "none-v2.db",
+                                  "--statusline-root", self.tmp / "statusline", "--agy", agy)
+                self.assertEqual(p.returncode, 3, p.stdout + p.stderr)
+                out = self.table(p.stdout)
+                self.assertEqual(out["antigravity-usage"]["status"], "error")
+                self.assertEqual(out["claude"]["status"], "ok")
+                self.assertEqual(out["codex"]["status"], "missing")
+                self.assertNotIn(SECRET, p.stdout + p.stderr)
+        self.assertEqual(self.agy_rows(), [])
+        self.fake_agy(stdout="not json " + SECRET)  # positive control: the secret was on agy's stdout
+        self.assertIn(SECRET, (self.tmp / "agy-out.txt").read_text())
+
+    def test_timeout_is_an_error_and_other_sources_still_report(self):
+        spec = importlib.util.spec_from_file_location("usage_ledger_under_test", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        t = utcnow() - timedelta(hours=1)
+        self.claude_file("a.jsonl", [self.claude_event("m1", iso(t))])
+        args = ["sync", "--claude-root", str(self.tmp / "claude"), "--codex-root", str(self.tmp / "none-codex"),
+                "--proxy", str(self.tmp / "none-proxy.sqlite"), "--opencode-db", str(self.tmp / "none-v2.db"),
+                "--statusline-root", str(self.tmp / "statusline"), "--json"]
+        for sleep, expected in ((30, "error"), (0, "ok")):  # the fast run proves the probe can pass
+            agy = self.fake_agy(sleep=sleep)
+            buf = io.StringIO()
+            with mock.patch.dict(os.environ, {"USAGE_LEDGER_DB": str(self.db)}), \
+                    mock.patch.object(mod, "AGY_TIMEOUT_S", 1), \
+                    contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                code = mod.main(args + ["--agy", str(agy)])
+            result = {r["source"]: r["status"] for r in json.loads(buf.getvalue())["sources"]}
+            self.assertEqual(result["antigravity-usage"], expected)
+            self.assertEqual(result["claude"], "ok")
+            self.assertEqual(code, 3 if expected == "error" else 0)
+
+    def test_unknown_id_unknown_window_and_bad_fractions_are_rejected(self):
+        doc = agy_doc(agy_bucket(),  # positive control: one valid bucket is stored
+                      agy_bucket(bid="other-5h"), agy_bucket(window="monthly"),
+                      agy_bucket(bid="gemini-weekly", window="weekly", fraction=1.5),
+                      agy_bucket(bid="3p-5h", fraction=True), agy_bucket(bid="3p-weekly", window="weekly",
+                                                                           fraction=float("nan")))
+        out = self.agy_sync(self.fake_agy(stdout=doc))
+        self.assertEqual((out["status"], out["inserted"], out["rejected"]), ("ok", 1, 5))
+        self.assertEqual(self.agy_rows(), [("antigravity", "5h", 50.0, "2026-12-04T21:18:26.000Z",
+                                            "antigravity-usage", None)])
+        self.assertIn("NaN", (self.tmp / "agy-out.txt").read_text())  # the NaN really reached the script
+
+    def test_huge_fraction_and_duplicate_window_are_rejected(self):
+        doc = agy_doc(agy_bucket(bid="3p-5h"),  # positive control: stored
+                      agy_bucket(bid="gemini-a", fraction=0.2), agy_bucket(bid="gemini-b", fraction=0.9))
+        huge = json.dumps(agy_doc(agy_bucket(bid="3p-5h"), agy_bucket(bid="gemini-weekly", window="weekly",
+                                                                      fraction=7))).replace(": 7,", ": " + "9" * 401 + ",")
+        out = self.agy_sync(self.fake_agy(stdout=doc))
+        self.assertEqual((out["status"], out["inserted"], out["rejected"]), ("ok", 1, 2))
+        self.assertEqual([r[:2] for r in self.agy_rows()], [("antigravity-3p", "5h")])
+        out = self.agy_sync(self.fake_agy(stdout=huge))
+        self.assertIn("9" * 401, (self.tmp / "agy-out.txt").read_text())  # the huge integer reached the script
+        self.assertEqual((out["status"], out["rejected"]), ("ok", 1))
+
+    def test_bad_bucket_containers_are_errors(self):
+        for groups in ([], [{"name": "g", "buckets": {}}], [{"name": "g", "buckets": ""}],
+                       [{"name": "g", "buckets": {"gemini-5h": 1}}], [{"name": "g", "buckets": []}]):
+            doc = {"status": "SUCCESS", "command": {"data": {"groups": groups}}}
+            self.assertEqual(self.agy_sync(self.fake_agy(stdout=doc), expect=3)["status"], "error", groups)
+
+    def test_relative_agy_path_runs_the_checked_file(self):
+        self.fake_agy()
+        e = {**os.environ, "USAGE_LEDGER_DB": str(self.db), "PATH": "/usr/bin:/bin"}
+        p = subprocess.run([sys.executable, str(SCRIPT), "sync", "--claude-root", "none", "--codex-root", "none",
+                            "--proxy", "none", "--opencode-db", "none", "--statusline-root", "none",
+                            "--agy", "agy", "--json"], capture_output=True, text=True, env=e, cwd=self.tmp)
+        status = {r["source"]: r for r in json.loads(p.stdout)["sources"]}["antigravity-usage"]["status"]
+        self.assertEqual(status, "ok", p.stderr)
+        self.assertEqual(Path(json.loads((self.tmp / "agy-argv.json").read_text())[0]), self.tmp / "agy")
+
+    def test_default_agy_flag_is_documented(self):
+        p = self.run_proc("sync", "--help")
+        self.assertIn("--agy", p.stdout)
 
 
 class QuotaPrivacy(Case):
@@ -1478,7 +1667,7 @@ class Rollup(Case):
         cov = doc["coverage"]
         self.assertEqual([c["source"] for c in cov],
                          ["claude", "codex", "opencode", "opencode-v2", "proxy-polls",
-                          "codex-limits", "claude-statusline"])
+                          "codex-limits", "claude-statusline", "antigravity-usage"])
         self.assertEqual(list(cov[0]), ["source", "status", "last_attempt", "last_seen", "rejected",
                                         "capabilities"])
         self.assertEqual((cov[0]["status"], cov[0]["last_seen"]), ("ok", iso(t)))
