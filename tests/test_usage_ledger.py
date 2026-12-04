@@ -1294,8 +1294,8 @@ class Statusline(Case):
         expected = iso(mt)
         self.assertEqual([(r["source"], r["subscription"], r["window"], r["used_pct"], r["resets_at"])
                           for r in got],
-                         [("claude-statusline", "claude", "5h", 2.0, iso(mt + timedelta(hours=2))),
-                          ("claude-statusline", "claude", "7d", 10.0, iso(mt + timedelta(days=3)))])
+                         [("claude-statusline", "claude", "5h", 2.0, iso(mt + timedelta(hours=2 + 1))),
+                          ("claude-statusline", "claude", "7d", 10.0, iso(mt + timedelta(days=3 + 1)))])
         self.assertEqual({r["ts"] for r in got}, {expected})
         again = self.table(self.sync())
         self.assertEqual((again["claude-statusline"]["inserted"],
@@ -1307,13 +1307,13 @@ class Statusline(Case):
         self.statusline("a.txt", "session 26%, resets in 1h 29m \u00b7 week 10%, resets in 6d 13h\n", t)
         self.sync()
         self.assertEqual({r["window"]: r["resets_at"] for r in self.quota()},
-                         {"5h": iso(t + timedelta(hours=1, minutes=29)), "7d": iso(t + timedelta(days=6, hours=13))})
+                         {"5h": iso(t + timedelta(hours=1, minutes=29 + 1)), "7d": iso(t + timedelta(days=6, hours=13 + 1))})
         self.statusline("a.txt", "session 5% \u00b7 week 3%\n", t + timedelta(minutes=1))
         self.statusline("b.txt", "session 9%, resets in 1h \u00b7 week 4%\n", t + timedelta(minutes=2))
         self.sync()
         got = {(r["ts"], r["window"]): (r["used_pct"], r["resets_at"]) for r in self.quota()}
         self.assertEqual(got[(iso(t + timedelta(minutes=1)), "7d")], (3.0, None))
-        self.assertEqual(got[(iso(t + timedelta(minutes=2)), "5h")], (9.0, iso(t + timedelta(minutes=62))))
+        self.assertEqual(got[(iso(t + timedelta(minutes=2)), "5h")], (9.0, iso(t + timedelta(minutes=62 + 60))))
         self.assertEqual(got[(iso(t + timedelta(minutes=2)), "7d")], (4.0, None))
 
     def test_multi_stamp_conflicts_resolve_to_the_maximum_with_unknown_reset(self):
@@ -1322,7 +1322,7 @@ class Statusline(Case):
         self.statusline("b.txt", self.status_line("5", "4"), t)
         self.sync()
         self.assertEqual([(r["window"], r["used_pct"], r["resets_at"]) for r in self.quota()],
-                         [("5h", 5.0, iso(t + timedelta(hours=2))), ("7d", 10.0, iso(t + timedelta(days=3)))])
+                         [("5h", 5.0, iso(t + timedelta(hours=2 + 1))), ("7d", 10.0, iso(t + timedelta(days=3 + 1)))])
 
     def test_zero_is_valid_and_malformed_or_out_of_range_samples_are_skipped(self):
         t = utcnow().replace(microsecond=0) - timedelta(minutes=3)
@@ -2046,6 +2046,28 @@ class Route(Case):
         self.put("openai", 95, ts="2026-12-04T01:00:00Z")  # newer, skip-tier3: codex ineligible
         _, rows = self.route(pools=pools, subs=subs, task="plan")
         self.assertEqual((rows["codex"]["eligible"], self.ranked), (False, ["antigravity", "claude"]))
+
+    def test_q187_review_fixes(self):
+        # sparse burn: one fresh long-window sample with a reset 20 h away keeps hours_left, not expiring
+        self.put("claude", 30, window="5h")
+        self.put("claude", 30, window="7d", ts="2026-12-04T11:30:00Z", resets="2026-12-05T08:00:00Z")
+        _, rows = self.route()
+        self.assertEqual((rows["claude"]["expiring"], rows["claude"]["surplus"], round(rows["claude"]["hours_left"])),
+                         (False, None, 20))
+        # falling use cannot raise surplus above headroom
+        self.db.unlink()
+        self.put("claude", 30, window="5h")
+        self.put("claude", 80, window="7d", ts="2026-12-04T01:00:00Z", resets="2026-12-05T08:00:00Z")
+        self.put("claude", 70, window="7d", ts="2026-12-04T11:00:00Z", resets="2026-12-05T08:00:00Z")
+        _, rows = self.route()
+        self.assertEqual(rows["claude"]["surplus"], 30)
+
+    def test_route_tasks_must_be_an_object(self):
+        cfg = json.loads(Path(self.cfg()).read_text())
+        cfg["route_tasks"] = "plan"
+        bad = self.tmp / "bad-tasks.json"
+        bad.write_text(json.dumps(cfg))
+        self.run_cli("route", "--config", bad, "--now", self.NOW, expect=3)
 
     def test_route_never_creates_or_migrates_the_ledger(self):
         self.db.unlink(missing_ok=True)

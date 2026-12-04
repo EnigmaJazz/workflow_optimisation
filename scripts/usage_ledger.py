@@ -730,10 +730,18 @@ def statusline_files(root):
 
 
 def statusline_reset(mtime, text):
-    """mtime + a `[Nd] [Nh] [Nm]` countdown as an ISO time (minute precision), or None without a countdown."""
+    """mtime + a `[Nd] [Nh] [Nm]` countdown + its smallest shown unit, as an ISO time; None without a countdown.
+
+    The renderer truncates the countdown and renders before mtime, so the real reset is earlier than
+    mtime + countdown + unit. Adding the unit keeps the estimate at or after the real reset: an estimate
+    never ends a window early (a premature rollover would mark a full window as empty)."""
     if not text:
         return None
-    secs = sum(int(n) * {"d": 86400, "h": 3600, "m": 60}[u] for n, u in re.findall(r"([0-9]+)([dhm])", text))
+    units = {"d": 86400, "h": 3600, "m": 60}
+    parts = re.findall(r"([0-9]+)([dhm])", text)
+    if not parts:
+        return None
+    secs = sum(int(n) * units[u] for n, u in parts) + min(units[u] for _, u in parts)
     return iso_utc(mtime + timedelta(seconds=secs))
 
 
@@ -1270,8 +1278,9 @@ def long_window_surplus(db, cfg, sub, now):
             old = (when, pct)
     gap = (latest[0] - old[0]).total_seconds() / 3600 if old else 0
     if gap < 2:
-        return None
-    return max(0.0, 100 - latest[2] - max(0.0, (latest[2] - old[1]) / gap) * hours_left), hours_left
+        return None, hours_left  # the reset is known; the burn is not
+    headroom = 100 - latest[2]  # surplus lies in [0, headroom]: a falling use cannot add quota
+    return min(headroom, max(0.0, headroom - (latest[2] - old[1]) / gap * hours_left)), hours_left
 
 
 def route_pool(db, cfg, pool, spec, now):
@@ -1286,7 +1295,10 @@ def route_pool(db, cfg, pool, spec, now):
     longs = [long_window_surplus(db, cfg, m, now) for m in ok]
     if None in longs:
         return True, min(ok.values()), "ok", False, None, None
-    surplus, hours_left = min(x[0] for x in longs), max(x[1] for x in longs)
+    hours_left = max(x[1] for x in longs)
+    if any(x[0] is None for x in longs):
+        return True, min(ok.values()), "ok", False, None, hours_left
+    surplus = min(x[0] for x in longs)
     hours = cfg.get("use_before_reset_hours") or {}
     expiring = all(x[1] <= hours.get(cfg["long_window"][m], 0) and x[0] >= cfg.get("min_surplus", 10)
                    for m, x in zip(ok, longs))
@@ -1301,6 +1313,8 @@ def route(db, a):
         die("bad config: route_pools must map pool names to {members: [...]}")
     if set(pools) - set(ROUTE_POOLS):
         die(f"bad config: route_pools allows only {ROUTE_POOLS}, got {sorted(set(pools) - set(ROUTE_POOLS))}")
+    if not isinstance(cfg.get("route_tasks") or {}, dict):
+        die("bad config: route_tasks must map task names to pool lists")
     tasks = {**ROUTE_TASKS, **(cfg.get("route_tasks") or {})}
     order = tasks.get(a.task)
     if order is None:
