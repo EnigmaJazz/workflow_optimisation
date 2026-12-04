@@ -2,9 +2,9 @@
 
 Scope: every sentence in the CURRENT prompt (`global-config/opencode.json` →
 `agent["gentle-orchestrator"].prompt`, sha256
-`cf96c26d25a9b9561eca68c87fd33b04b78ec5fc6baece48d9f5d83a1bd1b37c`, 427 lines)
+`38b11b42ba0cb6237e940b1576869aa55c4afc6887811670c0761475511a69f1`, 442 lines)
 containing MUST, NEVER, ALWAYS (case-insensitive, word boundary) or "hard rule".
-79 candidate sentences: **53 kept, 1 split, 10 superseded-by-base, 15
+81 candidate sentences: **55 kept, 1 split, 10 superseded-by-base, 15
 removed-by-design; zero unclassified.**
 
 Rows 1-72 were extracted from the pre-T3a1 prompt (sha256
@@ -13,7 +13,7 @@ their source line numbers are extraction-time references. Rows 73-76 classify
 the T3a1 fixed-host-tool clauses and cite `T3a1` as their source. Row 77
 classifies the Q98 coordinator-selection sentence and cites `Q98` as its source.
 Row 78 classifies the Q154 single-owning-PM sentence and cites `Q154` as its
-source. Row 79 classifies the Q165 orchestrator reporting sentence and cites `Q165` as its source.
+source. Row 79 classifies the Q165 orchestrator reporting sentence and cites `Q165` as its source. Rows 80 and 81 classify the Q185 owner-reporting and Simplified Technical English sentences and cite Q185 as their source.
 
 Recount method: a candidate is one numbered row below; the classification
 tally counts each row's `Classification` cell. Row 77 is a candidate because the
@@ -22,7 +22,11 @@ Q98 sentence contains `never`; its content survives in
 the single-owning-PM sentence contains `never`; its content survives in
 `overlay:user:secure-odd-protocol`, so it is `kept`. Row 79 is a candidate because
 the Q165 reporting sentence contains `never` and `always`; its content survives in
-`overlay:user:host-tools-relay`, so it is `kept`. The 79/53 counts are tallied
+`overlay:user:host-tools-relay`, so it is `kept`. Row 80 is a candidate because the
+quiet-reporting sentence contains only and no; its content survives in
+`overlay:user:ste-quiet`, so it is `kept`. Row 81 is a candidate because the STE
+sentence contains no; its content survives in `overlay:user:ste-quiet`, so it is
+`kept`. The 81/55 counts are tallied
 from these rows, not predicted.
 
 Classification meanings:
@@ -118,6 +122,8 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 77 | Q98 | "Coordinator selection is automatic: dispatch substantial ODD units to `pm-odd` and substantial Systematic units to `pm-systematic`; tiny fixes stay direct delegated-writer dispatches with no PM, and read-only requests start no coordinator; select by task class and the existing substantial-work test, never by whether the user asks for a PM." | kept | overlay:user:workflow-routing |
 | 78 | Q154 | "The master never starts a second PM for the same change; follow-up work and corrections go to the owning PM session." | kept | overlay:user:secure-odd-protocol |
 | 79 | Q165 | "A result or question left only in chat never reaches the coordinator, so always send `worker_done`, even when the owner is also told in chat; never invent or guess the identifiers, and when a turn has no Orca dispatch preamble do not call `host_orca_report`." | kept | overlay:user:host-tools-relay |
+| 80 | Q185 | "Report to the owner only when the owner must decide or act, or when work is complete or blocked. Send no progress update, delegation notice or answered-question notice; put them in the end summary." | kept | overlay:user:ste-quiet |
+| 81 | Q185 | "Write owner text and agent-to-agent text in ASD-STE100 Simplified Technical English. This block overrides persona language and tone for reply text and for text between agents." | kept | overlay:user:ste-quiet |
 
 ## Structural coupling note
 

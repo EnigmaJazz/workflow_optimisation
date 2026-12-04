@@ -387,6 +387,7 @@ for start,end in (
     ("<!-- gentle-ai:codegraph-guidance -->", "<!-- /gentle-ai:codegraph-guidance -->"),
     ("<!-- gentle-ai:subagent-cancellation -->", "<!-- /gentle-ai:subagent-cancellation -->"),
     ("<!-- user:grep-tool-enforcement -->", "<!-- /user:grep-tool-enforcement -->"),
+    ("<!-- owner:ste-quiet -->", "<!-- /owner:ste-quiet -->"),
 ):
     if any(blob.count(start) != 1 or blob.count(end) != 1 for blob in (active, source)):
         raise SystemExit(1)
@@ -398,9 +399,9 @@ for start,end in (
         raise SystemExit(1)
 PY_COMPARE_BOUNDED
 then
-  echo "   ok: CodeGraph, cancellation and search-tool blocks match reviewed source"
+  echo "   ok: CodeGraph, cancellation, owner and search-tool blocks match reviewed source"
 else
-  fail "AGENTS_BOUNDED_BLOCK_DRIFT: reviewed CodeGraph, cancellation or search-tool block differs from active AGENTS.md"
+  fail "AGENTS_BOUNDED_BLOCK_DRIFT: reviewed CodeGraph, cancellation, owner:ste-quiet or search-tool block differs from active AGENTS.md"
 fi
 
 # Q26: these two blocks are byte-compared by PY_COMPARE_BOUNDED, so read the

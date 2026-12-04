@@ -33,7 +33,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "cf96c26d25a9b9561eca68c87fd33b04b78ec5fc6baece48d9f5d83a1bd1b37c"
+CURRENT_PROMPT_SHA256 = "38b11b42ba0cb6237e940b1576869aa55c4afc6887811670c0761475511a69f1"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -43,7 +43,7 @@ CURRENT_PROMPT_SHA256 = "cf96c26d25a9b9561eca68c87fd33b04b78ec5fc6baece48d9f5d83
 # 2026-11-22 owner seat swap: Sol and Astra moved to the 6.2 model ids.
 # Q181 (D41) added the threat-model line to the pm-odd and pm-systematic prompts.
 # Q180 added the lean-route verifier seat, its two dispatcher grants, and the frontend-dev-premium deny.
-NONPROMPT_CONFIG_SHA256 = "ab06f8210d65a875daa3f31ed671908fe7bfc1eab372a7f4437317d5046aa3db"
+NONPROMPT_CONFIG_SHA256 = "9f1a14b98fa9512ba60159c1ad3247f2d77ff36536fbd26371387dea5846d0d9"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",
@@ -58,6 +58,7 @@ REQUIRED_IDS = (
     "user:project-registration",
     "user:shell-environment",
     "user:frontend-lane",
+    "user:ste-quiet",
 )
 
 SIGNATURES = {
@@ -73,6 +74,7 @@ SIGNATURES = {
     "user:project-registration": "### Secure Project Registration — Pre-Routing Gate",
     "user:shell-environment": "### Interactive Shell Environment",
     "user:frontend-lane": "### Frontend / UI Lane and Premium Escalation",
+    "user:ste-quiet": "### Owner Reporting and Simplified Technical English",
 }
 
 FORBIDDEN_RESIDUE = ("engram", "mem_", "ctx_note", "sdd-", "openspec", "/sdd")

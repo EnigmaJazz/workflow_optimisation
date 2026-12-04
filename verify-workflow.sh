@@ -102,7 +102,7 @@ VERIFY_MODULES=(
   "56-section-4-5-agents-registry.sh ccab683ef87f3ccd0fefc3f0933cdfebce702f0f55e1b398c5a19e46e9f7e56e"
   "57-section-6-plugin-mirrors.sh 7ef6e536eae9c58a338dffaf57c049fada267240ffffb23bb15fed423c17310d"
   "57b-section-6b-tool-decisions.sh 793aa16c003fc93d36166158ea92e6a50940042b234137b153f9639445d568b0"
-  "58-section-7-recipe.sh fda484835c797a698579e7026153551c44424c9f7ba9aaad46cd376f56d7b7c8"
+  "58-section-7-recipe.sh 64343072f98d8d3d365d9a65652e28ef5c1eb74d7c6589785f14e1c1231ccb8a"
   "59-section-8-9-config-runtime.sh 56028b26aa2fc51be73be255e45979f76d7510c76e6ce0911d2b2a7b49a7cbbd"
   "60-section-9a-9b-secure-service.sh 4d6526fefddb88b8a3593809f05443c9b6bdeb1c2ba0575cf783fe9296a3f76f"
   "61-section-10-behavioural.sh 24a31e750fcbfeaea7e18e6801a14547e596910103ecd1ca7d16db9b9425d134"

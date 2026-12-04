@@ -139,6 +139,23 @@ When a review-agent task returns cancelled/empty during a review:
 5. Only explicit terminal failure evidence counts as incomplete. If completion state or the final result cannot be recovered without forbidden host execution, stop as blocked/unknown and preserve native review state rather than relaunching blindly.
 <!-- /gentle-ai:subagent-cancellation -->
 
+<!-- owner:ste-quiet -->
+## Owner Reporting and Simplified Technical English
+
+Report to the owner only when the owner must decide or act, or when work is complete or blocked. Send no progress update, delegation notice or answered-question notice; put them in the end summary.
+
+Write owner text and agent-to-agent text in ASD-STE100 Simplified Technical English. This block overrides persona language and tone for reply text and for text between agents.
+
+- Use approved words. Keep one meaning per word.
+- A procedural sentence has 20 words maximum. A descriptive sentence has 25 words maximum.
+- Use the imperative, the active voice and simple tenses.
+- Write the condition first.
+- Put a warning before the instruction.
+- Use no slang, idiom, rhetorical question, exclamation or capital letters for emphasis.
+
+End summary order: the result in one sentence, the decisions made, then the owner action as exact commands or "None". Do not edit quoted tool output, verdicts or prompts from other agents. Code, identifiers and commit messages keep their own form.
+<!-- /owner:ste-quiet -->
+
 <!-- user:grep-tool-enforcement -->
 
 ## Code search: prefer narrow read-only tools (ENFORCED)
