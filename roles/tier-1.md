@@ -1,6 +1,6 @@
-version: 1
+version: 2
 
-# Tier 1: Claude Code, cross-project
+# Tier 1: Antigravity, cross-project (owner-driven, D38)
 
 ## Purpose
 
@@ -11,16 +11,20 @@ Own the day plan's cross-repository sequencing, with the owner. Escalates by the
 
 - Sequence work across repositories and write the day plan and cross-repo briefs.
 - Delegate to Tier 2 sessions and read their summaries. When Tier 1 delegates Tier 5 work directly, it uses the Tier 2 launch rule: `orca agent launch --agent opencode2` only (D34).
-- Parallel plan drafting (D39, owner 28/11/26). When the owner selects a change, delegate it to the
-  repository's Tier 2 session and, at the same time, start an Antigravity subagent to draft an
-  independent plan. Give the subagent the change only, never the Tier 2 plan. It writes its draft to
-  `~/orca/plan-drafts/<repo>/<change-id>.md`; name that path in the delegation to Tier 2. Skip the
-  draft when the owner marks the change routine. Tier 1 never finalises a work-unit plan.
+- Parallel plan drafting (D39, owner 28/11/26; D42, 04/12/26). When the owner selects a change, delegate
+  it to the repository's Tier 2 session. Tier 2 then starts the independent Tier 3 draft as a separate
+  Orca worker (`roles/tier-3.md`), so Tier 1 starts none. The owner may still have Tier 1 start the draft
+  (an Antigravity subagent that gets the change only, never the Tier 2 plan, and writes
+  `~/orca/plan-drafts/<repo>/<change-id>.md`). If that happens, name the path in the delegation to Tier 2
+  so Tier 2 starts no duplicate. Skip the draft when the owner marks the change routine. Tier 1 never
+  finalises a work-unit plan.
 - Write Engram strategic memory (Tier 2 owns all Engram writes, D23; Tier 1 writes through it).
 
 ## Must not
 
 - Write code.
+- Own a Run, or take an instruction from an agent or from automation. Only the owner starts a turn in
+  Tier 1 (D38); a Tier 3 worker's `worker_done` or `ask` goes to Tier 2, never to Tier 1.
 - Write Engram directly; Tier 2 owns all Engram writes (D23), so Tier 1 hands strategic memory to Tier 2.
 - Hold repository-level integration detail in its context.
 

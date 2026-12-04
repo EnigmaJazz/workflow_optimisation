@@ -128,9 +128,12 @@ class ReleaseSettled(unittest.TestCase):
     """Only settled, owned, not-yet-released workers are released."""
 
     @staticmethod
-    def worker(state="reclaimable", owner="owned", release="not_requested", run="run_1"):
-        return {"dispatchId": "ctx_1", "runId": run, "terminalState": state,
-                "resource": {"ownershipState": owner, "releaseState": release}}
+    def worker(state="reclaimable", owner="owned", release="not_requested", run="run_1", worker_state="succeeded"):
+        # A full-view `worker-list` row (Q186 U2): the concise view has no `resource`.
+        return {"dispatchId": "ctx_1", "runId": run, "workerState": worker_state, "terminalState": state,
+                "agentTerminalHandle": "term_1",
+                "resource": {"ownershipState": owner, "releaseState": release, "terminalHandle": "term_1",
+                             "ownerDispatchId": "ctx_1"}}
 
     def setUp(self):
         import importlib.util
@@ -144,7 +147,8 @@ class ReleaseSettled(unittest.TestCase):
 
     def test_skips_active_retained_user_owned_and_already_released(self):
         for w in (self.worker(state="active"), self.worker(state="retained"),
-                  self.worker(owner="user_owned"), self.worker(release="requested")):
+                  self.worker(owner="user_owned"), self.worker(release="requested"),
+                  self.worker(worker_state="ready")):
             self.assertFalse(self.mod.releasable(w))
 
     def test_run_filter(self):

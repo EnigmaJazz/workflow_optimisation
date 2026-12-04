@@ -1,0 +1,32 @@
+{
+  "schema": "workflow-changeset/v1",
+  "id": "q186-antigravity-tier3",
+  "description": "Q186: the named tier3-readonly PreToolUse hook for the Tier 3 Antigravity worker, and the tier3_explorer subagent on gemini-4-hydrogen-medium. Adds only these two items; orca-status, herdr and every other hook stay untouched.",
+  "ops": [
+    {
+      "op": "json_set",
+      "file": "~/.gemini/config/hooks.json",
+      "path": "/tier3-readonly",
+      "expect_before": {"$absent": true},
+      "value": {
+        "PreToolUse": [
+          {
+            "matcher": "*",
+            "hooks": [
+              {
+                "type": "command",
+                "command": "/usr/bin/python3 /home/james/orca/workspaces/workflow_optimisation/multi-tier-orchestration-spec/scripts/antigravity-tier3-hook.py",
+                "timeout": 10
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "file_create",
+      "file": "~/.gemini/config/agents/tier3_explorer/agent.md",
+      "content_file": "tier3_explorer.agent.md"
+    }
+  ]
+}

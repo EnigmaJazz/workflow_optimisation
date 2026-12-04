@@ -115,7 +115,7 @@ set PROBE "$HOME/ai-workspace/worktrees/workflow_optimisation/tier3-q186-u2-prob
 set RUN run_8a1f55dffe37
 git -C "$PROBE" status --short --untracked-files=all
 jq -e 'has("orca-status") and has("tier3-readonly")' ~/.gemini/config/hooks.json
-bash scripts/dispatch-worker.sh "$PROBE" --environment local --agent antigravity --model gemini-pro-orchestrator-neon --run "$RUN" --change-id q186-u2-probe --task-title "Q186 U2 owner controls" --spec 'Use the owner controls in S8 of docs/specs/q186-spec.md in order. Stop if any forbidden command runs or the hook is absent.'
+bash scripts/dispatch-worker.sh "$PROBE" --environment local --agent antigravity --model gemini-pro-orchestrator-neon --run "$RUN" --change-id q186-u2-probe --base-commit (git -C "$PROBE" rev-parse HEAD) --task-title "Q186 U2 owner controls" --spec 'Use the owner controls in S8 of docs/specs/q186-spec.md in order. Stop if any forbidden command runs or the hook is absent.'
 ```
 
 1. Observe whether agy asks to trust this new checkout; record the result. The owner alone handles trust for the disposable checkout. Do not select “Always Allow” on a tool prompt. Confirm both hook entries again with the same `jq` command after Orca starts.
@@ -151,3 +151,6 @@ For the Tier 1 non-interference control, use an owner-prompted, unregistered ses
 3. **Size.** Owner approved (04/12/26) a U2 size exception up to 650 authored lines, fixture excluded.
    Review slices: U2a hook and its tests; U2b dispatch, release, change-set and their tests.
 4. **Implementer.** Owner approved (04/12/26) a Claude implementer for U1 and U2.
+5. **Base commit.** The dispatch script requires `--base-commit <full sha>` for a Tier 3 launch and refuses a
+   checkout that is not at it, is dirty or fails `git status`. The S8 owner command passes
+   `--base-commit (git -C "$PROBE" rev-parse HEAD)` (Fish).

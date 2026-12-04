@@ -6,9 +6,10 @@ increments it. Wording marked `pending owner review` is not in force until the o
 
 | File | Tier | Agent |
 |---|---|---|
-| `tier-1.md` | 1 | Claude Code, one session, cross-project |
+| `tier-1.md` | 1 | Antigravity, one owner-driven session, cross-project |
 | `tier-2.md` | 2 | Claude Code, one session per repository |
 | `tier-2s.md` | 2s | Claude Code tech support |
+| `tier-3.md` | 3 | Antigravity (`agy`), one bounded planning draft; prepended to the brief by `scripts/dispatch-worker.sh` (D42) |
 | `tier-4.md` | 4 | Codex, specification and result review |
 | `tier-5.md` | 5 | OpenCode 2, phase implementation end to end |
 
@@ -26,6 +27,8 @@ result without polling:
   checks the dispatch is live first, and the report goes to the coordinator the dispatch names. Only
   `gentle-orchestrator` has this tool allowed; it is denied globally.
 - A session with a shell (Codex) uses `orca orchestration send --type worker_done` instead.
+- Tier 3 (Antigravity) sends `worker_done` and `ask` with `orca orchestration send` and `ask` too, but only
+  through the exact command forms that its `PreToolUse` hook allows (`roles/tier-3.md`).
 - The read-only OpenCode orchestrator and its workers can write only inside the project root, so a
   report file outside the repository fails. Use `host_orca_report`, or the final message.
 
@@ -57,7 +60,9 @@ exits on the first new substantive message, ignoring heartbeats), never by askin
 ## Session lifecycle
 
 Sessions must not accumulate. Codex (specification and review) is one-shot: once its verdict is
-read, release it. OpenCode 2 is reused: `scripts/dispatch-worker.sh` retains each OpenCode 2
+read, release it. A Tier 3 Antigravity worker (D42) is one-shot too: once Tier 2 has the draft, settle and
+release it; `scripts/release-settled-workers.py` clears its slot only after Orca confirms the release.
+At most one Tier 3 worker is live at a time. OpenCode 2 is reused: `scripts/dispatch-worker.sh` retains each OpenCode 2
 dispatch, and later work goes to the same session with `orca orchestration worker-start --terminal
 <handle> --spec ...`, so Magic Context keeps its project understanding. After each wake from
 `scripts/orca-watch.py`, run `python3 scripts/release-settled-workers.py --run <run>`; it releases

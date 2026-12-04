@@ -1,0 +1,1165 @@
+"""Q186 Tier 3 (Antigravity through Orca): hook, dispatch, release and change-set tests.
+
+Every test uses a temporary HOME and a fake `orca`. Nothing here runs `agy` or the real Orca.
+Every deny or absence assertion is paired with a positive control through the same entry point.
+"""
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+HOOK = ROOT / "scripts" / "antigravity-tier3-hook.py"
+DISPATCH_ID = "ctx_abc123"
+
+
+def load(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class HookBase(unittest.TestCase):
+    """A temporary HOME with one registered Tier 3 worktree, a draft directory and a valid slot."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(os.path.realpath(self.tmp.name))
+        self.wt = self.home / "ai-workspace/worktrees/repo/tier3-a"
+        (self.wt / "sub").mkdir(parents=True)
+        (self.wt / "a.txt").write_text("alpha\n")
+        (self.wt / "sub/b.txt").write_text("beta\n")
+        (self.home / "outside.txt").write_text("secret\n")
+        os.symlink(self.home / "outside.txt", self.wt / "esc")
+        self.other = self.home / "ai-workspace/worktrees/repo/tier3-b"
+        self.other.mkdir(parents=True)
+        self.ordinary = self.home / "ai-workspace/worktrees/repo/feature-x"
+        self.ordinary.mkdir(parents=True)
+        self.drafts = self.home / "orca/plan-drafts/repo"
+        self.drafts.mkdir(parents=True)
+        self.draft = self.drafts / "chg-1.md"
+        self.slot_path = self.home / ".local/state/orca/tier3-worker.json"
+        self.slot_path.parent.mkdir(parents=True)
+        self.write_slot()
+
+    def write_slot(self, **over):
+        slot = {"worktree": str(self.wt), "runId": "run_1", "dispatchId": DISPATCH_ID,
+                "repo": "repo", "changeId": "chg-1"}
+        slot.update(over)
+        self.slot_path.write_text(json.dumps(slot))
+
+    def payload(self, tool, args, cwd="wt", paths="wt"):
+        resolve = {"wt": str(self.wt), "ordinary": str(self.ordinary), "other": str(self.other)}
+        p = {"hookEventName": "PreToolUse", "toolCall": {"id": "t1", "name": tool, "args": args}}
+        if cwd is not None:
+            p["cwd"] = resolve.get(cwd, cwd)
+        if paths is not None:
+            p["workspacePaths"] = [resolve.get(paths, paths)]
+        return p
+
+    def run_hook(self, payload, stdin=None):
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.home)}
+        raw = stdin if stdin is not None else json.dumps(payload)
+        out = subprocess.run([sys.executable, str(HOOK)], input=raw, env=env, capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return json.loads(out.stdout)
+
+    def cmd(self, line, **kw):
+        return self.run_hook(self.payload("run_command", {"CommandLine": line}, **kw))
+
+    def allow(self, d):
+        self.assertEqual(d.get("decision"), "allow", d)
+        self.assertNotIn("permissionOverrides", d)
+
+    def deny(self, d):
+        self.assertEqual(d.get("decision"), "deny", d)
+        self.assertTrue(d.get("reason"), d)
+        self.assertNotIn("permissionOverrides", d)
+
+    def control(self):
+        """Positive control: the same entry point, tool and effect detector must allow a valid call."""
+        self.allow(self.cmd("pwd"))
+
+
+class HookScope(HookBase):
+    def test_outside_reserved_namespace_no_decision_and_same_payload_inside_decides(self):
+        self.assertEqual(self.cmd("rm -rf x", cwd="ordinary", paths="ordinary"), {})
+        self.deny(self.cmd("rm -rf x"))
+        self.allow(self.cmd("pwd"))
+
+    def test_ordinary_workspace_ignores_missing_or_corrupt_slot(self):
+        self.slot_path.write_text("{not json")
+        self.assertEqual(self.cmd("pwd", cwd="ordinary", paths="ordinary"), {})
+        self.slot_path.unlink()
+        self.assertEqual(self.cmd("pwd", cwd="ordinary", paths="ordinary"), {})
+
+    def test_reserved_scope_with_bad_slot_denies_and_valid_slot_allows(self):
+        self.control()
+        self.slot_path.write_text("{not json")
+        self.deny(self.cmd("pwd"))
+        self.slot_path.write_text("[]")
+        self.deny(self.cmd("pwd"))
+        self.write_slot(dispatchId="not-ctx")
+        self.deny(self.cmd("pwd"))
+        self.write_slot(repo="../x")
+        self.deny(self.cmd("pwd"))
+        self.slot_path.unlink()
+        self.deny(self.cmd("pwd"))
+        self.write_slot()
+        self.control()
+
+    def test_wrong_missing_or_changed_cwd_denies(self):
+        self.control()
+        self.deny(self.cmd("pwd", cwd="other", paths="other"))
+        self.deny(self.cmd("pwd", cwd=str(self.wt / "sub")))
+        self.deny(self.cmd("pwd", cwd=None))
+        self.deny(self.cmd("pwd", cwd="ordinary", paths="wt"))
+        self.deny(self.cmd("pwd", cwd="wt", paths="other"))
+
+    def test_malformed_scope_fields_inside_the_namespace_deny_instead_of_crashing(self):
+        self.control()
+        base = self.payload("run_command", {"CommandLine": "pwd"})
+        for name, over in (("cwd int", {"cwd": 5}), ("cwd list", {"cwd": [str(self.wt)]}),
+                           ("paths string", {"workspacePaths": str(self.wt)}),
+                           ("paths dict", {"workspacePaths": {"a": str(self.wt)}}),
+                           ("paths non-string item", {"workspacePaths": [str(self.wt), 5]}),
+                           ("paths nul", {"workspacePaths": [str(self.wt), str(self.wt) + "/a\0b"]}),
+                           ("cwd nul", {"cwd": str(self.wt) + "/a\0b"}),
+                           ("args list", {"toolCall": {"name": "run_command", "args": ["pwd"]}}),
+                           ("no tool call", {"toolCall": None}),
+                           ("tool name int", {"toolCall": {"name": 5, "args": {}}})):
+            with self.subTest(name=name):
+                self.deny(self.run_hook(dict(base, **over)))
+
+    def test_scope_is_decided_before_field_types_so_ordinary_workspaces_get_no_decision(self):
+        base = self.payload("run_command", {"CommandLine": "pwd"}, cwd="ordinary", paths="ordinary")
+        for name, over in (("paths item", {"workspacePaths": [str(self.ordinary), 5]}),
+                           ("paths dict", {"workspacePaths": {"a": 1}}),
+                           ("no tool call", {"toolCall": None}),
+                           ("args list", {"toolCall": {"name": "run_command", "args": ["x"]}})):
+            with self.subTest(name=name):
+                self.assertEqual(self.run_hook(dict(base, **over)), {})
+                inside = self.payload("run_command", {"CommandLine": "pwd"})  # same malformation inside denies
+                self.deny(self.run_hook(dict(inside, **over)))
+
+    def test_reserved_path_that_resolves_outside_the_namespace_is_denied_not_ignored(self):
+        link = self.home / "ai-workspace/worktrees/repo/tier3-link"
+        os.symlink(self.ordinary, link)
+        self.control()
+        self.assertEqual(self.cmd("pwd", cwd="ordinary", paths="ordinary"), {})  # control: truly ordinary
+        self.deny(self.cmd("pwd", cwd=str(link), paths=str(link)))
+        self.deny(self.cmd("pwd", cwd="wt", paths=str(link)))
+
+    def test_scalar_workspace_path_naming_a_reserved_path_establishes_scope(self):
+        base = self.payload("run_command", {"CommandLine": "pwd"}, cwd=None, paths=None)
+        self.deny(self.run_hook(dict(base, workspacePaths=str(self.wt))))
+        self.assertEqual(self.run_hook(dict(base, workspacePaths=str(self.ordinary))), {})  # control
+        self.deny(self.run_hook(dict(base, cwd=str(self.wt), workspacePaths=str(self.wt))))
+
+    def test_ids_with_a_trailing_newline_are_not_ids(self):
+        self.control()
+        self.write_slot(dispatchId=DISPATCH_ID + "\n")
+        self.deny(self.cmd("pwd"))
+        self.write_slot(repo="repo\n")
+        self.deny(self.cmd("pwd"))
+        self.write_slot()
+        self.control()
+
+    def test_unparseable_stdin_gives_no_decision_and_valid_stdin_decides(self):
+        self.assertEqual(self.run_hook(None, stdin="garbage"), {})
+        self.assertEqual(self.run_hook(None, stdin="[]"), {})
+        self.control()
+
+
+ALLOWED = [
+    "pwd", "date -u", "ls", "ls -la", "ls sub", "ls -la sub", "ls a.txt",
+    "cat -- a.txt", "cat -- sub/b.txt", "head -n 5 -- a.txt", "tail -n 500 -- a.txt", "head -n 1 -- a.txt",
+    "grep -nF -- alpha a.txt", "grep -nF -- 'two words' a.txt",
+    "rg --no-config -nF -- alpha a.txt",
+    "git --no-pager status --short", "git --no-pager rev-parse HEAD", "git --no-pager ls-files",
+    "git --no-pager log -n 3 --oneline",
+    "git --no-pager diff --no-ext-diff --no-textconv",
+    "git --no-pager show --no-ext-diff --no-textconv HEAD",
+]
+
+DENIED = [
+    "ls | cat", "ls > x", "ls < x", "ls; pwd", "ls && pwd", "ls || pwd", "pwd &", "pwd\npwd", "pwd # c",
+    "echo $(pwd)", "echo `pwd`", "pwd $HOME", "FOO=1 pwd", "ls *", "ls ?", "ls ~", "cat -- 'a\\.txt' x",
+    'cat -- "a.txt"', "cat -- a\\ .txt", "cat a.txt", "cat -- a.txt sub/b.txt", "cat -- ../../../../outside.txt",
+    "cat -- /etc/hostname", "cat -- esc", "cat -- sub", "cat -- missing.txt", "cat -- ''",
+    "head -n 501 -- a.txt", "head -n 0 -- a.txt", "head -n x -- a.txt", "head -f -- a.txt", "tail -f -- a.txt",
+    "grep -nF -- '' a.txt", "grep -n -- alpha a.txt", "grep -nF -- alpha a.txt sub/b.txt",
+    "rg --no-config -nF --pre cat -- alpha a.txt", "rg -nF -- alpha a.txt", "sort -o x a.txt",
+    "ls -R", "ls -la -x", "ls a.txt b.txt", "date", "date -u -R",
+    "git --no-pager log -n 5 --oneline --all", "git --no-pager log -n 501 --oneline",
+    "git --no-pager diff --output=x --no-ext-diff --no-textconv", "git --no-pager diff",
+    "git --no-pager show --no-ext-diff --no-textconv HEAD~1", "git commit -m x", "git status --short",
+    "bash -c pwd", "sh -c 'pwd'", "python3 -c 'print(1)'", "env pwd", "xargs pwd", "eval pwd",
+    "orca", "orca orchestration worker-list --json", "orca orchestration check --run r",
+    "orca orchestration worker-start --worktree path:x", "orca terminal list --json",
+    "'cat' -- 'a.txt' ; pwd", "pwd\x00", "pwd\ttab", "pwd\\\npwd", "unterminated 'quote",
+    "", "   ", "'ab'cd",
+]
+
+
+class HookCommands(HookBase):
+    def test_each_listed_form_is_allowed(self):
+        for line in ALLOWED:
+            with self.subTest(line=line):
+                self.allow(self.cmd(line))
+
+    def test_each_unlisted_form_is_denied_with_a_reason(self):
+        self.control()
+        for line in DENIED:
+            with self.subTest(line=line):
+                self.deny(self.cmd(line))
+
+    def test_denial_does_not_depend_on_a_cached_orca_grant(self):
+        # The hook answers deny, never ask: a cached `command(orca)` grant cannot turn it into a pass.
+        self.control()
+        for line in ("orca orchestration worker-list --json", "orca orchestration check --ack x"):
+            self.assertEqual(self.cmd(line).get("decision"), "deny")
+
+    def test_unknown_command_argument_keys_are_denied(self):
+        self.control()
+        for key in ("SafeToAutoRun", "Env", "Stdin", "Extra"):
+            with self.subTest(key=key):
+                self.deny(self.run_hook(self.payload("run_command", {"CommandLine": "pwd", key: "x"})))
+        self.deny(self.run_hook(self.payload("run_command", {})))
+        self.deny(self.run_hook(self.payload("run_command", {"CommandLine": 5})))
+
+    def test_working_directory_override_and_background(self):
+        self.control()
+        ok = self.payload("run_command", {"CommandLine": "pwd", "Cwd": str(self.wt)})
+        self.allow(self.run_hook(ok))
+        for key, val in (("Cwd", str(self.other)), ("Cwd", str(self.wt / "sub")), ("WorkingDirectory", "/tmp"),
+                         ("Background", True), ("IsBackground", True)):
+            with self.subTest(key=key, val=val):
+                self.deny(self.run_hook(self.payload("run_command", {"CommandLine": "pwd", key: val})))
+
+
+def send_line(dispatch=DISPATCH_ID, outcome="succeeded", extra="", handle="term_1", task="task_9"):
+    return ("orca orchestration send --from %s --type worker_done --subject 'S' --body 'done' "
+            "--task-id %s --dispatch-id %s --outcome %s%s" % (handle, task, dispatch, outcome, extra))
+
+
+class HookOrcaMail(HookBase):
+    def test_exact_mail_forms_allowed_and_variants_denied(self):
+        self.allow(self.cmd("orca orchestration ask --from term_1 --question 'May I proceed?'"))
+        self.allow(self.cmd(send_line()))
+        self.allow(self.cmd(send_line(outcome="failed")))
+        self.allow(self.cmd(send_line(extra=" --report-path %s" % self.draft)))
+        for line in (
+            send_line(dispatch="ctx_other"),
+            send_line(outcome="partial"),
+            send_line(extra=" --report-path %s" % (self.drafts / "other.md")),
+            send_line(extra=" --report-path %s --extra x" % self.draft),
+            send_line(extra=" --to term_9"),
+            "orca orchestration send --type worker_done --from term_1 --subject S --body b --task-id t "
+            "--dispatch-id %s --outcome succeeded" % DISPATCH_ID,
+            "orca orchestration send --from term_1 --type worker_done --subject S --body b --task-id t "
+            "--dispatch-id %s" % DISPATCH_ID,
+            "orca orchestration ask --from term_1 --question ''",
+            "orca orchestration ask --from term_1",
+            "orca orchestration ask --from term_1 --question 'q' --to term_2",
+            "orca orchestration ask --question 'q' --from term_1",
+            "orca orchestration send --from term_1 --type ask --subject S --body b --task-id t --dispatch-id %s "
+            "--outcome succeeded" % DISPATCH_ID,
+            "orca orchestration send --from term_1 --type worker_done --subject S --body b --task-id t "
+            "--dispatch-id %s --outcome succeeded --body-file x" % DISPATCH_ID,
+        ):
+            with self.subTest(line=line):
+                self.deny(self.cmd(line))
+
+    def test_slot_without_a_dispatch_key_is_malformed_and_explicit_null_is_pending(self):
+        self.write_slot(dispatchId=None)
+        self.allow(self.cmd("pwd"))  # control: an explicit null is a pending slot
+        slot = json.loads(self.slot_path.read_text())
+        del slot["dispatchId"]
+        self.slot_path.write_text(json.dumps(slot))
+        self.deny(self.cmd("pwd"))
+
+    def test_pending_slot_enforces_policy_but_blocks_mail(self):
+        self.write_slot(dispatchId=None)
+        self.allow(self.cmd("pwd"))
+        self.deny(self.cmd("rm x"))
+        self.deny(self.cmd("orca orchestration ask --from term_1 --question 'q'"))
+        self.deny(self.cmd(send_line()))
+        self.write_slot()
+        self.allow(self.cmd("orca orchestration ask --from term_1 --question 'q'"))
+
+    def test_body_only_mode_rejects_report_path_and_still_accepts_the_worker_done_form(self):
+        mod = load(HOOK, "tier3_hook_a")
+        pay = lambda line: self.payload("run_command", {"CommandLine": line})
+        d = mod.decide(pay(send_line()), home=str(self.home), mode="body")
+        self.assertEqual(d["decision"], "allow")
+        d = mod.decide(pay(send_line(extra=" --report-path %s" % self.draft)), home=str(self.home), mode="body")
+        self.assertEqual(d["decision"], "deny")
+
+
+class HookTools(HookBase):
+    def tool(self, name, args, **kw):
+        return self.run_hook(self.payload(name, args, **kw))
+
+    def test_read_tools_stay_in_the_worktree(self):
+        self.allow(self.tool("view_file", {"AbsolutePath": str(self.wt / "a.txt")}))
+        self.allow(self.tool("list_dir", {"DirectoryPath": str(self.wt)}))
+        self.allow(self.tool("grep_search", {"SearchPath": str(self.wt), "Query": "alpha"}))
+        self.allow(self.tool("find_by_name", {"SearchDirectory": str(self.wt), "Pattern": "*.txt"}))
+        self.deny(self.tool("view_file", {"AbsolutePath": str(self.home / "outside.txt")}))
+        self.deny(self.tool("view_file", {"AbsolutePath": str(self.wt / "esc")}))
+        self.deny(self.tool("list_dir", {"DirectoryPath": "/etc"}))
+        self.deny(self.tool("grep_search", {"SearchPath": str(self.other), "Query": "x"}))
+        self.deny(self.tool("find_by_name", {"SearchDirectory": "../..", "Pattern": "*"}))
+
+    def test_read_tools_need_their_path_field_and_known_keys_only(self):
+        ok = {"view_file": {"AbsolutePath": str(self.wt / "a.txt")}, "list_dir": {"DirectoryPath": str(self.wt)},
+              "grep_search": {"SearchPath": str(self.wt), "Query": "alpha"},
+              "find_by_name": {"SearchDirectory": str(self.wt), "Pattern": "*.txt"}}
+        for name, args in ok.items():
+            with self.subTest(name=name):
+                self.allow(self.tool(name, args))  # control
+                self.deny(self.tool(name, {k: v for k, v in args.items() if k in ("Query", "Pattern")}))
+                self.deny(self.tool(name, {}))
+                self.deny(self.tool(name, dict(args, Cwd=str(self.other))))
+                self.deny(self.tool(name, dict(args, Unknown="x")))
+        self.deny(self.tool("view_file", {"Path": str(self.wt / "a.txt")}))  # unrecognised path field
+
+    def test_write_and_explorer_tools_reject_extra_arguments_and_cwd_overrides(self):
+        for name in ("write_to_file", "replace_file_content", "multi_replace_file_content"):
+            with self.subTest(name=name):
+                self.allow(self.tool(name, {"TargetFile": str(self.draft)}))  # control
+                self.deny(self.tool(name, {"TargetFile": str(self.draft), "Cwd": str(self.other)}))
+                self.deny(self.tool(name, {"TargetFile": str(self.draft), "Unknown": "x"}))
+        good = {"TypeName": "tier3_explorer", "Model": "gemini-4-hydrogen-medium"}
+        self.allow(self.tool("invoke_subagent", good))
+        self.deny(self.tool("invoke_subagent", dict(good, Cwd=str(self.other))))
+        self.deny(self.tool("invoke_subagent", dict(good, Unknown="x")))
+
+    def test_hard_linked_draft_is_denied(self):
+        self.draft.write_text("x")
+        self.allow(self.tool("write_to_file", {"TargetFile": str(self.draft)}))  # control: one link
+        os.link(self.draft, self.home / "second-link.md")
+        self.deny(self.tool("write_to_file", {"TargetFile": str(self.draft)}))
+
+    def test_mcp_and_unsupported_tools_denied_with_a_supported_read_as_control(self):
+        self.allow(self.tool("view_file", {"AbsolutePath": str(self.wt / "a.txt")}))
+        for name in ("mcp_engram_mem_search", "mcp_anything", "browser_navigate", "run_terminal",
+                     "delete_file", "send_message", ""):
+            with self.subTest(name=name):
+                self.deny(self.tool(name, {}))
+
+    def test_write_tools_allow_only_the_exact_draft(self):
+        for name in ("write_to_file", "replace_file_content", "multi_replace_file_content"):
+            with self.subTest(name=name):
+                self.allow(self.tool(name, {"TargetFile": str(self.draft)}))
+                for target in (str(self.wt / "a.txt"), str(self.wt / "new.txt"), str(self.drafts / "sibling.md"),
+                               str(self.drafts / "chg-1.md.bak"), str(self.drafts / ".." / "chg-1.md"),
+                               "~/orca/plan-drafts/repo/chg-1.md", "chg-1.md", "", str(self.home / "x.md")):
+                    self.deny(self.tool(name, {"TargetFile": target}))
+                self.deny(self.tool(name, {}))
+
+    def test_write_target_symlinks_special_files_and_missing_directory_denied(self):
+        self.allow(self.tool("write_to_file", {"TargetFile": str(self.draft)}))
+        os.symlink(self.home / "outside.txt", self.draft)
+        self.deny(self.tool("write_to_file", {"TargetFile": str(self.draft)}))
+        self.draft.unlink()
+        os.mkfifo(self.draft)
+        self.deny(self.tool("write_to_file", {"TargetFile": str(self.draft)}))
+        self.draft.unlink()
+        self.draft.write_text("x")
+        self.allow(self.tool("write_to_file", {"TargetFile": str(self.draft)}))
+        real = self.home / "elsewhere"
+        real.mkdir()
+        self.draft.unlink()
+        self.drafts.rmdir()
+        os.symlink(real, self.drafts)
+        self.deny(self.tool("write_to_file", {"TargetFile": str(self.draft)}))
+        self.drafts.unlink()
+        self.deny(self.tool("write_to_file", {"TargetFile": str(self.draft)}))
+        self.drafts.mkdir()
+        self.allow(self.tool("write_to_file", {"TargetFile": str(self.draft)}))
+
+    def test_body_only_mode_denies_all_three_write_tools(self):
+        mod = load(HOOK, "tier3_hook_b")
+        for name in ("write_to_file", "replace_file_content", "multi_replace_file_content"):
+            with self.subTest(name=name):
+                pay = self.payload(name, {"TargetFile": str(self.draft)})
+                self.assertEqual(mod.decide(pay, home=str(self.home), mode="file")["decision"], "allow")
+                self.assertEqual(mod.decide(pay, home=str(self.home), mode="body")["decision"], "deny")
+
+    def test_explorer_invocation_needs_the_exact_type_and_model(self):
+        good = {"TypeName": "tier3_explorer", "Model": "gemini-4-hydrogen-medium"}
+        self.allow(self.tool("invoke_subagent", good))
+        for bad in ({"TypeName": "tier3_explorer", "Model": "inherit"},
+                    {"TypeName": "tier3_explorer", "Model": "gemini-4-hydrogen"},
+                    {"TypeName": "tier3_explorer"},
+                    {"Model": "gemini-4-hydrogen-medium"},
+                    {"TypeName": "argon_advisor", "Model": "gemini-4-hydrogen-medium"},
+                    {"TypeName": "general", "Model": "gemini-4-hydrogen-medium"},
+                    {}):
+            with self.subTest(bad=bad):
+                self.deny(self.tool("invoke_subagent", bad))
+        self.deny(self.tool("invoke_subagent", good, cwd="other", paths="other"))
+
+
+# ---------------------------------------------------------------- U2b: fake Orca, release, dispatch, change-set
+import copy
+import shutil
+import stat
+import threading
+
+RELEASE = ROOT / "scripts" / "release-settled-workers.py"
+DISPATCH = ROOT / "scripts" / "dispatch-worker.sh"
+CHANGESET = ROOT / "scripts" / "changeset.py"
+SET_DIR = ROOT / "changesets" / "q186-antigravity-tier3"
+FIX = json.loads((ROOT / "tests" / "fixtures" / "q186-worker-list.json").read_text())
+TRACKER_HOOK = ("/home/james/orca/workspaces/workflow_optimisation/multi-tier-orchestration-spec/"
+                "scripts/antigravity-tier3-hook.py")
+
+FAKE_ORCA = r'''#!/usr/bin/env python3
+import json, os, sys, time
+cfg_path = os.environ["FAKE_ORCA_CFG"]
+cfg = json.load(open(cfg_path))
+a = sys.argv[1:]
+with open(cfg["log"], "a") as f:
+    f.write(json.dumps(a) + "\n")
+def out(o, code=0):
+    print(json.dumps(o)); sys.exit(code)
+def flag(n):
+    return a[a.index(n) + 1] if n in a else None
+if a[:2] == ["orchestration", "worker-list"]:
+    if cfg.get("list_fail"):
+        out({"ok": False, "error": {"code": "boom"}}, 1)
+    extra = cfg.get("list_extra") or {}
+    if cfg.get("post_extra") and any(json.loads(l)[:2] == ["orchestration", "worker-release"]
+                                     for l in open(cfg["log"])):
+        extra = cfg["post_extra"]
+    cur = flag("--cursor")
+    i = 0 if cur is None else int(cur.split("_")[-1]) - 1
+    pages = cfg["pages"]
+    nxt = "CURSOR_PAGE_%d" % (i + 2) if i + 1 < len(pages) else None
+    out(dict(extra, ok=True, result={"workers": pages[i], "scope": cfg["scope"],
+                                     "page": {"hasMore": nxt is not None, "nextCursor": nxt}}))
+if a[:2] == ["orchestration", "worker-release"]:
+    d = flag("--dispatch")
+    res = cfg.get("release", {}).get(d, "released")
+    tail = res.split("!")[1] if "!" in res else ""
+    cfg["_released"] = True
+    res = res.split("!")[0]
+    if res == "error":
+        out({"ok": False, "error": {"code": "x"}}, 1)
+    if res == "envelope_error":
+        out({"ok": False, "error": {"code": "x"}}, 0)
+    st = {"released": ("released", "released", "released"), "pending": ("release_pending", "owned", "requested"),
+          "unknown": ("release_unknown", "owned", "unknown"), "retained": ("retained", "owned", "retained")}[res]
+    for page in cfg["pages"]:
+        for w in page:
+            if w["dispatchId"] == d:
+                w["terminalState"] = st[0]
+                w["resource"]["ownershipState"], w["resource"]["releaseState"] = st[1], st[2]
+    json.dump(cfg, open(cfg_path, "w"))
+    if tail == "fail":
+        out({"ok": False, "error": {"code": "x"}}, 1)
+    if tail == "envelope":
+        out({"ok": False, "error": {"code": "x"}}, 0)
+    if tail == "errskey":
+        out({"ok": True, "errors": [{"code": "x"}], "result": {}}, 0)
+    if tail == "errkey":
+        out({"ok": True, "error": {"code": "x"}, "result": {}}, 0)
+    if tail == "errnull":
+        out({"ok": True, "error": None, "result": {}}, 0)
+    if tail == "errsempty":
+        out({"ok": True, "errors": [], "result": {}}, 0)
+    out({"ok": True, "result": {"dispatchId": d}}, 1 if res == "unknown" else 0)
+if a[:2] == ["orchestration", "worker-start"]:
+    slot = os.path.expanduser("~/.local/state/orca/tier3-worker.json")
+    with open(cfg["log"] + ".slot", "a") as f:
+        f.write(json.dumps(open(slot).read() if os.path.exists(slot) else None) + "\n")
+    time.sleep(cfg.get("sleep", 0))
+    if cfg.get("drop_hook"):
+        hp = os.path.expanduser("~/.gemini/config/hooks.json")
+        h = json.load(open(hp)); h.pop("tier3-readonly", None); json.dump(h, open(hp, "w"))
+    m = cfg.get("start", "ok")
+    if m == "ok":
+        out({"ok": True, "result": {"dispatch": {"dispatchId": "ctx_new1"}}})
+    if m == "error":
+        out({"ok": False, "error": {"code": "consumer_fenced"}}, 1)
+    if m == "timeout":
+        sys.exit(124)
+    if m == "badid":
+        out({"ok": True, "result": {"dispatch": {"dispatchId": "ctx_a-b"}}})
+    if m == "newline":
+        out({"ok": True, "result": {"dispatch": {"dispatchId": "ctx_new1\n"}}})
+    if m == "nested":
+        out({"ok": True, "result": {"note": {"dispatchId": "ctx_new1"}}})
+    if m == "nook":
+        out({"result": {"dispatch": {"dispatchId": "ctx_new1"}}})
+    if m == "garbage":
+        print("not json"); sys.exit(0)
+    out({"ok": True, "result": {}})
+if a[:2] == ["terminal", "list"]:
+    out({"ok": True, "result": {"terminals": cfg.get("terminals", [])}})
+out({"ok": True})
+'''
+
+
+def row(dispatch="ctx_e1", run="run_1", worker="succeeded", terminal="reclaimable", owner="owned",
+        release="not_requested", handle=None, owner_dispatch=None):
+    """A full-view row cloned from the captured one, then set to the requested state."""
+    w = copy.deepcopy(FIX["full"]["result"]["workers"][0])
+    handle = handle or "term_" + dispatch
+    w.update(dispatchId=dispatch, runId=run, workerState=worker, terminalState=terminal,
+             agentTerminalHandle=handle)
+    w["resource"].update(ownershipState=owner, releaseState=release, terminalHandle=handle,
+                         ownerDispatchId=owner_dispatch or dispatch, originDispatchId=dispatch)
+    return w
+
+
+class FakeOrcaBase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(os.path.realpath(self.tmp.name))
+        self.bin = self.home / "bin"
+        self.bin.mkdir()
+        self.log = self.home / "orca.log"
+        self.cfg_path = self.home / "orca.json"
+        self.cfg = {"log": str(self.log), "pages": [[]], "scope": {"run": "run_1", "source": "flag"}}
+        self.save()
+        for name, body in (("orca", FAKE_ORCA), ("gentle-ai", '#!/usr/bin/env bash\nmkdir -p "${@: -1}/.codegraph"\n')):
+            f = self.bin / name
+            f.write_text(body)
+            f.chmod(f.stat().st_mode | stat.S_IXUSR)
+        self.slot_path = self.home / ".local/state/orca/tier3-worker.json"
+
+    def save(self):
+        self.cfg_path.write_text(json.dumps(self.cfg))
+
+    def env(self):
+        return {"PATH": "%s:%s" % (self.bin, os.environ["PATH"]), "HOME": str(self.home),
+                "FAKE_ORCA_CFG": str(self.cfg_path), "GIT_CONFIG_GLOBAL": "/dev/null"}
+
+    def calls(self, verb=None):
+        rows = [json.loads(x) for x in self.log.read_text().splitlines()] if self.log.exists() else []
+        return [r for r in rows if verb is None or r[:2] == ["orchestration", verb]]
+
+    def slot(self):
+        return json.loads(self.slot_path.read_text()) if self.slot_path.exists() else None
+
+    def put_slot(self, dispatch="ctx_e1", run="run_1", wt="/x/tier3-a"):
+        self.slot_path.parent.mkdir(parents=True, exist_ok=True)
+        self.slot_path.write_text(json.dumps({"worktree": wt, "runId": run, "dispatchId": dispatch,
+                                              "repo": "repo", "changeId": "chg-1"}))
+
+
+class ReleaseTier3(FakeOrcaBase):
+    def release(self, *args):
+        return subprocess.run([sys.executable, str(RELEASE), *args], env=self.env(), capture_output=True, text=True)
+
+    def released(self):
+        return [c[3] for c in self.calls("worker-release")]
+
+    def test_captured_rows_skip_and_a_synthetic_owned_row_after_a_cursor_is_released(self):
+        # The captured concise view has no `resource`; the captured full view does and is what we read.
+        self.assertTrue(all("resource" not in w for w in FIX["concise"]["result"]["workers"]))
+        self.assertTrue(all("resource" in w for w in FIX["full"]["result"]["workers"]))
+        self.cfg["pages"] = [FIX["full"]["result"]["workers"]]
+        for w in self.cfg["pages"][0]:
+            w["runId"] = "run_1"
+        self.save()
+        done = self.release("--run", "run_1")
+        self.assertEqual((done.returncode, self.released()), (0, []), done.stderr)
+        self.cfg["pages"].append([row("ctx_e1")])
+        self.save()
+        done = self.release("--run", "run_1")
+        self.assertEqual((done.returncode, self.released()), (0, ["ctx_e1"]), done.stderr)
+        self.assertTrue(all("--full" in c and "--run" in c for c in self.calls("worker-list")))
+        cursors = [c[c.index("--cursor") + 1] for c in self.calls("worker-list") if "--cursor" in c]
+        self.assertEqual(set(cursors), {"CURSOR_PAGE_2"})
+
+    def test_each_skip_is_paired_with_an_eligible_row(self):
+        skips = {
+            "retained": row("ctx_s", terminal="retained"),
+            "user owned": row("ctx_s", owner="user_owned"),
+            "still working": row("ctx_s", worker="ready", terminal="active"),
+            "release requested": row("ctx_s", release="requested"),
+            "already released": row("ctx_s", terminal="released", owner="released", release="released"),
+            "wrong run": row("ctx_s", run="run_2"),
+            "terminal not proven": dict(row("ctx_s"), agentTerminalHandle="term_other"),
+            "owner dispatch differs": row("ctx_s", owner_dispatch="ctx_zz"),
+            "release unknown": row("ctx_s", terminal="release_unknown"),
+            "retained resource": row("ctx_s", terminal="retained", release="retained"),
+            "captured retained opencode2": dict(copy.deepcopy(FIX["full"]["result"]["workers"][1]), runId="run_1"),
+            "captured external": dict(copy.deepcopy(FIX["full"]["result"]["workers"][2]), runId="run_1"),
+        }
+        for name, skip in skips.items():
+            with self.subTest(name=name):
+                self.log.unlink(missing_ok=True)
+                self.cfg["pages"] = [[skip], [row("ctx_e1")]]
+                self.save()
+                done = self.release("--run", "run_1")
+                self.assertEqual((done.returncode, self.released()), (0, ["ctx_e1"]), done.stderr)
+                self.log.unlink()
+                self.cfg["pages"] = [[skip]]
+                self.save()
+                self.release("--run", "run_1")
+                self.assertEqual(self.released(), [])
+
+    def test_outcomes_are_reported_truthfully_and_exit_status_follows(self):
+        want = {"released": (0, "1 released"), "pending": (1, "0 released"), "retained": (0, "0 released"),
+                "unknown": (1, "0 released"), "error": (1, "0 released"), "envelope_error": (1, "0 released")}
+        for result, (code, summary) in want.items():
+            with self.subTest(result=result):
+                self.cfg.update(pages=[[row("ctx_e1")]], release={"ctx_e1": result})
+                self.save()
+                done = self.release("--run", "run_1")
+                self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+                self.assertIn(summary, done.stdout)
+                shown = {"pending": "release_pending", "unknown": "release_unknown",
+                         "envelope_error": "error"}.get(result, result)
+                self.assertIn("ctx_e1 " + shown, done.stdout)
+
+    def test_a_failed_release_request_never_clears_the_slot_even_if_the_post_list_looks_released(self):
+        self.cfg.update(pages=[[row("ctx_e1")]], release={"ctx_e1": "released"})
+        self.save()
+        self.put_slot()
+        done = self.release("--run", "run_1")
+        self.assertEqual((done.returncode, self.slot()), (0, None), done.stderr)  # control: clean release
+        for tail in ("fail", "envelope", "errkey", "errskey", "errnull", "errsempty"):
+            with self.subTest(tail=tail):
+                self.cfg.update(pages=[[row("ctx_e1")]], release={"ctx_e1": "released!" + tail})
+                self.save()
+                self.put_slot()
+                done = self.release("--run", "run_1")
+                self.assertEqual(done.returncode, 1, done.stdout)
+                self.assertIsNotNone(self.slot())
+                self.assertIn("ctx_e1 error", done.stdout)
+
+    def test_error_or_errors_on_any_envelope_is_a_failure_with_no_slot_clear(self):
+        for extra in ({"error": {"code": "x"}}, {"errors": [{"code": "x"}]}, {"error": None}, {"errors": []}):
+            with self.subTest(list_extra=extra):  # the list envelope itself carries the error
+                self.log.unlink(missing_ok=True)
+                self.cfg.update(pages=[[row("ctx_e1")]], release={}, list_extra=extra, post_extra=None)
+                self.save()
+                self.put_slot()
+                done = self.release("--run", "run_1")
+                self.assertNotEqual(done.returncode, 0)
+                self.assertEqual(self.released(), [])
+                self.assertIsNotNone(self.slot())
+            with self.subTest(post_extra=extra):  # only the post-release list carries it
+                self.log.unlink(missing_ok=True)
+                self.cfg.update(pages=[[row("ctx_e1")]], list_extra=None, post_extra=extra)
+                self.save()
+                self.put_slot()
+                done = self.release("--run", "run_1")
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIsNotNone(self.slot())
+        self.log.unlink(missing_ok=True)
+        self.cfg.update(pages=[[row("ctx_e1")]], list_extra=None, post_extra=None)  # control: no error keys
+        self.save()
+        self.put_slot()
+        done = self.release("--run", "run_1")
+        self.assertEqual((done.returncode, self.slot()), (0, None), done.stderr)
+
+    def test_orca_calls_for_the_local_slot_pass_environment_local(self):
+        self.cfg["pages"] = [[row("ctx_e1")]]
+        self.save()
+        self.release("--run", "run_1")
+        calls = self.calls("worker-list") + self.calls("worker-release")
+        self.assertTrue(calls)
+        for c in calls:
+            self.assertEqual(c[c.index("--environment") + 1], "local")
+
+    def test_one_release_per_id_even_if_listed_twice(self):
+        self.cfg["pages"] = [[row("ctx_e1")], [row("ctx_e1")]]
+        self.save()
+        self.release("--run", "run_1")
+        self.assertEqual(self.released(), ["ctx_e1"])
+
+    def test_dry_run_never_releases_or_clears_the_slot(self):
+        self.cfg["pages"] = [[row("ctx_e1")]]
+        self.save()
+        self.put_slot()
+        done = self.release("--run", "run_1", "--dry-run")
+        self.assertEqual((done.returncode, self.released()), (0, []))
+        self.assertIn("would release ctx_e1", done.stdout)
+        self.assertIsNotNone(self.slot())
+        self.release("--run", "run_1")
+        self.assertEqual(self.released(), ["ctx_e1"])
+        self.assertIsNone(self.slot())
+
+    def test_slot_cleared_only_for_the_exact_confirmed_dispatch_and_run(self):
+        cases = [  # (slot dispatch, slot run, release result, expect slot cleared)
+            ("ctx_e1", "run_1", "released", True),
+            ("ctx_e1", "run_1", "pending", False),
+            ("ctx_e1", "run_1", "unknown", False),
+            ("ctx_e1", "run_1", "error", False),
+            ("ctx_e1", "run_1", "retained", False),
+            ("ctx_e1", "run_2", "released", False),
+            ("ctx_other", "run_1", "released", False),
+            (None, "run_1", "released", False),
+        ]
+        for dispatch, run, result, cleared in cases:
+            with self.subTest(dispatch=dispatch, run=run, result=result):
+                self.cfg.update(pages=[[row("ctx_e1")]], release={"ctx_e1": result})
+                self.save()
+                self.put_slot(dispatch=dispatch, run=run)
+                self.release("--run", "run_1")
+                self.assertEqual(self.slot() is None, cleared)
+
+    def test_slot_needs_the_resource_release_confirmed_not_only_the_terminal(self):
+        good = row("ctx_e1", terminal="released", owner="released", release="released")
+        weak = {"terminal released, resource owned": row("ctx_e1", terminal="released", owner="owned", release="released"),
+                "terminal released, release requested": row("ctx_e1", terminal="released", owner="released", release="requested"),
+                "resource owned by another dispatch": row("ctx_e1", terminal="released", owner="released",
+                                                          release="released", owner_dispatch="ctx_zz"),
+                "resource terminal differs": dict(good, agentTerminalHandle="term_other")}
+        self.cfg["pages"] = [[good]]
+        self.save()
+        self.put_slot()
+        self.release("--run", "run_1")
+        self.assertIsNone(self.slot())  # control: the confirmed row clears the slot
+        for name, w in weak.items():
+            with self.subTest(name=name):
+                self.cfg["pages"] = [[w]]
+                self.save()
+                self.put_slot()
+                self.release("--run", "run_1")
+                self.assertIsNotNone(self.slot())
+
+    def test_auto_release_seen_before_the_pass_clears_the_slot_without_a_release_call(self):
+        gone = row("ctx_e1", terminal="released", owner="released", release="released")
+        self.cfg["pages"] = [[gone]]
+        self.save()
+        self.put_slot()
+        done = self.release("--run", "run_1")
+        self.assertEqual((done.returncode, self.released(), self.slot()), (0, [], None), done.stderr)
+        self.put_slot(run="run_2")
+        self.release("--run", "run_1")
+        self.assertIsNotNone(self.slot())
+
+    def test_malformed_slot_is_left_alone(self):
+        self.cfg["pages"] = [[row("ctx_e1")]]
+        self.save()
+        self.slot_path.parent.mkdir(parents=True, exist_ok=True)
+        self.slot_path.write_text("{bad")
+        self.release("--run", "run_1")
+        self.assertEqual(self.released(), ["ctx_e1"])
+        self.assertEqual(self.slot_path.read_text(), "{bad")
+
+    def test_list_error_releases_nothing_and_fails(self):
+        self.cfg.update(pages=[[row("ctx_e1")]])
+        self.save()
+        self.assertEqual(self.release("--run", "run_1").returncode, 0)
+        self.log.unlink()
+        self.cfg.update(list_fail=True, pages=[[row("ctx_e1")]])
+        self.save()
+        done = self.release("--run", "run_1")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(self.released(), [])
+
+    def test_run_selection_only_when_orca_resolves_one_run(self):
+        self.cfg.update(pages=[[row("ctx_e1")]], scope={"run": "run_1", "source": "bound"})
+        self.save()
+        done = self.release()
+        self.assertEqual((done.returncode, self.released()), (0, ["ctx_e1"]), done.stderr)
+        self.log.unlink()
+        self.cfg.update(pages=[[row("ctx_e1")]], scope={"run": None, "source": "all"})
+        self.save()
+        done = self.release()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(self.released(), [])
+
+
+class DispatchBase(FakeOrcaBase):
+    hook_override = True  # tests point the expected hook command at this checkout's hook
+
+    def env(self):
+        env = super().env()
+        if self.hook_override:
+            env["WORKFLOW_TIER3_HOOK"] = str(HOOK)
+        return env
+
+    ARGS = ["--environment", "local", "--agent", "antigravity", "--run", "run_x", "--change-id", "chg-1",
+            "--task-title", "T", "--spec", "PLAN IT"]
+
+    def setUp(self):
+        super().setUp()
+        self.wt = self.make_worktree("tier3-a")
+        self.ARGS = self.ARGS + ["--base-commit", self.head]
+        self.hooks_path = self.home / ".gemini/config/hooks.json"
+        self.write_hooks()
+
+    def make_worktree(self, name, repo="repo"):
+        wt = self.home / "ai-workspace/worktrees" / repo / name
+        wt.mkdir(parents=True)
+        g = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=wt,
+                                      check=True, capture_output=True, text=True)
+        g("init", "-q")
+        (wt / "f.txt").write_text("x\n")
+        g("add", "f.txt")
+        g("commit", "-qm", "base")
+        self.head = g("rev-parse", "HEAD").stdout.strip()
+        return wt
+
+    def write_hooks(self, tier3="ok"):
+        hooks = {"orca-status": {"PreToolUse": [{"matcher": "*", "hooks": [{"command": "true"}]}]},
+                 "herdr": {"Stop": [{"command": "true"}]}}
+        entry = {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command",
+                                                            "command": "/usr/bin/python3 %s" % HOOK, "timeout": 10}]}]}
+        if tier3 == "disabled":
+            entry["enabled"] = False
+        elif tier3 == "matcher":
+            entry["PreToolUse"][0]["matcher"] = "run_command"
+        elif tier3 == "path":
+            entry["PreToolUse"][0]["hooks"][0]["command"] = "/usr/bin/python3 /nonexistent/antigravity-tier3-hook.py"
+        elif tier3 == "elsewhere":
+            entry["PreToolUse"][0]["hooks"][0]["command"] = "/usr/bin/python3 %s" % (
+                self.home / "other/antigravity-tier3-hook.py")
+        elif tier3 == "timeout":
+            del entry["PreToolUse"][0]["hooks"][0]["timeout"]
+        if tier3 != "absent":
+            hooks["tier3-readonly"] = entry
+        self.hooks_path.parent.mkdir(parents=True, exist_ok=True)
+        self.hooks_path.write_text(json.dumps(hooks, indent=2))
+
+    def dispatch(self, *args, wt=None):
+        return subprocess.run([str(DISPATCH), str(wt or self.wt), *args], env=self.env(), capture_output=True, text=True)
+
+    def starts(self):
+        return self.calls("worker-start")
+
+    def refused(self, *args, wt=None, why=""):
+        before = len(self.starts())
+        done = self.dispatch(*args, wt=wt)
+        self.assertNotEqual(done.returncode, 0, why)
+        self.assertEqual(len(self.starts()), before, why)
+        return done
+
+
+class DispatchTier3(DispatchBase):
+    def test_script_parses(self):
+        self.assertEqual(subprocess.run(["bash", "-n", str(DISPATCH)]).returncode, 0)
+
+    def test_launch_reserves_before_start_binds_after_and_builds_the_argv(self):
+        done = self.dispatch(*self.ARGS)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("ctx_new1", done.stdout)
+        (argv,) = self.starts()
+        self.assertEqual(argv[:4], ["orchestration", "worker-start", "--worktree", "path:%s" % self.wt])
+        self.assertEqual(argv[argv.index("--agent") + 1], "antigravity")
+        self.assertEqual(argv[argv.index("--model") + 1], "gemini-pro-orchestrator-neon")
+        self.assertEqual(argv[argv.index("--run") + 1], "run_x")
+        self.assertEqual(argv[argv.index("--environment") + 1], "local")
+        self.assertNotIn("--change-id", argv)
+        self.assertEqual(argv[-1], "--json")
+        spec = argv[argv.index("--spec") + 1]
+        self.assertTrue(spec.startswith((ROOT / "roles/tier-3.md").read_text()))
+        self.assertTrue(spec.endswith("## Task\nPLAN IT"))
+        self.assertIn(str(self.home / "orca/plan-drafts/repo/chg-1.md"), spec)
+        seen = json.loads(json.loads((self.home / "orca.log.slot").read_text().splitlines()[0]))
+        self.assertEqual(seen, {"worktree": str(self.wt), "runId": "run_x", "dispatchId": None,
+                                "repo": "repo", "changeId": "chg-1"})
+        self.assertEqual(self.slot(), dict(seen, dispatchId="ctx_new1"))
+        self.assertEqual(stat.S_IMODE(self.slot_path.stat().st_mode), 0o600)
+        self.assertEqual(self.calls("worker-retain"), [])
+
+    def test_refusals_each_paired_with_a_successful_launch(self):
+        swaps = {"bad change id": ("--change-id", "../x"), "dash change id": ("--change-id", "-x"),
+                 "slash change id": ("--change-id", "a/b"), "non-local env": ("--environment", "remote"),
+                 "other agent value": ("--agent", "antigravityx")}
+        for name, (flag, val) in swaps.items():
+            with self.subTest(name=name):
+                args = list(self.ARGS)
+                args[args.index(flag) + 1] = val
+                self.refused(*args, why=name)
+        for name, flag in {"no change id": "--change-id", "no run": "--run", "no environment": "--environment",
+                           "no spec": "--spec"}.items():
+            with self.subTest(name=name):
+                args = list(self.ARGS)
+                i = args.index(flag)
+                del args[i:i + 2]
+                self.refused(*args, why=name)
+        extras = {"other model": ["--model", "gemini-3-pro"], "terminal reuse": ["--terminal", "term_1"],
+                  "skip permissions": ["--dangerously-skip-permissions"], "stdin brief": ["--spec-stdin"],
+                  "two briefs": ["--spec-file", "/etc/hostname"], "duplicate run": ["--run", "run_y"],
+                  "duplicate base": ["--base-commit", self.head], "duplicate change id": ["--change-id", "c2"],
+                  "unknown flag": ["--bogus", "x"], "worktree override": ["--worktree", "path:/tmp"],
+                  "json flag": ["--json"], "positional": ["stray"]}
+        for name, extra in extras.items():
+            with self.subTest(name=name):
+                self.refused(*self.ARGS, *extra, why=name)
+        with self.subTest(name="missing spec file alone"):
+            args = list(self.ARGS)
+            i = args.index("--spec")
+            args[i:i + 2] = ["--spec-file", "/nonexistent"]
+            done = self.refused(*args, why="missing spec file")
+            self.assertIn("--spec-file", done.stderr)
+        with self.subTest(name="empty spec"):
+            args = list(self.ARGS)
+            args[args.index("--spec") + 1] = ""
+            self.refused(*args, why="empty spec")
+        self.assertIsNone(self.slot())
+        self.assertEqual(self.dispatch(*self.ARGS, "--model", "gemini-pro-orchestrator-neon").returncode, 0)  # control
+
+    def test_spec_file_is_read_and_sent_inline(self):
+        f = self.home / "brief.txt"
+        f.write_text("FROM FILE")
+        args = list(self.ARGS)
+        i = args.index("--spec")
+        args[i:i + 2] = ["--spec-file", str(f)]
+        self.assertEqual(self.dispatch(*args).returncode, 0)
+        (argv,) = self.starts()
+        self.assertNotIn("--spec-file", argv)
+        self.assertTrue(argv[argv.index("--spec") + 1].endswith("## Task\nFROM FILE"))
+
+    def test_checkout_must_be_canonical_reserved_root_clean_and_at_base(self):
+        link = self.home / "link"
+        os.symlink(self.wt, link)
+        plain = self.make_worktree("feature-x")
+        (self.wt / "sub").mkdir()
+        self.refused(*self.ARGS, wt=link, why="noncanonical")
+        self.refused(*self.ARGS, wt=plain, why="not reserved")
+        self.refused(*self.ARGS, wt=self.wt / "sub", why="not the root")
+        bad = list(self.ARGS)
+        bad[bad.index("--base-commit") + 1] = "0" * 40
+        self.refused(*bad, why="not at base")
+        no_base = list(self.ARGS)
+        del no_base[no_base.index("--base-commit"):]
+        self.refused(*no_base, why="base commit is required")
+        short = list(self.ARGS)
+        short[short.index("--base-commit") + 1] = self.head[:8]
+        self.refused(*short, why="base commit must be a full sha")
+        (self.wt / "dirty.txt").write_text("x")
+        self.refused(*self.ARGS, why="dirty")
+        (self.wt / "dirty.txt").unlink()
+        (self.wt / ".codegraph").mkdir()  # the generated index is ignored (ensure skips /tmp, so make it here)
+        (self.wt / ".codegraph/index.db").write_text("i")
+        index = (self.wt / ".git/index").read_bytes()
+        (self.wt / ".git/index").write_bytes(b"garbage")
+        self.refused(*self.ARGS, why="git status fails")
+        (self.wt / ".git/index").write_bytes(index)
+        done = self.dispatch(*self.ARGS)  # control
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue((self.wt / ".codegraph").is_dir())
+
+    def test_hook_entry_must_be_installed_enabled_and_cover_the_tools(self):
+        elsewhere = self.home / "other/antigravity-tier3-hook.py"  # same file name, another source
+        elsewhere.parent.mkdir()
+        elsewhere.write_text("#!/usr/bin/env python3\n")
+        for bad in ("absent", "disabled", "matcher", "path", "timeout", "elsewhere"):
+            with self.subTest(bad=bad):
+                self.write_hooks(bad)
+                done = self.refused(*self.ARGS, why=bad)
+                self.assertIn("hooks.json", done.stderr)
+        self.hooks_path.write_text("{bad")
+        self.refused(*self.ARGS, why="corrupt")
+        self.hooks_path.unlink()
+        self.refused(*self.ARGS, why="missing")
+        self.write_hooks()
+        self.assertEqual(self.dispatch(*self.ARGS).returncode, 0)
+
+    def test_second_launch_refused_in_any_run_and_unreadable_slot_blocks(self):
+        other = self.make_worktree("tier3-b")
+        self.assertEqual(self.dispatch(*self.ARGS).returncode, 0)
+        args = list(self.ARGS)
+        args[args.index("run_x")] = "run_other"
+        self.refused(*args, wt=other, why="second launch")
+        self.slot_path.write_text("{bad")
+        self.refused(*self.ARGS, wt=other, why="malformed slot")
+        self.slot_path.unlink()
+        self.assertEqual(self.dispatch(*args, wt=other).returncode, 0)
+
+    def test_concurrent_launches_start_exactly_one_worker(self):
+        other = self.make_worktree("tier3-b")
+        self.cfg["sleep"] = 1
+        self.save()
+        codes = []
+        run = lambda wt: codes.append(self.dispatch(*self.ARGS, wt=wt).returncode)
+        threads = [threading.Thread(target=run, args=(w,)) for w in (self.wt, other)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual(sorted(c == 0 for c in codes), [False, True])
+        self.assertEqual(len(self.starts()), 1)
+
+    def test_slot_follows_the_start_outcome(self):
+        # Orca documents failed starts that leave a live terminal, so no start failure clears the slot.
+        for mode, kept in (("error", True), ("timeout", True), ("garbage", True), ("nodispatch", True)):
+            with self.subTest(mode=mode):
+                self.slot_path.unlink(missing_ok=True)
+                self.cfg["start"] = mode
+                self.save()
+                done = self.dispatch(*self.ARGS)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertEqual(self.slot_path.exists(), kept)
+                if kept:
+                    self.assertIsNone(self.slot()["dispatchId"])
+                    self.refused(*self.ARGS, why="retained pending slot blocks")
+        self.slot_path.unlink()
+        self.cfg["start"] = "ok"
+        self.save()
+        self.assertEqual(self.dispatch(*self.ARGS).returncode, 0)
+
+    def test_receipt_must_be_ok_with_one_dispatch_id_the_hook_accepts(self):
+        for mode in ("badid", "nested", "nook"):
+            with self.subTest(mode=mode):
+                self.slot_path.unlink(missing_ok=True)
+                self.cfg["start"] = mode
+                self.save()
+                done = self.dispatch(*self.ARGS)
+                self.assertNotEqual(done.returncode, 0, mode)
+                self.assertEqual(done.stdout, "")  # no receipt is exposed before validation
+                self.assertIsNone(self.slot()["dispatchId"])  # kept pending, never bound to a doubtful id
+        self.slot_path.unlink()
+        self.cfg["start"] = "ok"
+        self.save()
+        self.assertEqual(self.dispatch(*self.ARGS).returncode, 0)  # control
+
+    def test_dispatch_ids_and_run_ids_with_a_trailing_newline_are_refused(self):
+        for flag, val in (("--run", "run_x\n"), ("--change-id", "chg-1\n")):
+            with self.subTest(flag=flag):
+                args = list(self.ARGS)
+                args[args.index(flag) + 1] = val
+                self.refused(*args, why=flag)
+        for rid in ("ctx_new1\n",):
+            with self.subTest(rid=rid):
+                self.slot_path.unlink(missing_ok=True)
+                self.cfg["start"] = "newline"
+                self.save()
+                done = self.dispatch(*self.ARGS)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertEqual(done.stdout, "")
+        self.slot_path.unlink(missing_ok=True)
+        self.cfg["start"] = "ok"
+        self.save()
+        self.assertEqual(self.dispatch(*self.ARGS).returncode, 0)  # control
+
+    def test_hook_command_must_name_the_tracker_checkout_not_the_callers(self):
+        self.assertEqual(self.dispatch(*self.ARGS).returncode, 0)  # control: override names this checkout's hook
+        self.slot_path.unlink()
+        self.hook_override = False  # the built-in constant is the stable tracker path, which differs here
+        self.refused(*self.ARGS, why="caller checkout is not the tracker path")
+        self.hook_override = True
+        self.assertEqual(self.dispatch(*self.ARGS).returncode, 0)
+
+    def test_hook_lost_after_launch_is_reported_unguarded_and_the_slot_is_kept(self):
+        self.cfg["drop_hook"] = True
+        self.save()
+        done = self.dispatch(*self.ARGS)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(done.stdout, "")  # no receipt is exposed when the hook recheck fails
+        self.assertIn("unguarded", done.stderr.lower())
+        self.assertIn("ctx_new1", done.stderr)
+        self.assertEqual(self.slot()["dispatchId"], "ctx_new1")
+
+    def test_reused_opencode2_terminal_is_retained_only_with_ownership_proof(self):
+        plain = self.home / "plain"
+        plain.mkdir()
+        subprocess.run(["git", "init", "-q", str(plain)], check=True)
+        self.cfg["terminals"] = [{"handle": "term_t", "agentIdentity": "opencode2"}]
+        for owner, retained in (("owned", True), ("user_owned", False)):
+            with self.subTest(owner=owner):
+                self.log.unlink(missing_ok=True)
+                w = row("ctx_new1", handle="term_t", owner=owner)
+                self.cfg["pages"] = [[w]]
+                self.save()
+                done = self.dispatch("--terminal", "term_t", "--spec", "X", "--run", "run_x", wt=plain)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(len(self.calls("worker-retain")), 1 if retained else 0)
+                self.assertEqual(self.starts()[-1], ["orchestration", "worker-start", "--worktree", "path:%s" % plain,
+                                                     "--terminal", "term_t", "--spec", "X", "--run", "run_x", "--json"])
+                self.assertEqual(done.stdout.strip(), json.dumps(
+                    {"ok": True, "result": {"dispatch": {"dispatchId": "ctx_new1"}}}))
+
+    def test_codex_and_opencode2_dispatches_are_unchanged_and_touch_no_slot(self):
+        policy = (ROOT / "roles/codex-commands.md").read_text().rstrip("\n")  # the script strips trailing newlines
+        plain = self.home / "plain"
+        plain.mkdir()
+        subprocess.run(["git", "init", "-q", str(plain)], check=True)
+        done = self.dispatch("--agent", "codex", "--spec", "X", "--run", "run_x", wt=plain)
+        receipt = json.dumps({"ok": True, "result": {"dispatch": {"dispatchId": "ctx_new1"}}})
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, receipt), done.stderr)
+        self.assertEqual(self.starts()[-1], ["orchestration", "worker-start", "--worktree", "path:%s" % plain,
+                                             "--agent", "codex", "--spec", policy + "\n\n## Task\nX", "--run", "run_x",
+                                             "--json"])
+        self.assertEqual(self.calls("worker-retain"), [])
+        done = self.dispatch("--agent", "opencode2", "--spec", "X", wt=plain)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, receipt), done.stderr)
+        self.assertEqual(self.starts()[-1], ["orchestration", "worker-start", "--worktree", "path:%s" % plain,
+                                             "--agent", "opencode2", "--spec", "X", "--json"])
+        self.assertEqual(self.calls("worker-retain"),
+                         [["orchestration", "worker-retain", "--dispatch", "ctx_new1", "--json"]])
+        self.assertFalse((self.home / ".local/state/orca").exists())
+        bad = self.dispatch("--agent", "codex", "--spec", "X", "--change-id", "c", wt=plain)  # Tier 3-only option
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertEqual(len(self.starts()), 2)
+
+
+class ChangeSet(unittest.TestCase):
+    HOOKS = json.dumps({"orca-status": {"PreToolUse": [{"matcher": "*", "hooks": [{"command": "true"}]}]},
+                        "herdr": {"Stop": [{"command": "true"}]}}, indent=2) + "\n"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(os.path.realpath(self.tmp.name))
+        self.cfg = self.home / ".gemini/config"
+        (self.cfg / "agents/tier3_explorer").mkdir(parents=True)
+        self.hooks = self.cfg / "hooks.json"
+        self.hooks.write_text(self.HOOKS)
+        self.agent = self.cfg / "agents/tier3_explorer/agent.md"
+
+    def cli(self, *args):
+        cmd = [sys.executable, str(CHANGESET), *args, "--journal-root", str(self.home / "journals"),
+               "--allow-root", str(self.cfg)]
+        done = subprocess.run(cmd, env={"PATH": os.environ["PATH"], "HOME": str(self.home)}, capture_output=True, text=True)
+        return done.returncode, json.loads(done.stdout)
+
+    def apply(self, *extra):
+        return self.cli("apply", "--set", str(SET_DIR), *extra)
+
+    def test_apply_adds_only_the_entry_and_the_agent_and_revert_removes_them(self):
+        self.assertNotIn("tier3-readonly", json.loads(self.hooks.read_text()))  # existed-before control
+        self.assertFalse(self.agent.exists())
+        code, dry = self.apply("--dry-run")
+        self.assertEqual((code, [r["outcome"] for r in dry["results"]]), (0, ["applied", "applied"]))
+        self.assertNotIn("tier3-readonly", self.hooks.read_text())
+        code, rep = self.apply()
+        self.assertEqual((code, [r["outcome"] for r in rep["results"]]), (0, ["applied", "applied"]))
+        hooks = json.loads(self.hooks.read_text())
+        self.assertEqual(hooks["tier3-readonly"]["PreToolUse"], [{"matcher": "*", "hooks": [
+            {"type": "command", "command": "/usr/bin/python3 %s" % TRACKER_HOOK, "timeout": 10}]}])
+        self.assertEqual({k: v for k, v in hooks.items() if k != "tier3-readonly"}, json.loads(self.HOOKS))
+        text = self.agent.read_text()
+        self.assertIn("model: gemini-4-hydrogen-medium", text)
+        self.assertIn("subagent: true", text)
+        self.assertEqual(text, (SET_DIR / "tier3_explorer.agent.md").read_text())
+        code, rev = self.cli("revert", "--journal", rep["journal"])
+        self.assertEqual((code, sorted(r["outcome"] for r in rev["results"])), (0, ["reverted", "reverted"]))
+        self.assertEqual(json.loads(self.hooks.read_text()), json.loads(self.HOOKS))
+        self.assertFalse(self.agent.exists())
+
+    def test_drift_refuses_revert_and_keeps_the_changed_bytes(self):
+        code, rep = self.apply()
+        self.assertEqual(code, 0)
+        changed = self.hooks.read_text().replace('"timeout": 10', '"timeout": 99')
+        self.assertNotEqual(changed, self.hooks.read_text())
+        self.hooks.write_text(changed)
+        code, rev = self.cli("revert", "--journal", rep["journal"])
+        self.assertEqual(code, 2)
+        self.assertIn("drift", [r["outcome"] for r in rev["results"]])
+        self.assertEqual(self.hooks.read_text(), changed)
+        self.assertIn("tier3-readonly", self.hooks.read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()
+
