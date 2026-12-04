@@ -181,13 +181,11 @@ would match the real spelling (e.g. capitalisation). Built-in `grep` is allowed 
 
 For the orchestrator, built-in `grep` is allowed. Use it only when these tools cannot answer a necessary, bounded content query.
 Do not use shell `grep`/`egrep`/`fgrep`/`rg`/`ag`/`ack`, `git grep`, or
-`find -name` to bypass the gate: the `use-grep-tool` plugin blocks shell code
-search. On a BLOCKED shell search, choose a narrow read-only tool first;
-if it cannot answer, use built-in `grep`. Never assume a tool
+`find -name` to bypass the gate. If a shell search is needed, choose a narrow
+read-only tool first; if it cannot answer, use built-in `grep`. Never assume a tool
 grants access to protected paths or use another tool to bypass a deny.
 Piped output filters (`ps aux | grep node`) are unrelated to file search.
-This user-owned rule survives gentle-ai sync; see
-`~/.config/opencode/plugins/use-grep-tool.ts`.
+This user-owned rule survives gentle-ai sync.
 
 The built-in `grep` is an orchestrator-only fallback. It is
 unavailable to subagents. Their enforced order is: AFT for known file/symbol
