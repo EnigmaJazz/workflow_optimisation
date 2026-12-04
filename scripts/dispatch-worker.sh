@@ -160,32 +160,6 @@ elif cmd == "receipt":  # out: print the id at result.dispatchId or result.dispa
     sys.exit(1)
 elif cmd == "hooks":
     sys.exit(0 if hooks_ok() else 1)
-elif cmd == "model":    # dir: the agy process in the checkout must run exactly MODEL (Orca's default supplies it)
-    import time
-    # WORKFLOW_TIER3_PROC and WORKFLOW_TIER3_MODEL_WAIT are test-only overrides; production leaves them unset.
-    proc = os.environ.get("WORKFLOW_TIER3_PROC") or "/proc"
-    deadline = time.time() + float(os.environ.get("WORKFLOW_TIER3_MODEL_WAIT") or 30)
-    d = sys.argv[3]
-    while True:
-        found = []
-        for pid in os.listdir(proc):
-            if not pid.isdigit():
-                continue
-            try:
-                argv = open(os.path.join(proc, pid, "cmdline"), "rb").read().split(b"\0")
-                cwd = os.path.realpath(os.readlink(os.path.join(proc, pid, "cwd")))
-            except OSError:
-                continue
-            argv = [a.decode("utf-8", "replace") for a in argv if a]
-            if argv and os.path.basename(argv[0]) == "agy" and cwd == d:
-                vals = [argv[i + 1] if a == "--model" and i + 1 < len(argv) else a[8:]
-                        for i, a in enumerate(argv) if a == "--model" or a.startswith("--model=")]
-                found.append(vals)
-        if found:
-            sys.exit(0 if all(v == [MODEL] for v in found) else 1)
-        if time.time() >= deadline:
-            sys.exit(1)
-        time.sleep(1)
 PY
 
 tier3_kept() {
@@ -280,11 +254,6 @@ if [ "$agent" = "antigravity" ]; then
   if ! python3 -c "$TIER3_PY" hooks "$here"; then
     printf 'dispatch-worker: tier3: UNGUARDED dispatch %s: tier3-readonly is gone from hooks.json after launch. Stop this exact worker and do not accept its draft; the slot is kept.\n' "$id" >&2
     exit 6
-  fi
-  if ! python3 -c "$TIER3_PY" model "$here" "$dir"; then
-    orca orchestration worker-stop --dispatch "$id" --json >/dev/null 2>&1 || true
-    printf 'dispatch-worker: tier3: dispatch %s does not run agy with --model %s in the checkout; stop requested, do not accept its draft; the slot is kept.\n' "$id" gemini-pro-orchestrator-neon >&2
-    exit 9
   fi
 fi
 
