@@ -166,3 +166,10 @@ For the Tier 1 non-interference control, use an owner-prompted, unregistered ses
    now. The explorer step of S8 is pending until that is settled.
 8. **Diagnostics.** The hook appends one JSON line per call (time, tool, sorted arg keys, cwd, decision, reason; never
    arg values) to `~/.local/state/orca/tier3-hook.log`, best effort, rotated to `.log.1` above 1 MB.
+9. **Prompt handling and Tier 1 (owner, 04/12/26).** A hook `allow` does not suppress an agy permission
+   prompt (S8 run 2). The owner added exact no-operand read-only commands to `permissions.allow` in
+   `~/.gemini/antigravity-cli/settings.json` (`git --no-pager status --short`, `git --no-pager rev-parse HEAD`,
+   `git --no-pager ls-files`, `pwd`, `date -u`; backup `settings.json.bak-20261204-q186`). Tier 2 answers any
+   other Tier 3 prompt with "Allow once" only when it is read-only or writes the registered draft file, and
+   holds all others for the owner. Tier 2 prompts Tier 3; Tier 1 does not use Tier 3 as a direct subagent,
+   because Tier 1 works with the owner, who answers its prompts.

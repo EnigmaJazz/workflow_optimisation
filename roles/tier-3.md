@@ -44,8 +44,10 @@ with no backslash and no double quote.
 
 ## Explorer
 
-`tier3_explorer` has `mainAgent: false` and `subagent: true`, and uses the model `gemini-4-hydrogen-medium`.
-Call `invoke_subagent` with `TypeName: tier3_explorer` and `Model: gemini-4-hydrogen-medium` exactly. Give it
+Pending: agy loads `tier3_explorer` only when a main agent lists it, so do not call it until Tier 2 says it is
+available (q186 spec amendment 7). `tier3_explorer` has `mainAgent: false` and `subagent: true`; its agent file
+sets the model `gemini-4-hydrogen-medium`. Call `invoke_subagent` with `TypeName: tier3_explorer` and
+`Model: inherit` (the hook denies any other `Model`). Give it
 one bounded evidence task. It returns findings as `path:line` and a list of unknowns. It does not edit,
 delegate or write plans. If the model is not available, stop and report it. Do not try another model.
 

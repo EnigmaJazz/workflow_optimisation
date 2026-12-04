@@ -94,8 +94,11 @@ Live use starts only after the owner has passed S8 of `docs/specs/q186-spec.md`.
    `gemini-pro-orchestrator-neon`, reserves the one machine-local slot and refuses a second launch. Never pass
    `--dangerously-skip-permissions`. Record the dispatch and its model in `ROUTER-LOG.md` (outside the worker
    checkout).
-5. **Prompts and questions.** Answer an `ask` from the brief only. Never choose "Always Allow" at a Tier 3
-   prompt: the grant is global. If the hook is reported lost, stop that exact worker, keep the slot and do not
+5. **Prompts and questions.** Answer an `ask` from the brief only. Answer an agy permission prompt with
+   "Allow once" only if the action is read-only or writes the registered draft file (owner, 04/12/26); hold
+   any other prompt for the owner. Never choose "Always Allow" at a Tier 3 prompt: the grant is global. The
+   owner keeps a short global allow list of exact no-operand read-only commands in
+   `~/.gemini/antigravity-cli/settings.json`. If the hook is reported lost, stop that exact worker, keep the slot and do not
    accept its draft.
 6. **Wait and compare.** Wait at most 30 minutes if your plan is ready first. A later draft is advice. Keep the
    D17 comparison and D18 escalation unchanged: finalise the plan and check material differences only.
