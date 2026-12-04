@@ -107,6 +107,45 @@ for exploration and to auto approve readonly prompts similarly to codex".
 2. Does a global hook scoped by environment and path keep Tier 1 unchanged?
 3. Is the default agy agent plus a role contract enough, or must the planner be a custom main agent?
 
+## r3 changes after the Opus check (04/12/26, verdict ACCEPT WITH CHANGES; Tier 2 accepts all)
+
+Tier 2 checked two claims: `~/.gemini/antigravity-cli/settings.json` now holds
+`permissions.allow: ["command(git status)", "command(orca)"]`, file mtime 06:39:54 UTC (the U0 draft
+write and `worker_done` time). At the earlier read in this session (before the write prompt) the file had
+only `model` and `trustedWorkspaces`. So a global "always allow" for `orca` was added during U0; the source
+is not established (same open fact as the unanswered write prompt; `--remote-control` is a candidate).
+`release-settled-workers.py:26` collects only rows with `dispatchId` and `resource`; checked.
+
+1. **B1 (fail closed):** in Tier 3 scope the `run_command` hook returns `deny` with a reason for any
+   command not on the list (not `ask`, which honours cached grants such as `command(orca)`). Reject
+   newlines, `>`, `<(`, `$(`, backticks, `&`, `VAR=x` prefixes, and write flags (`--output`, `sort -o`,
+   `tree -o`, `rg --pre`, `tail -f`). Allow `orca orchestration worker_done` and `ask` only.
+2. **B2 (no repo writes, enforced):** a `PreToolUse` hook on `write_to_file`, `replace_file_content` and
+   `multi_replace_file_content` allows only a `TargetFile` whose realpath is under
+   `~/orca/plan-drafts/<repo>/`; it denies all others. It also denies `mcp_*` tools (D17 independence:
+   Engram holds Tier 2 plans) and any `invoke_subagent` whose `Model` is not the Hydrogen ID (quota).
+3. **Scope marker:** the dispatch script writes `{worktree, dispatchId}` to a registry outside the repo;
+   the release step removes it. The hook acts only when stdin `cwd` matches a registry entry; otherwise it
+   returns no decision, so Tier 1 is unchanged. The hook command points at the stable `main` checkout.
+   The dispatch script warns if Orca rewrote `hooks.json` and the entry is gone.
+4. **Release redesign:** build on the real `worker-list` fields (`state`, `terminalState`, `liveness`,
+   `agent` where present) with a fixture from live output. The current script releases nothing for any
+   agent.
+5. **Quota:** at most one live Tier 3 worker; pass `--model` explicitly; record each dispatch in
+   `ROUTER-LOG.md`.
+6. **D17/D39 independence:** dispatch the draft before Tier 2 writes its plan, or run the worker in a
+   worktree at the base commit, never in the tracker worktree.
+7. **Prompt answers:** Tier 2 never chooses "always allow" on a Tier 3 prompt (global grant).
+8. **U1 text:** say why one Orca dispatch with hook-enforced reads fits the D38 forum conditions
+   (no unattended loop: one bounded task; owner sets the work).
+9. **Positive controls in U2:** an allowed command does not prompt with `orca-status` present; a denied
+   command is refused; hooks fire (or not) for subagent tool calls (if not, remove `run_command` from
+   `tier3_explorer`); `allow` on `write_to_file` clears the outside-workspace prompt (else fallback (2));
+   the Hydrogen model ID is valid; workspace-trust prompt on a new worktree.
+10. **Notes:** the peak-hours hook exemption is already done (drop it from U2); clean-worktree checks
+    ignore `.codegraph/`; `config.json` `defaultAgent: argon_advisor` is not applied by the CLI (U0).
+    Correction: the `invoke_subagent` model evidence is `~/.gemini/config/agents/argon_advisor/agent.md:29`.
+
 ## Constraints
 
 - Run the unmodified `agy` only. Never extract or reuse its credentials, and never call it in a loop as a
