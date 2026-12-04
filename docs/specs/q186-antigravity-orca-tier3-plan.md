@@ -82,3 +82,19 @@ for exploration and to auto approve readonly prompts similarly to codex".
 1. Does Orca's `antigravity` launch accept a Run-bound `--spec`, and does the worker report `worker_done`?
 2. Does Orca pass a model or mode, and can Tier 2 set them?
 3. Does the draft step reduce review rounds? Only U3 answers this.
+
+## U0 result (04/12/26, dispatch `ctx_66484bc56509`, seq 1254)
+
+- PASS for the main questions. Orca ran `agy --model gemini-pro-orchestrator-neon --remote-control` in the
+  TUI. The brief arrived as pasted text. The worker reported `worker_done` (seq 1254) with `reportPath`.
+- The worker can run the `orca` CLI from its terminal tool (orca 1.4.273).
+- Run time: 06:23 to 06:39 UTC (16 min, including four prompt waits on Tier 2 and the owner).
+- Worktree unchanged after the run. One file written: the draft (3,190 bytes, 29 lines). Quality: usable;
+  it found a real risk (`worker-list` has no agent field; the dispatch script reads `agentIdentity`
+  from `orca terminal list`).
+- Prompts: each `run_command` asked (4 times: `date`, `ls`/`rg`, `rg`, `date`). File reads did not ask.
+  The draft write outside the workspace asked "Allow creation of this file?". The file was created at
+  06:39 UTC with no answer from Tier 2; who or what answered that prompt is not established.
+- The worker said it used a plan-then-execute mode ("Used ExitPlanMode").
+- `release-settled-workers.py` did not release the settled worker (state `succeeded`, terminal
+  `reclaimable`, 0 released). U2 must fix release for Antigravity workers.
