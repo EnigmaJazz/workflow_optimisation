@@ -18,42 +18,56 @@ a compromised account, other local users.
   (01-04 and 06-10 UTC Mon-Fri).
 - Masters cannot read the tracker repository and have no shell.
 
-## U1: `usage_ledger.py route` (code, about 150 lines with tests)
+## U1: `usage_ledger.py route` (code, about 180 lines with tests)
 
-A new read-only subcommand: `route --config <thresholds> [--now T] [--json]`.
+Revision r2 (Codex round 1 `msg_504acd7358c1`). A new read-only subcommand:
+`route --config <thresholds> [--now T] [--json]`.
 
-1. Pools: `claude` = {claude}; `codex` = {openai}; `opencode` = {opencode-go, opencode-cc};
-   `antigravity` = {antigravity}. Pools are config, key `route_pools` in `usage-ledger.thresholds.json`.
-2. A subscription's state is its worst window state from the `check` logic (reuse; no second copy).
-   Its headroom is `100 - max(used_pct)` over its windows with a recent sample.
-3. A pool's state is the best state of its members (a pool is usable while one member is usable).
-   Pool headroom is the largest member headroom. This is the Go plus Command Code rule.
-4. A pool with all members unknown has state unknown and headroom null. Unknown never wins over a pool with
-   data, but it is usable when no pool has data.
-5. The `opencode` pool is unavailable in peak hours (a `peak_hours` config block, UTC hour ranges and
-   weekdays; the same numbers as the owner rule).
-6. Output: one line per pool, `pool state headroom reason`, then `choice <pool>`. The choice is the
-   usable pool (state ok, else downgrade-model) with the largest headroom; ties go to `opencode`.
-   `--json` gives the same data. Exit 0 when a choice exists, 2 when every pool is skip-tier3 or unavailable.
-7. Tests first: pool combine (Go 97 and cc 54 gives opencode usable with headroom 46); every member
-   skip-tier3 gives the pool skip-tier3; peak hours remove opencode; unknown handling; ties; exit codes;
-   the real config loads.
+1. **Pools map to one route each** (config key `route_pools`, in `usage-ledger.thresholds.json`):
+   - `opencode` = the subscriptions that serve the retained master's model. The config states the model and
+     its members: today `deepseek-v4.1-flash` (gentle-orchestrator and `explore` on V2), served by
+     {opencode-go, opencode-cc} (proxy registry: `cc-first`). A Go-only model such as `hy4-flash` would list
+     {opencode-go} only. Route: the repository's retained master.
+   - `codex` = {openai}. Route: a Run-bound Codex worker.
+   - `claude` = {claude}. Route: a Claude Haiku subagent.
+   - Antigravity is not a pool: Tier 3 is not used for repository questions.
+   A test checks that the configured `opencode` model and members match the live V2 agent model and the proxy
+   registry backends for that model (read-only, skipped with a reason when the files are absent).
+2. **Window state at reset.** For each configured window take the newest sample with `ts <= now` (as `check`).
+   If its `resets_at` is not null and `resets_at <= now`, the window has reset: used 0, state ok.
+   Otherwise, if the sample is older than `max_age_hours`, the window is unknown. Else use `used_pct`.
+3. **Subscription.** A subscription is known only when every configured window is known. Its headroom is
+   `100 - max(used_pct)` over its windows; its state is the worst window state. One missing window makes the
+   whole subscription unknown (a fresh 5 h reading does not prove weekly headroom).
+4. **Pool.** Eligible members are known and not skip-tier3. Pool headroom is the largest eligible member
+   headroom. A pool with no eligible member is not eligible. The `opencode` pool is not eligible in peak hours
+   (`peak_hours` config: UTC hour ranges and weekdays, the owner rule's numbers).
+5. **Choice.** Among eligible pools, the largest headroom wins. Ties go to `opencode`, then `codex`. State is
+   not a rank key: downgrade-model is eligible.
+6. **No eligible pool.** If every pool is unknown or not eligible, print `choice none` and exit 2. Tier 2 then
+   answers from its own reads with no subagent, or holds the question and tells the owner.
+7. Output: one line per pool, `pool eligible headroom reason`, then `choice <pool|none>`. `--json` gives the
+   same data. Exit 0 when a choice exists.
+8. Tests first: Go 97 and cc 54 with the master model on both gives opencode eligible with headroom 46; the
+   same samples with a Go-only member list give opencode not eligible; a sample past `resets_at` counts as 0;
+   a missing weekly window makes the subscription unknown; 79% opencode against 71% codex picks codex;
+   peak hours remove opencode; ties; `choice none` with exit 2; the real config loads and passes the
+   live-match test.
 
 ## U2: Tier 2 and Tier 4 procedure (tracker docs, Tier 2 writes)
 
 `roles/tier-2.md` new section "Repository questions (Q183)":
 
-1. Tracker-repo questions and quick lookups (one known file, under about 5 reads) stay with a Claude
-   subagent.
-2. For other repository questions, run `route`. If the choice is `opencode` and the repository's retained
-   master is idle, send the question to that master with `dispatch-worker.sh --terminal`.
-3. The brief asks for claims, each with `file:line` evidence and the quoted line. The master answers from its
-   context or through an OpenCode `explore` subagent. It changes no file.
-4. Tier 2 re-reads only the quoted lines before relying on a claim. A claim without evidence, or whose quote
-   does not match, is discarded.
-5. If the choice is `claude` or `codex`, or the master is busy or paused, use a Claude subagent (Haiku
-   explorer) or a Codex worker as today.
-6. `roles/tier-4.md`: Codex may ask Tier 2 a repository question through its `ask` channel, with the same rule.
+1. Tracker-repo questions and quick lookups (one known file, under about 5 reads) stay with Tier 2's own reads.
+2. For other repository questions, run `route`. Use the route of the chosen pool. If that route cannot take the
+   question now (the master is busy, the Codex slot is in use), use the next eligible pool in `route` order.
+   Never use a pool that `route` marks not eligible.
+3. The master brief asks for claims. Each claim gives `file:line`, the quoted lines, and the code path it
+   applies to. The master answers from its context or through an OpenCode `explore` subagent. It changes no file.
+4. Tier 2 re-reads the quoted lines and their enclosing function, and confirms the claim holds on the code path
+   in question. A test file or fixture is evidence for the test only, not for production behaviour. A claim
+   without evidence, with a quote that does not match, or on a different code path, is discarded.
+5. `roles/tier-4.md`: Codex may ask Tier 2 a repository question through its `ask` channel, with the same rule.
 
 ## Out of scope
 
