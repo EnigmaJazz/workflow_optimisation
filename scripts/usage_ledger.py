@@ -35,6 +35,7 @@ import sqlite3
 import subprocess
 import sys
 import uuid
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 try:
@@ -144,6 +145,22 @@ def connect():
     except Exception:
         db.close()
         raise
+    return db
+
+
+def connect_read_only():
+    """For `route`: never create, migrate or write the ledger. A missing ledger or quota table reads as empty."""
+    path = os.environ.get("USAGE_LEDGER_DB") or os.path.expanduser("~/.local/state/usage-ledger/ledger.sqlite")
+    if os.path.exists(path):
+        db = sqlite3.connect(Path(os.path.abspath(path)).as_uri() + "?mode=ro", uri=True)
+        if db.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:
+            db.close()
+            raise LedgerError("future ledger schema version")
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='quota'").fetchone():
+            return db
+        db.close()
+    db = sqlite3.connect(":memory:")
+    db.execute(QUOTA_SCHEMA)
     return db
 
 
@@ -1230,6 +1247,8 @@ def route(db, a):
     pools = cfg.get("route_pools")
     if not isinstance(pools, dict) or not all(isinstance(v, dict) and v.get("members") for v in pools.values()):
         die("bad config: route_pools must map pool names to {members: [...]}")
+    if set(pools) - set(ROUTE_ORDER):  # each pool needs a Tier 2 route; Antigravity has none
+        die(f"bad config: route_pools allows only {ROUTE_ORDER}, got {sorted(set(pools) - set(ROUTE_ORDER))}")
     rows = []
     for pool in sorted(pools, key=lambda p: ROUTE_ORDER.index(p) if p in ROUTE_ORDER else len(ROUTE_ORDER)):
         eligible, headroom, reason = route_pool(db, cfg, pool, pools[pool], now)
@@ -1543,7 +1562,7 @@ def main(argv=None):
             print("usage_ledger: rollup dates are outside the supported range", file=sys.stderr)
             sys.exit(2)
     try:
-        db = connect()
+        db = connect_read_only() if a.cmd == "route" else connect()
     except LedgerError:
         die("incompatible ledger database")
     try:

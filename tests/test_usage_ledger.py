@@ -1908,6 +1908,27 @@ class Route(Case):
         d = json.loads(out)
         return d["choice"], {p["pool"]: p for p in d["pools"]}
 
+    def test_route_never_creates_or_migrates_the_ledger(self):
+        self.db.unlink(missing_ok=True)
+        self.assertEqual(self.route(expect=2)[0], None)  # missing ledger: no data, choice none
+        self.assertFalse(self.db.exists())
+        c = sqlite3.connect(self.db)  # a v1 ledger: usage table without the later columns, no quota table
+        c.execute("create table usage (source text, key text, ts text, stage text)")
+        c.execute("insert into usage values ('opencode','k','2026-12-04T00:00:00Z','odd-apply')")
+        c.commit()
+        c.close()
+        before = self.db.read_bytes()
+        self.assertEqual(self.route(expect=2)[0], None)
+        self.assertEqual(self.db.read_bytes(), before)
+        self.db.unlink()
+        self.put("claude", 10)  # positive control: a current ledger still routes
+        self.assertEqual(self.route()[0], "claude")
+
+    def test_antigravity_or_unknown_pool_is_a_bad_config(self):
+        self.put("antigravity", 0, window="5h")
+        for pools in ({**self.POOLS, "antigravity": {"members": ["antigravity"]}}, {"other": {"members": ["claude"]}}):
+            self.run_cli("route", "--config", self.cfg(pools=pools), "--now", self.NOW, expect=3)
+
     def test_cc_only_member_headroom_when_go_is_skip(self):
         self.put("opencode-go", 97)
         self.put("opencode-cc", 54)
