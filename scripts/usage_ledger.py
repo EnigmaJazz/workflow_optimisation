@@ -1125,6 +1125,24 @@ def report(db, a):
         print("\t".join(("window", str(session), s.isoformat(), e.isoformat(), str(tokens))))
 
 
+def quota_state(pct, t):
+    return 2 if pct >= t["skip_tier3_at"] else 1 if pct >= t["downgrade_at"] else 0
+
+
+def latest_sample(db, sub, window, now):
+    """Newest quota sample with ts <= now as (when, ts, used_pct, resets_at), or None."""
+    samples = []
+    for ts, pct, resets in db.execute("SELECT ts, used_pct, resets_at FROM quota WHERE subscription=? AND window=?",
+                                      (sub, window)):
+        try:  # parsed, not string-compared: ts formats differ; an unparseable row is skipped
+            when = parse_ts(ts)
+        except (ValueError, TypeError, OverflowError, OSError):
+            continue
+        if when <= now:
+            samples.append((when, ts, pct, resets))
+    return max(samples, key=lambda x: x[:3]) if samples else None
+
+
 def check(db, a):
     cfg = load_config(a.config)
     now = parse_ts(a.now) if a.now else datetime.now(timezone.utc)
@@ -1141,23 +1159,91 @@ def check(db, a):
         if sub.startswith("_"):
             continue
         for window, t in sorted(windows.items()):
-            samples = []
-            for ts, pct in db.execute("SELECT ts, used_pct FROM quota WHERE subscription=? AND window=?",
-                                      (sub, window)):
-                try:  # parsed, not string-compared: ts formats differ; an unparseable row is skipped
-                    when = parse_ts(ts)
-                except (ValueError, TypeError, OverflowError, OSError):
-                    continue
-                if when <= now:
-                    samples.append((when, ts, pct))
-            if not samples or now - max(samples)[0] > timedelta(hours=t["max_age_hours"]):
+            latest = latest_sample(db, sub, window, now)
+            if not latest or now - latest[0] > timedelta(hours=t["max_age_hours"]):
                 print(f"{sub}\t{window}\tunknown\tno recent sample")
                 continue
-            _, ts, pct = max(samples)
-            state = 2 if pct >= t["skip_tier3_at"] else 1 if pct >= t["downgrade_at"] else 0
+            _, ts, pct, _ = latest
+            state = quota_state(pct, t)
             worst = max(worst, state)
             print(f"{sub}\t{window}\t{STATES[state]}\t{pct:.15g}% (sample {ts})")
     return worst
+
+
+# --------------------------------------------------------------------------- route
+
+ROUTE_ORDER = ("opencode", "codex", "claude")  # tie-break order; Antigravity is not a pool
+WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+def in_peak(cfg, now):
+    """True when `now` (UTC) falls in a configured peak range on a configured weekday."""
+    peak = cfg.get("peak_hours") or {}
+    if WEEKDAYS[now.weekday()] not in peak.get("days", ()):
+        return False
+    minute = now.hour * 60 + now.minute
+    for rng in peak.get("utc", ()):
+        (h1, m1), (h2, m2) = (map(int, part.split(":")) for part in rng.split("-"))
+        if h1 * 60 + m1 <= minute < h2 * 60 + m2:
+            return True
+    return False
+
+
+def window_state(db, sub, window, t, now):
+    """(used_pct, state) for one window, or None when unknown (no sample, or sample older than max_age_hours)."""
+    latest = latest_sample(db, sub, window, now)
+    if not latest or now - latest[0] > timedelta(hours=t["max_age_hours"]):
+        return None
+    _, _, pct, resets = latest
+    try:
+        if resets is not None and parse_ts(resets) <= now:  # fresh sample, window has reset since
+            return 0, 0
+    except (ValueError, TypeError, OverflowError, OSError):
+        pass
+    return pct, quota_state(pct, t)
+
+
+def subscription_state(db, cfg, sub, now):
+    """(headroom, state) when every configured window is known, else None."""
+    windows = cfg.get("quota_thresholds", {}).get(sub)
+    states = [window_state(db, sub, w, t, now) for w, t in (windows or {}).items()]
+    if not states or None in states:
+        return None
+    return 100 - max(u for u, _ in states), max(st for _, st in states)
+
+
+def route_pool(db, cfg, pool, spec, now):
+    """(eligible, headroom, reason) for one pool."""
+    if pool == "opencode" and in_peak(cfg, now):
+        return False, None, "peak hours"
+    members = {m: subscription_state(db, cfg, m, now) for m in spec["members"]}
+    ok = [h for h, st in (v for v in members.values() if v) if st < 2]
+    if not ok:
+        why = ", ".join(f"{m} {'unknown' if v is None else STATES[v[1]]}" for m, v in members.items())
+        return False, None, f"no eligible member ({why})"
+    return True, min(ok), "ok"
+
+
+def route(db, a):
+    cfg = load_config(a.config)
+    now = parse_ts(a.now) if a.now else datetime.now(timezone.utc)
+    pools = cfg.get("route_pools")
+    if not isinstance(pools, dict) or not all(isinstance(v, dict) and v.get("members") for v in pools.values()):
+        die("bad config: route_pools must map pool names to {members: [...]}")
+    rows = []
+    for pool in sorted(pools, key=lambda p: ROUTE_ORDER.index(p) if p in ROUTE_ORDER else len(ROUTE_ORDER)):
+        eligible, headroom, reason = route_pool(db, cfg, pool, pools[pool], now)
+        rows.append({"pool": pool, "eligible": eligible, "headroom": headroom, "reason": reason})
+    best = [r for r in rows if r["eligible"]]
+    choice = max(best, key=lambda r: r["headroom"])["pool"] if best else None  # max keeps the first on ties
+    if a.json_out:
+        print(json.dumps({"pools": rows, "choice": choice}))
+    else:
+        for r in rows:
+            h = "-" if r["headroom"] is None else f"{r['headroom']:.15g}"
+            print(f"{r['pool']}\t{'yes' if r['eligible'] else 'no'}\t{h}\t{r['reason']}")
+        print(f"choice {choice or 'none'}")
+    return 0 if choice else 2
 
 
 # --------------------------------------------------------------------------- rollup
@@ -1438,6 +1524,9 @@ def main(argv=None):
                    help="filter stage; proxy-only compatibility alias for agent")
     r.add_argument("--window-hours", type=float, default=5)
     cmd("check", check, now=None).add_argument("--config", required=True)
+    s = cmd("route", route, now=None)
+    s.add_argument("--config", required=True)
+    s.add_argument("--json", action="store_true", dest="json_out")
     s = sub.add_parser("rollup", help="derive usage, quota and coverage for inclusive local days")
     s.set_defaults(fn=rollup)
     s.add_argument("--from", dest="date_from", required=True, help="first local day YYYY-MM-DD")

@@ -10,6 +10,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -1876,6 +1877,137 @@ class Rollup(Case):
                                                  "downgrade_at": 0.7, "skip_tier3_at": 0.9}})
         self.assertEqual(self.run_cli("check", "--config", cfg, "--now", "2026-11-04T12:00:00Z"),
                          "claude\tok\t10/100 tokens in 5h\n")
+
+
+class Route(Case):
+    NOW = "2026-12-04T12:00:00Z"  # a Friday, outside peak hours
+    PEAK = "2026-12-04T07:00:00Z"
+    T = {"downgrade_at": 70, "skip_tier3_at": 90, "max_age_hours": 6}
+    WINDOWS = {"5h": 48, "7d": 48, "month": 48}
+    POOLS = {"opencode": {"model": "m", "members": ["opencode-go", "opencode-cc"]},
+             "codex": {"members": ["openai"]}, "claude": {"members": ["claude"]}}
+    PEAK_CFG = {"days": ["mon", "tue", "wed", "thu", "fri"], "utc": ["01:00-04:00", "06:00-10:00"]}
+
+    def cfg(self, pools=None, subs=None):
+        qt = {s: {w: {**self.T, "max_age_hours": h} for w, h in self.WINDOWS.items() if w != "month" or s.startswith("opencode")}
+              for s in subs or ("opencode-go", "opencode-cc", "openai", "claude")}
+        return self.config(quota_thresholds=qt, route_pools=pools or self.POOLS, peak_hours=self.PEAK_CFG)
+
+    def put(self, sub, pct, window=None, ts="2026-12-04T00:00:00Z", resets=None):
+        self.run_cli("report")
+        c = sqlite3.connect(self.db)
+        try:
+            for w in [window] if window else [w for w in self.WINDOWS if w != "month" or sub.startswith("opencode")]:
+                c.execute("insert into quota values ('s',?,?,?,?,?,null)", (sub, w, ts, pct, resets))
+            c.commit()
+        finally:
+            c.close()
+
+    def route(self, now=None, expect=0, **kw):
+        out = self.run_cli("route", "--config", self.cfg(**kw), "--now", now or self.NOW, "--json", expect=expect)
+        d = json.loads(out)
+        return d["choice"], {p["pool"]: p for p in d["pools"]}
+
+    def test_cc_only_member_headroom_when_go_is_skip(self):
+        self.put("opencode-go", 97)
+        self.put("opencode-cc", 54)
+        choice, pools = self.route()
+        self.assertTrue(pools["opencode"]["eligible"])
+        self.assertEqual(pools["opencode"]["headroom"], 46)
+
+    def test_go_only_member_list_is_not_eligible_at_go_97(self):
+        self.put("opencode-go", 97)
+        self.put("opencode-cc", 54)
+        self.put("openai", 50)
+        _, pools = self.route(pools={**self.POOLS, "opencode": {"model": "m", "members": ["opencode-go"]}})
+        self.assertFalse(pools["opencode"]["eligible"])
+
+    def test_pool_headroom_is_the_smallest_member_headroom_so_codex_wins(self):
+        self.put("opencode-go", 60)
+        self.put("opencode-cc", 79)
+        self.put("openai", 71)
+        choice, pools = self.route()
+        self.assertEqual(pools["opencode"]["headroom"], 21)
+        self.assertEqual((choice, pools["codex"]["headroom"]), ("codex", 29))
+
+    def test_old_sample_with_past_reset_is_unknown(self):
+        self.put("openai", 99, ts="2026-12-01T11:00:00Z", resets="2026-12-01T12:00:00Z")
+        choice, pools = self.route(pools={"codex": self.POOLS["codex"]}, expect=2)
+        self.assertIsNone(choice)
+        self.assertFalse(pools["codex"]["eligible"])
+
+    def test_fresh_sample_past_reset_counts_as_zero(self):
+        self.put("openai", 99, ts="2026-12-04T11:00:00Z", resets="2026-12-04T11:30:00Z")
+        choice, pools = self.route(pools={"codex": self.POOLS["codex"]})
+        self.assertEqual((choice, pools["codex"]["headroom"]), ("codex", 100))
+
+    def test_future_reset_uses_the_sample(self):
+        self.put("openai", 80, resets="2026-12-04T15:00:00Z")
+        _, pools = self.route(pools={"codex": self.POOLS["codex"]})
+        self.assertEqual(pools["codex"]["headroom"], 20)
+
+    def test_missing_weekly_window_makes_subscription_unknown(self):
+        self.put("openai", 10, window="5h")
+        choice, pools = self.route(pools={"codex": self.POOLS["codex"]}, expect=2)
+        self.assertIsNone(choice)
+        self.assertFalse(pools["codex"]["eligible"])
+
+    def test_larger_headroom_wins(self):
+        self.put("opencode-go", 79)
+        self.put("opencode-cc", 79)
+        self.put("openai", 71)
+        self.assertEqual(self.route()[0], "codex")
+
+    def test_peak_hours_remove_opencode_but_not_others(self):
+        self.put("opencode-go", 1)
+        self.put("opencode-cc", 1)
+        self.put("openai", 50)
+        for now in (self.PEAK, "2026-12-04T01:00:00Z"):
+            choice, pools = self.route(now=now)
+            self.assertEqual((choice, pools["opencode"]["eligible"]), ("codex", False))
+        self.assertEqual(self.route(now="2026-12-04T04:00:00Z")[0], "opencode")  # range end is exclusive
+        self.assertEqual(self.route(now="2026-12-05T07:00:00Z")[0], "opencode")  # Saturday
+
+    def test_ties_go_to_opencode_then_codex(self):
+        for s in ("opencode-go", "opencode-cc", "openai", "claude"):
+            self.put(s, 50)
+        self.assertEqual(self.route()[0], "opencode")
+        self.assertEqual(self.route(now=self.PEAK)[0], "codex")
+
+    def test_downgrade_state_is_still_eligible(self):
+        self.put("openai", 75)
+        choice, pools = self.route(pools={"codex": self.POOLS["codex"]})
+        self.assertEqual((choice, pools["codex"]["eligible"]), ("codex", True))
+
+    def test_no_eligible_pool_prints_choice_none_and_exits_2(self):
+        self.put("openai", 95)
+        out = self.run_cli("route", "--config", self.cfg(pools={"codex": self.POOLS["codex"]}),
+                           "--now", self.NOW, expect=2)
+        self.assertTrue(out.rstrip().endswith("choice none"))
+
+    def test_text_output_lines(self):
+        self.put("openai", 50)
+        out = self.run_cli("route", "--config", self.cfg(pools={"codex": self.POOLS["codex"]}), "--now", self.NOW)
+        lines = out.splitlines()
+        self.assertEqual(lines[0].split("\t")[:3], ["codex", "yes", "50"])
+        self.assertEqual(lines[-1], "choice codex")
+
+    def test_real_config_loads_and_matches_live_v2_and_proxy(self):
+        real = SCRIPT.parent / "usage-ledger.thresholds.json"
+        pool = json.loads(real.read_text())["route_pools"]["opencode"]
+        p = self.run_proc("route", "--config", real, "--now", self.NOW)
+        self.assertIn(p.returncode, (0, 2), p.stderr)
+        v2 = Path.home() / ".local/share/opencode-v2/config/opencode/opencode.json"
+        reg = Path.home() / "opencode-go-proxy-worktrees/live/src/registry.jsonc"
+        if not (v2.is_file() and reg.is_file()):
+            self.skipTest("live V2 config or proxy registry absent")
+        agents = json.loads(v2.read_text())["agent"]
+        models = {agents[a]["model"].split("/", 1)[1] for a in ("gentle-orchestrator", "explore")}
+        self.assertEqual(models, {pool["model"]})
+        text = re.sub(r'("(?:\\.|[^"\\])*")|//[^\n]*', lambda m: m.group(1) or "", reg.read_text())
+        backends = json.loads(re.sub(r",(\s*[}\]])", r"\1", text))["models"][pool["model"]]["backends"]
+        names = {"go": "opencode-go", "cc": "opencode-cc"}
+        self.assertEqual({names[b] for b in backends}, set(pool["members"]))
 
 
 if __name__ == "__main__":

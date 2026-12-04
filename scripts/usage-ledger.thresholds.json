@@ -83,5 +83,37 @@
         "max_age_hours": 24
       }
     }
+  },
+  "route_pools": {
+    "opencode": {
+      "model": "deepseek-v4.1-flash",
+      "members": [
+        "opencode-go",
+        "opencode-cc"
+      ]
+    },
+    "codex": {
+      "members": [
+        "openai"
+      ]
+    },
+    "claude": {
+      "members": [
+        "claude"
+      ]
+    }
+  },
+  "peak_hours": {
+    "days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+    ],
+    "utc": [
+      "01:00-04:00",
+      "06:00-10:00"
+    ]
   }
 }
