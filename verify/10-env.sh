@@ -32,7 +32,6 @@ done
 WORKSPACE="${WORKFLOW_VERIFY_WORKSPACE:-/home/james/ai-workspace/workflow_optimisation}"
 OPENCODE_CONFIG_DIR="${WORKFLOW_VERIFY_OPENCODE_CONFIG_DIR:-/home/james/.config/opencode}"
 OPENCODE_CONFIG_FILE="$OPENCODE_CONFIG_DIR/opencode.json"
-TUI_CONFIG_FILE="${WORKFLOW_VERIFY_TUI_CONFIG_FILE:-$OPENCODE_CONFIG_DIR/tui.json}"
 SKILLS_DIR="${WORKFLOW_VERIFY_SKILLS_DIR:-$OPENCODE_CONFIG_DIR/skills}"
 COMMANDS_DIR="${WORKFLOW_VERIFY_COMMANDS_DIR:-$OPENCODE_CONFIG_DIR/commands}"
 ROUTER_SKILLS_SOURCE="$WORKSPACE/global-config/skills"
@@ -46,7 +45,6 @@ FALLBACK_POLICY_DEPLOYED="$OPENCODE_CONFIG_DIR/rate-limit-fallback.json"
 derive_workspace_paths() {
   ROUTER_SKILLS_SOURCE="$WORKSPACE/global-config/skills"
   OPENCODE_CONFIG_SOURCE="$WORKSPACE/global-config/opencode.json"
-  TUI_CONFIG_SOURCE="$WORKSPACE/global-config/tui.json"
   CLI_CONFIG_SOURCE="$WORKSPACE/global-config/cli.json"
   AGENTS_SOURCE="$WORKSPACE/global-config/AGENTS.md"
   RECOVERY_BACKUP_ROOT="$WORKSPACE/backups/workflow-recovery"
@@ -58,7 +56,7 @@ derive_workspace_paths() {
   PLUGIN_CACHE_INTEGRITY_HELPER="$WORKSPACE/scripts/plugin-cache-integrity.py"
   PLUGIN_QUARANTINE_DIR="$WORKSPACE/backups/plugin-quarantine"
   SECURE_RUNTIME_WITNESS="${WORKFLOW_VERIFY_SECURE_RUNTIME_WITNESS:-$WORKSPACE/.atl/secure-opencode-runtime-witness.json}"
-  CACHE_PRUNE_APPROVAL="${WORKFLOW_VERIFY_CACHE_PRUNE_APPROVAL:-$WORKSPACE/.atl/opencode-cache-prune-approval.json}"
+  CACHE_PRUNE_APPROVAL="${WORKFLOW_VERIFY_CACHE_PRUNE_APPROVAL:-${OPENCODE_V2_RELAY_HOME:-$HOME}/ai-workspace/workflow_optimisation/.atl/opencode-cache-prune-approval.json}"
   WORKFLOW="$WORKSPACE/WORKFLOW.md"
   REQS="$WORKSPACE/docs/brainstorms/2026-08-10-workflow-routing-requirements.md"
 }
@@ -67,6 +65,8 @@ derive_workspace_paths
 V2_BASE_DIR="${WORKFLOW_VERIFY_V2_BASE_DIR:-/home/james/.local/share/opencode-v2}"
 export V2_BASE_DIR
 V2_CONFIG_ROOT="${WORKFLOW_VERIFY_V2_CONFIG_ROOT:-$V2_BASE_DIR/config/opencode}"
+RUNTIME_CONFIG_DIR="$V2_CONFIG_ROOT"
+RUNTIME_CLI_CONFIG_FILE="$RUNTIME_CONFIG_DIR/cli.json"
 V2_NPM_CACHE="${WORKFLOW_VERIFY_V2_NPM_CACHE:-$V2_BASE_DIR/cache/opencode/npm}"
 V2_SANDBOX_REPO="${WORKFLOW_VERIFY_SANDBOX_REPO:-/home/james/agent-sandbox-integration}"
 V2_SERVER_URL="${WORKFLOW_VERIFY_V2_SERVER_URL:-http://127.0.0.1:4097}"

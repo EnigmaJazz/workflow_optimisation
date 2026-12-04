@@ -229,7 +229,8 @@ class ClaudeOverlay(unittest.TestCase):
         journal = max(journals, key=lambda p: p.stat().st_mtime_ns)
         proc = subprocess.run(
             [sys.executable, str(CHANGESET), "revert", "--journal", str(journal),
-             "--journal-root", str(self.journal)], capture_output=True, text=True,
+             "--journal-root", str(self.journal),
+             "--allow-root", str(self.home / ".claude")], capture_output=True, text=True,
             timeout=300, env=self.env())
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertFalse(any(row.get("outcome") == "drift"
@@ -331,6 +332,15 @@ class ClaudeOverlay(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(self.state(report, "claude-md-trim")["state"], "applied")
         self.assertTrue((self.home / ".claude/rules/probe.md").is_file())
+
+
+class OverlayAllowRoot(unittest.TestCase):
+    """V1 retired: overlay status and apply must pass an explicit ~/.claude allow root."""
+
+    def test_status_and_apply_pass_an_explicit_claude_allow_root(self):
+        text = CHECK.read_text()
+        self.assertGreaterEqual(text.count("--allow-root"), 2)
+        self.assertIn('str(Path.home() / ".claude")', text)
 
 
 if __name__ == "__main__":

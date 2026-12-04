@@ -413,7 +413,7 @@ class WorkspaceDerivation(unittest.TestCase):
             self.addCleanup(shutil.rmtree, base, ignore_errors=True)
             v2_prefix_binary(base)
             env["WORKFLOW_VERIFY_V2_BASE_DIR"] = str(base)
-        script = f'source "{MODULES / "10-env.sh"}"; source "{VERSION_MODULE}"; printf "RESULT=%s|%s|%s|%s|%s\\n" "$WORKSPACE" "$AGENTS_FILE" "$RUNTIME_CONFIG_FILE" "$SKILLS_DIR" "$ROUTER_SKILLS_SOURCE|$OPENCODE_CONFIG_SOURCE|$TUI_CONFIG_SOURCE|$CLI_CONFIG_SOURCE|$AGENTS_SOURCE|$RECOVERY_BACKUP_ROOT|$SYSTEMATIC_CONFIG_SOURCE|$FALLBACK_POLICY_SOURCE|$HEALTH_PLUGIN_SOURCE|$ROUTING_GUARD_SOURCE|$ASTRA_PLUGIN_SOURCE|$PLUGIN_CACHE_INTEGRITY_HELPER|$PLUGIN_QUARANTINE_DIR|$SECURE_RUNTIME_WITNESS|$CACHE_PRUNE_APPROVAL|$WORKFLOW|$REQS"'
+        script = f'source "{MODULES / "10-env.sh"}"; source "{VERSION_MODULE}"; printf "RESULT=%s|%s|%s|%s|%s\\n" "$WORKSPACE" "$AGENTS_FILE" "$RUNTIME_CONFIG_FILE" "$SKILLS_DIR" "$ROUTER_SKILLS_SOURCE|$OPENCODE_CONFIG_SOURCE|$CLI_CONFIG_SOURCE|$AGENTS_SOURCE|$RECOVERY_BACKUP_ROOT|$SYSTEMATIC_CONFIG_SOURCE|$FALLBACK_POLICY_SOURCE|$HEALTH_PLUGIN_SOURCE|$ROUTING_GUARD_SOURCE|$ASTRA_PLUGIN_SOURCE|$PLUGIN_CACHE_INTEGRITY_HELPER|$PLUGIN_QUARANTINE_DIR|$SECURE_RUNTIME_WITNESS|$CACHE_PRUNE_APPROVAL|$WORKFLOW|$REQS"'
         return subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
 
     def test_v2_uses_script_checkout_for_workspace_and_v2_runtime_paths(self):
@@ -445,7 +445,7 @@ class WorkspaceDerivation(unittest.TestCase):
 
     def test_a_v1_run_refuses_before_honouring_untrusted_runtime_source_and_helper_overrides(self):
         source_overrides = {name: f"/evil/{name.lower()}" for name in (
-            "ROUTER_SKILLS_SOURCE", "OPENCODE_CONFIG_SOURCE", "TUI_CONFIG_SOURCE", "CLI_CONFIG_SOURCE",
+            "ROUTER_SKILLS_SOURCE", "OPENCODE_CONFIG_SOURCE", "CLI_CONFIG_SOURCE",
             "AGENTS_SOURCE", "RECOVERY_BACKUP_ROOT", "SYSTEMATIC_CONFIG_SOURCE", "FALLBACK_POLICY_SOURCE",
             "HEALTH_PLUGIN_SOURCE", "ROUTING_GUARD_SOURCE", "ASTRA_PLUGIN_SOURCE",
             "PLUGIN_CACHE_INTEGRITY_HELPER", "PLUGIN_QUARANTINE_DIR", "WORKFLOW", "REQS",
@@ -463,7 +463,7 @@ class WorkspaceDerivation(unittest.TestCase):
 
     def test_v2_honours_runtime_overrides_but_rederives_sources_from_workspace(self):
         source_overrides = {name: f"/evil/{name.lower()}" for name in (
-            "ROUTER_SKILLS_SOURCE", "OPENCODE_CONFIG_SOURCE", "TUI_CONFIG_SOURCE", "CLI_CONFIG_SOURCE",
+            "ROUTER_SKILLS_SOURCE", "OPENCODE_CONFIG_SOURCE", "CLI_CONFIG_SOURCE",
             "AGENTS_SOURCE", "RECOVERY_BACKUP_ROOT", "SYSTEMATIC_CONFIG_SOURCE", "FALLBACK_POLICY_SOURCE",
             "HEALTH_PLUGIN_SOURCE", "ROUTING_GUARD_SOURCE", "ASTRA_PLUGIN_SOURCE",
             "PLUGIN_CACHE_INTEGRITY_HELPER", "PLUGIN_QUARANTINE_DIR", "WORKFLOW", "REQS",
@@ -477,7 +477,7 @@ class WorkspaceDerivation(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("RESULT=" + checkout + "|/custom/AGENTS.md|/custom/opencode.json", result.stdout)
         for relative in (
-            "global-config/skills", "global-config/opencode.json", "global-config/tui.json", "global-config/cli.json",
+            "global-config/skills", "global-config/opencode.json", "global-config/cli.json",
             "global-config/AGENTS.md", "backups/workflow-recovery", "global-config/systematic.jsonc",
             "global-config/rate-limit-fallback.json", "global-config/plugins/workflow-health-check.ts",
             "global-config/plugins/systematic-routing-guard.ts", "global-config/plugins/astra-sol-upgrade.ts",

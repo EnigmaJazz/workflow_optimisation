@@ -16,16 +16,16 @@
 #     reviewed user-owned sources after a timestamped backup; unknown future
 #     top-level OpenCode keys and allowlisted auto-updated plugin version pins
 #     are preserved, while the fallback policy remains fixed
-#   - the TUI plugin discovery surface is preserved and recovered after backup;
-#     shared package refs are synchronized to the auto-updated opencode.json pins
+#   - the reviewed V2 plugin set is mirrored into the runtime config root;
+#     shared package refs stay pinned to the reviewed opencode.json source
 #   - the gentle-ai skill registry refresh succeeds
 #   - reviewed workflow plugins are mirrored into ~/.config/opencode/plugins
 #   - the Astra alias plugin is mirrored and dynamically exposes non-writing
 #     Sol roles as per-session `-astra` upgrades without freezing plugin prompts
 #   - orphaned opencode-plugin-auto-update locks are safely self-repaired when
 #     their recorded PID is no longer running
-#   - the reviewed local auto-update build remains authoritative in both
-#     opencode.json and tui.json and is never replaced by its stale npm package
+#   - the reviewed local auto-update build remains authoritative in
+#     opencode.json and is never replaced by its stale npm package
 #   - workflow-health-check.ts pins this exact script digest and suppresses
 #     recursive health checks during OpenCode runtime probes
 #   - WORKFLOW.md / requirements / AGENTS.md remain mutually consistent
@@ -86,10 +86,10 @@ set -uo pipefail
 
 # BEGIN VERIFY_MODULES
 VERIFY_MODULES=(
-  "10-env.sh 7c1075e661f3e92f15911b7e1cbfd2b8faf5d8a13755d36036f8d0a9e6777335"
+  "10-env.sh 2747ea58d037c675584f45a3a1ea34ff0cd74a943de120730425b8547966c996"
   "20-helpers.sh abf92af7648ef3c62dc2ad98158053bfca2b29990b761c6ff49262f9aa79c617"
   "21-opencode-major.sh c904c221e4536a6d2346eef12b8c41a8ccd0302445055f7f0fd3d943601f817f"
-  "30-recover-config.sh 04dd828b5a2ac483b4f40b0d03894cbe9cc2d2426b1e587ca789e9eebb27b701"
+  "30-recover-config.sh 50eb3f5592291f08c3121b56cebb572aaa8661c00390e152763ff02a837dd2f7"
   "40-temp-and-routing.sh 8516dec379a9c711ff398d2e6117e3d4df93d49cb02c126419999752f9db65d8"
   "41-checker-systematic.sh d2b24934715d00f7d56fc86402bc20554bd9665b18f43c613ea19c402ad3dd14"
   "42-checker-runtime-agents.sh e3ab3706ce136917b46df9bc73a338dc00e4e0aaf809bf834ef8ac6e5ba4a8be"
@@ -107,7 +107,7 @@ VERIFY_MODULES=(
   "60-section-9a-9b-secure-service.sh 4d6526fefddb88b8a3593809f05443c9b6bdeb1c2ba0575cf783fe9296a3f76f"
   "61-section-10-behavioural.sh 24a31e750fcbfeaea7e18e6801a14547e596910103ecd1ca7d16db9b9425d134"
   "61b-section-10b-claude-overlay.sh c1e23f35336d55dd1cb3e6c211c8c78e67243a4fa849ac6814903211799ec3cb"
-  "62-section-11-summary.sh 4b3a5cb0025366ebdd51135efe3cb811dfe2597b4b31427e37c995480f0c09af"
+  "62-section-11-summary.sh 2ef8566d73e15964e6f250084fcb791f50ac2c7e33ff20d40cc42fdf4672ab6d"
   "checkers/check-parallel-dispatch.py d970c748791710131a667b6cc1cd08ea280494c021d9b2bde520b1620208447e"
   "checkers/check-prompt-references.py ebfe25eb218176d005556a79fdbabed74cf5d6f5e18869329c9c481fc0f79ef0"
   "checkers/check-runtime-agents.cjs 7bf82e33d999367df576ffb5b889858e45a34006952aed83f685a0556996a047"

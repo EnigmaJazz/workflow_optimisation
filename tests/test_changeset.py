@@ -868,5 +868,73 @@ class Resume(Case):
         self.assertEqual(self.outcomes(report), ["already_applied", "applied"])
 
 
+class EmptyDefaultRoots(Case):
+    """V1 retired: with no explicit --allow-root, every target refuses."""
+
+    def load_module(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("changeset_mod", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def run_cli_no_roots(self, *args, home=None):
+        env = dict(os.environ)
+        if home is not None:
+            env["HOME"] = str(home)
+        proc = subprocess.run([sys.executable, str(SCRIPT), *args],
+                              capture_output=True, text=True, timeout=60, env=env)
+        return proc.returncode, json.loads(proc.stdout)
+
+    def test_default_roots_are_empty(self):
+        self.assertEqual(self.load_module().DEFAULT_ROOTS, ())
+
+    def test_no_explicit_root_refuses_every_path(self):
+        f = self.root / "cfg.json"
+        f.write_text('{"k": "v1"}\n')
+        self.write_set([{"op": "json_set", "file": str(f), "path": "/k",
+                         "expect_before": "v1", "value": "v2"}])
+        code, report = self.run_cli_no_roots("apply", "--set", str(self.set_dir),
+                                             "--journal-root", str(self.journals))
+        self.assertEqual(code, 3)
+        self.assertEqual(report["refused"], "path_outside_allowed_roots")
+        self.assertEqual(f.read_text(), '{"k": "v1"}\n')
+
+    def test_former_default_locations_are_refused_without_explicit_root(self):
+        home = self.tmp / "home"
+        for rel in (".config/opencode/cfg.json", ".claude/cfg.json"):
+            target = home / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text('{"k": "v1"}\n')
+            self.write_set([{"op": "json_set", "file": str(target), "path": "/k",
+                             "expect_before": "v1", "value": "v2"}])
+            code, report = self.run_cli_no_roots("apply", "--set", str(self.set_dir),
+                                                 "--journal-root", str(self.journals), home=home)
+            self.assertEqual(code, 3, rel)
+            self.assertEqual(report["refused"], "path_outside_allowed_roots", rel)
+            self.assertEqual(target.read_text(), '{"k": "v1"}\n', rel)
+
+    def test_explicit_root_is_scoped_to_its_exact_component(self):
+        claude = self.tmp / "claude"
+        sibling = self.tmp / "claude-evil"
+        for base, allowed in ((claude, True), (sibling, False)):
+            base.mkdir(parents=True, exist_ok=True)
+            target = base / "x.json"
+            target.write_text('{"k": "v1"}\n')
+            self.write_set([{"op": "json_set", "file": str(target), "path": "/k",
+                             "expect_before": "v1", "value": "v2"}])
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT), "apply", "--set", str(self.set_dir),
+                 "--journal-root", str(self.journals), "--allow-root", str(claude)],
+                capture_output=True, text=True, timeout=60)
+            report = json.loads(proc.stdout)
+            if allowed:
+                self.assertEqual((proc.returncode, report["results"][0]["outcome"]), (0, "applied"))
+                self.assertEqual(json.loads(target.read_text()), {"k": "v2"})
+            else:
+                self.assertEqual((proc.returncode, report["refused"]), (3, "path_outside_allowed_roots"))
+                self.assertEqual(target.read_text(), '{"k": "v1"}\n')
+
+
 if __name__ == "__main__":
     unittest.main()

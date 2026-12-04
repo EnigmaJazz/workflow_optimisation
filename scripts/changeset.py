@@ -24,7 +24,7 @@ import tempfile
 SET_SCHEMA = "workflow-changeset/v1"
 JOURNAL_SCHEMA = "workflow-changeset-journal/v1"
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
-DEFAULT_ROOTS = ("~/.config/opencode", "~/.claude")
+DEFAULT_ROOTS = ()
 ABSENT = {"$absent": True}
 
 

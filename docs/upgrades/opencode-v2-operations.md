@@ -90,7 +90,7 @@ Pick the row, run the sequence, restart only when the row says so.
 | `cli.json` (V2 CLI config) | `global-config/cli.json` | same | yes | preflight "config in sync" |
 | Local MCP server code | `global-config/mcp/<name>/` | same; `derive` rewrites the server command into the derived root and adds V2-owned env (`scripts/derive-v2-config.py:151-171`) | yes | preflight; the MCP tools answer |
 | Plugin source | `global-config/plugins/*.ts` | tests → commit → review → `derive --apply` | yes (plugin JavaScript loads at start) | preflight "tool registration" is PASS |
-| Plugin version pin | `global-config/opencode.json` (`plugin` array) and `global-config/tui.json` | [`plugin_pins.py`](#plugin-updates) → `derive --apply` | yes | preflight "config in sync" |
+| Plugin version pin | `global-config/opencode.json` (`plugin` array) | [`plugin_pins.py`](#plugin-updates) → `derive --apply` | yes | preflight "config in sync" |
 | Verifier modules or `verify-workflow.sh` | `verify/`, `verify-workflow.sh` | [`verifier_manifest.py update`](#digest-pin-after-verifier-edits) → review → commit → `derive --apply` | yes | `verifier_manifest.py check`; preflight |
 | systemd unit or GitHub drop-in | `changesets/opencode-v2-units/` | `changeset.py apply` → `systemctl --user daemon-reload` | yes, if the unit changed | preflight "unit files" is PASS |
 | AFT backport | installed plugin cache (outside git) | [`patch-aft-v2-schema.py`](#the-aft-constraint) | yes | `--check`; preflight "tool registration" |

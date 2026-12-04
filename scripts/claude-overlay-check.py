@@ -133,12 +133,15 @@ def main(argv=None):
                          persistent=False)
             report["sets"].append(entry)
             continue
-        _, status_report = run_changeset(root, ["status", "--set", str(set_dir)])
+        _, status_report = run_changeset(
+            root, ["status", "--set", str(set_dir),
+                   "--allow-root", str(Path.home() / ".claude")])
         state, reason = classify(status_report)
         entry.update(state=state, reason=reason, outcomes=outcomes(status_report))
         if args.reapply and state == "reapplicable" and entry["persistent"]:
             _, apply_report = run_changeset(
-                root, ["apply", "--set", str(set_dir), "--journal-root", str(journal_root)])
+                root, ["apply", "--set", str(set_dir), "--journal-root", str(journal_root),
+                       "--allow-root", str(Path.home() / ".claude")])
             apply_state, apply_reason = classify(apply_report)
             if apply_state == "conflict":
                 entry.update(state="conflict", reason=apply_reason)

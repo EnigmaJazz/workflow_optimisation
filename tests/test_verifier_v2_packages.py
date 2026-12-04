@@ -325,8 +325,9 @@ class Wiring(unittest.TestCase):
         env = self.text("10-env.sh")
         for gone in ("RECOVERY_RUN_ID", "OPENCODE_CACHE_DIR", "PACKAGES_DIR", "MAGIC_PACKAGES_DIR"):
             self.assertNotIn(gone, env, f"{gone} must be absent from 10-env.sh")
-        for kept in ("RECOVERY_BACKUP_ROOT", "CLI_CONFIG_FILE", "TUI_CONFIG_FILE"):
+        for kept in ("RECOVERY_BACKUP_ROOT", "CLI_CONFIG_FILE", "RUNTIME_CONFIG_DIR"):
             self.assertIn(kept, env, f"control: {kept} must stay in 10-env.sh")
+        self.assertNotIn("TUI_CONFIG_FILE", env)
 
     def test_2c_is_gone_while_section_6_still_checks_the_sandbox_plugins_without_dropping_the_digest_binding(self):
         # 2c only ever printed a skip line on V2 (its helper audits V1's auto-update cache and lock), so the module is
@@ -379,9 +380,11 @@ class RecoveryModuleSurface(unittest.TestCase):
     def test_the_kept_function_is_the_only_one_and_is_bound_to_the_approval_path(self):
         self.assertEqual(self.definitions(), ["write_cache_prune_approval"])
         text = (REPO / "verify" / "30-recover-config.sh").read_text()
-        self.assertIn("$CACHE_PRUNE_APPROVAL", text)
-        self.assertIn("$OPENCODE_CONFIG_FILE", text)
-        self.assertIn("$TUI_CONFIG_FILE", text)
+        self.assertIn('python3 - "$1" "$2" "$3" "$0"', text)
+        summary = (REPO / "verify" / "62-section-11-summary.sh").read_text()
+        self.assertIn('write_cache_prune_approval "$CACHE_PRUNE_APPROVAL" "$RUNTIME_CONFIG_FILE" "$RUNTIME_CLI_CONFIG_FILE"', summary)
+        self.assertNotIn('write_cache_prune_approval "$CACHE_PRUNE_APPROVAL" "$OPENCODE_CONFIG_FILE"', summary)
+        self.assertNotIn("TUI_CONFIG_FILE", text)
 
 
 if __name__ == "__main__":

@@ -64,10 +64,6 @@ class CliJson(unittest.TestCase):
     def test_it_carries_no_plugin_that_cannot_load_on_v2(self):
         self.assertEqual(blocked(self.cli["plugins"]), [])
 
-    def test_v1_only_tui_plugins_exist_in_tui_json_so_the_guard_is_not_vacuous(self):
-        tui = json.loads((CONFIG / "tui.json").read_text())["plugin"]
-        self.assertTrue(blocked(tui), "tui.json should still hold V1-only entries; they must never reach cli.json")
-
     def test_the_approved_plugin_list_stays_empty(self):
         # Reason: the mirrored V2 plugin list must stay empty until a V2 plugin is approved.
         self.assertEqual(self.cli["plugins"], [],

@@ -6,6 +6,10 @@ than --aft-temp-min-age-hours); that pass does not need the health approval.
 
 Dry-run is the default. Use --apply to delete candidates. This utility is
 designed for a timer or path unit, not as an OpenCode service start/stop hook.
+
+V2_PACKAGE_PRUNING_DISABLED: V2 package-cache pruning is disabled. The orphaned
+AFT temp pass still runs; the approval-bound plugin-cache pass is retained but
+is not reached while V2_PACKAGE_PRUNING_ENABLED is False.
 """
 
 from __future__ import annotations
@@ -33,6 +37,11 @@ EXACT_VERSION = re.compile(
     r"(?:\+[0-9A-Za-z.-]+)?$"
 )
 
+# V2 no longer prunes package caches from this timer path. The flag is a named
+# note, not a delete-branch gate; the AFT temp pass remains unconditional.
+V2_PACKAGE_PRUNING_ENABLED = False
+V2_PACKAGE_PRUNING_DISABLED = not V2_PACKAGE_PRUNING_ENABLED
+
 
 @dataclass(frozen=True)
 class CacheEntry:
@@ -53,13 +62,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--config-dir",
         type=Path,
-        default=home / ".config" / "opencode",
+        default=home / ".local" / "share" / "opencode-v2" / "config" / "opencode",
         help="OpenCode configuration directory",
     )
     parser.add_argument(
         "--cache-dir",
         type=Path,
-        default=home / ".cache" / "opencode",
+        default=home / ".local" / "share" / "opencode-v2" / "cache" / "opencode" / "npm",
         help="OpenCode cache directory",
     )
     parser.add_argument(
@@ -162,19 +171,19 @@ def configured_plugins(
     references: set[str] = set()
     config_sha256: dict[str, str] = {}
     found_config = False
-    for name in ("opencode.json", "tui.json", "cli.json"):
+    for name in ("opencode.json", "cli.json"):
         path = config_dir / name
         if not path.exists():
             continue
         found_config = True
         config_sha256[name] = sha256_file(path)
         data = load_json(path)
-        # V2's cli.json keeps its list under `plugins`; the V1 files use `plugin`.
-        config_references = data.get("plugins" if name == "cli.json" else "plugin", [])
+        # The live V2 root uses `plugins` in both files (derive rewrites the source key).
+        config_references = data.get("plugins", [])
         if config_references is None:
             config_references = []
         if not isinstance(config_references, list):
-            raise RuntimeError(f"expected {path}: plugin to be an array")
+            raise RuntimeError(f"expected {path}: plugins to be an array")
         for reference in config_references:
             if not isinstance(reference, str):
                 raise RuntimeError(f"expected plugin references in {path} to be strings")
@@ -185,7 +194,7 @@ def configured_plugins(
                 active_versions.setdefault(package, set()).add(exact_version)
     if not found_config:
         raise RuntimeError(
-            f"neither opencode.json nor tui.json exists below {config_dir}"
+            f"neither opencode.json nor cli.json exists below {config_dir}"
         )
     return identities, active_versions, sorted(references), config_sha256
 
@@ -215,7 +224,7 @@ def validate_approval(
             f"health approval is not recent enough ({age_seconds / 86400:.1f} days old)"
         )
     if approval.get("config_sha256") != config_sha256:
-        raise SafetyRefusal("OpenCode/TUI configuration changed after health approval")
+        raise SafetyRefusal("OpenCode configuration changed after health approval")
     if approval.get("plugin_references") != references:
         raise SafetyRefusal("plugin references changed after health approval")
     verifier_path_value = approval.get("verifier_path")
@@ -306,14 +315,36 @@ def process_cache_dir(pid: int, environment: dict[str, str]) -> Path:
 def config_mtime(config_dir: Path) -> float:
     paths = [
         config_dir / name
-        for name in ("opencode.json", "tui.json", "cli.json")
+        for name in ("opencode.json", "cli.json")
         if (config_dir / name).is_file()
     ]
     if not paths:
         raise SafetyRefusal(
-            f"running OpenCode configuration has no opencode.json or tui.json: {config_dir}"
+            f"running OpenCode configuration has no opencode.json or cli.json: {config_dir}"
         )
     return max(path.stat().st_mtime for path in paths)
+
+
+def cgroup_matching_units(cgroup_text: str, allowed_units: set[str]) -> list[str]:
+    """Match an allowed unit only as a whole final cgroup component.
+
+    Every newline-terminated line is parsed separately. A suffix (.d/.bak), a
+    trailing slash (a directory, not the unit leaf), a nested impostor, or a
+    similarly named unit must not match.
+    """
+    matches: list[str] = []
+    for line in cgroup_text.splitlines():
+        parts = line.split(":", 2)
+        if len(parts) != 3:
+            continue
+        components = parts[2].split("/")
+        if not components or components[-1] == "":
+            continue
+        leaf = components[-1]
+        for unit in sorted(allowed_units):
+            if leaf == unit and unit not in matches:
+                matches.append(unit)
+    return matches
 
 
 def validate_running_opencode_processes(
@@ -322,8 +353,8 @@ def validate_running_opencode_processes(
 ) -> tuple[list[int], dict[str, set[str]], set[str], list[str]]:
     """Validate known runtimes and return additional cache protections.
 
-    secure-opencode must use the health-approved configuration.  ai-proxy is a
-    separate OpenChamber runtime and may intentionally use another config.  If
+    secure-opencode-v2 must use the health-approved configuration.  ai-proxy is a
+    separate runtime and may intentionally use another config.  If
     it shares this cache, protect every exact version selected by its config;
     for an unpinned plugin, protect every cached version of that package.
     """
@@ -331,7 +362,7 @@ def validate_running_opencode_processes(
     if not proc.is_dir():
         raise RuntimeError("cannot inspect running processes on this platform")
     excluded = ancestor_pids()
-    allowed_units = {"secure-opencode.service", "ai-proxy.service"}
+    allowed_units = {"secure-opencode-v2.service", "ai-proxy.service"}
     newest_config_mtime = config_mtime(config_dir)
     validated: list[int] = []
     protected_versions: dict[str, set[str]] = {}
@@ -350,7 +381,7 @@ def validate_running_opencode_processes(
         args = [part.decode(errors="replace") for part in raw.split(b"\0") if part]
         launchers = [Path(arg).name.lower() for arg in args[:2]]
         if not any(
-            name in {"opencode", "opencode.exe"}
+            name in {"opencode", "opencode.exe", "start-secure-opencode-v2"}
             or name.startswith("start-secure-opencode")
             for name in launchers
         ):
@@ -359,10 +390,10 @@ def validate_running_opencode_processes(
             cgroup = (item / "cgroup").read_text(encoding="utf-8")
         except (FileNotFoundError, PermissionError, OSError) as exc:
             raise RuntimeError(f"cannot inspect cgroup for OpenCode pid {pid}") from exc
-        matching_units = [unit for unit in allowed_units if f"/{unit}" in cgroup]
+        matching_units = cgroup_matching_units(cgroup, allowed_units)
         if not matching_units:
             raise SafetyRefusal(
-                f"unrecognized OpenCode pid {pid} is running; close standalone TUI/headless sessions"
+                f"unrecognized OpenCode pid {pid} is running; close unapproved OpenCode sessions"
             )
         unit = matching_units[0]
         environment = process_environment(pid)
@@ -373,7 +404,7 @@ def validate_running_opencode_processes(
             )
             continue
         runtime_config_dir = process_config_dir(pid, environment)
-        if unit == "secure-opencode.service" and runtime_config_dir != config_dir:
+        if unit == "secure-opencode-v2.service" and runtime_config_dir != config_dir:
             raise SafetyRefusal(
                 f"secure OpenCode pid {pid} uses config {runtime_config_dir}, "
                 f"not health-approved {config_dir}"
@@ -650,6 +681,10 @@ def main() -> int:
     prune_aft_temp_files(
         args.aft_bin_dir.expanduser(), args.aft_temp_min_age_hours, args.apply
     )
+    if V2_PACKAGE_PRUNING_DISABLED:
+        print("note: V2_PACKAGE_PRUNING_DISABLED: V2 package-cache pruning is disabled; "
+              "AFT temp pass still runs")
+        return 0
     config_dir = args.config_dir.expanduser().resolve()
     cache_dir = args.cache_dir.expanduser().resolve()
     packages_root = cache_dir / "packages"
@@ -739,7 +774,7 @@ def main() -> int:
                 raise SafetyRefusal(f"auto-update lock appeared during cleanup: {update_lock}")
             _, _, current_references, current_sha256 = configured_plugins(config_dir)
             if current_references != references or current_sha256 != config_sha256:
-                raise SafetyRefusal("OpenCode/TUI configuration changed during cleanup")
+                raise SafetyRefusal("OpenCode configuration changed during cleanup")
             # Revalidate immediately before each irreversible operation.
             current = validate_entry(packages_root, entry.root)
             if current != entry:
