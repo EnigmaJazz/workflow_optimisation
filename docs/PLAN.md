@@ -34,7 +34,7 @@ The queue with statuses and prerequisites is `docs/TODO.md`. Its Phases block is
 
 12. OpenCode V2 upgrade (executed 2026-10-31): probe side by side, port plugins dual-mode, verifier
     V2 mode, change set and runbook (queue Q40-Q47). V2 2.2.5 is the live stack on port 4097 with V1
-    kept as rollback; the operating guide is `docs/upgrades/opencode-v2-operations.md`.
+    kept as rollback (Q184 S3 (2026-12-03): V1 retired); the operating guide is `docs/upgrades/opencode-v2-operations.md`.
 13. Project-manager layer (owner, 2026-10-04; queue Q53-Q61): the orchestrator becomes the
     strategic front end and dispatches one route-specific project-manager subagent per work
     unit, which runs the route to completion. Q54 is done from the owner-relayed Handover A report;
@@ -174,8 +174,8 @@ The queue with statuses and prerequisites is `docs/TODO.md`. Its Phases block is
 - **Revert** restores the before value only where the current value still equals what apply
   wrote. Later drift from gentle-ai sync, other sessions or hand edits is reported, never
   overwritten.
-- **Process:** `scripts/changeset.py apply --dry-run`, then `apply`, with the verifier as
-  `--verify-cmd`. Rollback is `scripts/changeset.py revert --dry-run`, then `revert`, newest
+- **Process:** `scripts/changeset.py apply --allow-root <root> --dry-run`, then `apply`, with the verifier as
+  `--verify-cmd`. Rollback is `scripts/changeset.py revert --allow-root <root> --dry-run`, then `revert`, newest
   journal first (spec: `docs/specs/changeset-tool.md`). Repo-tracked
   sources also ride one feature branch, so `git revert` is the repo-level rollback.
 - Queue Q36. The set includes:
@@ -185,10 +185,10 @@ The queue with statuses and prerequisites is `docs/TODO.md`. Its Phases block is
     Engram SDD change lacks an owner disposition: finish on 3.7.0 first, convert to ODD, or
     abandon.
 
-## OpenCode V2 upgrade path (executed 2026-10-31; V1 kept as rollback)
+## OpenCode V2 upgrade path (executed 2026-10-31; V1 was kept as rollback; Q184 S3 (2026-12-03): V1 retired)
 - **State:** the path below was delivered. V2 2.2.5 runs as the live stack on port 4097 under
-  `secure-opencode-v2.service`, the derived config root is deployed, and V1 stays runnable as the
-  rollback. Operating guide: `docs/upgrades/opencode-v2-operations.md`; one-time cutover record:
+  `secure-opencode-v2.service`, the derived config root is deployed, and V1 was kept runnable as the
+  rollback (Q184 S3 (2026-12-03): V1 retired). Operating guide: `docs/upgrades/opencode-v2-operations.md`; one-time cutover record:
   `docs/upgrades/opencode-v2-cutover.md`; live state and open items: `HANDOFF.md`.
 - **Why:** OpenChamber 2.x requires OpenCode 2.0.15 or newer.
 - **Order:** gentle-ai v4 first (native review on V2 needs it), then a V2-compatible Systematic
@@ -199,9 +199,9 @@ The queue with statuses and prerequisites is `docs/TODO.md`. Its Phases block is
   - This repo's plugins go dual-mode (one file exports V2 `Plugin.define` and V1 `server()`).
     Q184 S2 correction (2026-12-02): the health-check and Astra plugins are now V2-only (`setup`
     only); the routing guard keeps both entries until U2.
-  - V2 installs beside V1, and its first run is probed against a scratch copy of the config.
+  - V2 was installed beside V1, and its first run is probed against a scratch copy of the config.
   - Changes ship as the Q36-style change set with a drift-preserving revert, and the V1 binary
-    stays available for rollback.
+    was kept available for rollback (Q184 S3 (2026-12-03): V1 retired).
 - Queue Q40-Q47.
 
 ## Route for design-heavy substantial work (Q29a, v4)

@@ -1,3 +1,5 @@
+> V1 retired 28/11/26; this document is historical. All steps below are historical.
+
 # OpenCode V2 cutover runbook (queue Q46)
 
 V2 runs beside V1 as a parallel stack: its own binary, port (4097), data, config root and units. V1 is retired and must never be

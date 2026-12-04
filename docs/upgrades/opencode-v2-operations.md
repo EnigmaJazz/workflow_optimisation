@@ -146,7 +146,7 @@ The order is forced. Each step says who runs it (see [Who runs what](#who-runs-w
    The health-check plugin states the major it knows.
 
    ```fish
-   bash verify-workflow.sh < /dev/null
+   bash ~/ai-workspace/workflow_optimisation-main/verify-workflow.sh < /dev/null
    python3 scripts/opencode-v2-preflight.py --stack
    ```
 
@@ -161,7 +161,7 @@ The order is forced. Each step says who runs it (see [Who runs what](#who-runs-w
    The key is read from the systemd manager; never paste it into a file or a terminal that logs:
 
    ```fish
-   env POOL_PROXY_KEY=(systemctl --user show-environment | grep '^POOL_PROXY_KEY=' | string replace 'POOL_PROXY_KEY=' '') bash verify-workflow.sh --behavioral
+   env POOL_PROXY_KEY=(systemctl --user show-environment | grep '^POOL_PROXY_KEY=' | string replace 'POOL_PROXY_KEY=' '') bash ~/ai-workspace/workflow_optimisation-main/verify-workflow.sh --behavioral
    ```
 
 10. **Record the deploy.** One row in `ROUTER-LOG.md` with the commit and the deploy target
