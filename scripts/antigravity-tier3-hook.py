@@ -316,8 +316,13 @@ def log_call(home, payload, decision):
                "reason": decision.get("reason")}
         state = os.path.join(home, ".local", "state", "orca")
         path = os.path.join(state, LOG_NAME)
+        # Never follow a link: check every directory below home before mkdir, then the result and the log files.
+        cur = home
+        for part in (".local", "state", "orca"):
+            cur = os.path.join(cur, part)
+            if os.path.islink(cur):
+                return
         os.makedirs(state, exist_ok=True)
-        # Never follow a link: the directory must resolve to itself, and the log files must not be links.
         if os.path.realpath(state) != state or os.path.islink(path) or os.path.islink(path + ".1"):
             return
         try:

@@ -487,27 +487,47 @@ class HookLog(HookBase):
         self.assertIn("unknown argument key", rows[1]["reason"])
         self.assertTrue(rows[0]["time"])
 
-    def test_log_never_follows_a_link_into_a_worktree(self):
+    def plant(self, link, target):
+        link.symlink_to(target)
+        self.addCleanup(lambda: link.unlink() if link.is_symlink() else None)
+
+    def test_log_link_is_never_followed(self):
         target = self.wt / "planted.txt"
         self.log().parent.mkdir(parents=True, exist_ok=True)
-        for name in ("tier3-hook.log", "tier3-hook.log.1"):
-            with self.subTest(link=name):
-                link = self.log().with_name(name)
-                link.symlink_to(target)
-                self.allow(self.cmd("pwd"))  # decision unaffected
-                self.assertFalse(target.exists())
-                link.unlink()
-        with self.subTest(link="state directory"):
-            state = self.log().parent
-            moved = state.with_name("orca-real")
-            state.rename(moved)
-            state.symlink_to(self.wt)
-            self.cmd("pwd")  # the slot moved with the directory, so the decision is deny; only the log matters here
-            self.assertFalse((self.wt / "tier3-hook.log").exists())
-            state.unlink()
-            moved.rename(state)
-        self.allow(self.cmd("pwd"))  # control: a plain file is written
+        self.plant(self.log(), target)
+        self.allow(self.cmd("pwd"))  # decision unaffected
+        self.assertFalse(target.exists())
+
+    def test_rotation_link_suppresses_the_append(self):
+        self.log().parent.mkdir(parents=True, exist_ok=True)
+        self.log().write_text("old\n")
+        self.plant(self.log().with_name("tier3-hook.log.1"), self.wt / "planted.txt")
+        self.allow(self.cmd("pwd"))
+        self.assertEqual(self.log().read_text(), "old\n")
+        self.assertFalse((self.wt / "planted.txt").exists())
+
+    def test_state_directory_link_is_never_followed(self):
+        state = self.log().parent
+        moved = state.with_name("orca-real")
+        state.rename(moved)
+        self.addCleanup(lambda: moved.rename(state) if moved.exists() else None)
+        self.plant(state, self.wt)
+        self.cmd("pwd")  # the slot moved with the directory, so the decision is deny; only the log matters here
+        self.assertFalse((self.wt / "tier3-hook.log").exists())
+
+    def test_ancestor_link_is_checked_before_mkdir(self):
+        local_state = self.home / ".local/state"
+        moved = local_state.with_name("state-real")
+        local_state.rename(moved)
+        self.addCleanup(lambda: moved.rename(local_state) if moved.exists() else None)
+        self.plant(local_state, self.wt)
+        self.cmd("pwd")
+        self.assertFalse((self.wt / "orca").exists())
+
+    def test_plain_log_control(self):
+        self.allow(self.cmd("pwd"))
         self.assertTrue(self.log().is_file())
+        self.assertFalse(self.log().is_symlink())
 
     def test_log_failure_never_changes_the_decision_and_large_log_rotates(self):
         self.log().parent.joinpath("tier3-hook.log").mkdir()  # a directory: the write must fail
