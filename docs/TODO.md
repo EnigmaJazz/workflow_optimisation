@@ -1034,7 +1034,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q183. Repo queries go to the master with evidence, routed by subscription headroom (owner, 28/11/26)
 
-- **Status 04/12/26:** U2 (roles) committed in the tracker. U1 `route` on `feat/q183-route` (`c9b77d0`, `cfa13fd`, `c64bf2c`); Codex D43 two rounds done, last finding (realpath) fixed by Tier 2 with a test; awaiting owner merge. Plan `docs/briefs/q183-plan.md` r3.
+- **Status 04/12/26:** U2 (roles) committed in the tracker. U1 `route` on `feat/q183-route` (`c9b77d0`, `cfa13fd`, `c64bf2c`); Codex D43 two rounds done, last finding (realpath) fixed by Tier 2 with a test; merged to `main` at `c64bf2c` (owner, 04/12/26). DONE. Plan `docs/briefs/q183-plan.md` r3.
 - **Goal:** Tier 2 and Tier 4 stop searching code with Claude or Codex subagents by default. A repository
   question goes to that repository's retained OpenCode master. It answers from its own context, or through an
   OpenCode `explore` subagent, as claims each with `file:line` evidence; Tier 2 re-reads only the quoted
