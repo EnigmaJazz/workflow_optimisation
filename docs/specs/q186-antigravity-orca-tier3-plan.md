@@ -47,6 +47,27 @@ repository content beyond the normal review route.
 | U2 tooling | `scripts/dispatch-worker.sh`: prepend `roles/tier-3.md` for `--agent antigravity`, as for Codex. `scripts/release-settled-workers.py`: release settled Antigravity workers (one-shot). `~/.claude/hooks/opencode-peak.py`: exempt `--agent antigravity` (it is not OpenCode). Update the two Antigravity memory files | ~80 lines | Tests for the script changes; hook check with a positive control |
 | U3 trial | Run the parallel draft on the next two non-routine changes. Record Codex rounds per plan in `ROUTER-LOG.md` and compare with the recent rounds above | Measurement | Owner reads the result and keeps or drops the step |
 
+## Owner target setup (04/12/26)
+
+Owner, verbatim: "Ultimately we would want to setup antigravity to use a gemini-4-hydrogen subagent
+for exploration and to auto approve readonly prompts similarly to codex".
+
+- **Agent pair (U2):** a custom main agent `tier3_planner` and a subagent `tier3_explorer` on
+  `gemini-4-hydrogen`, in `~/.gemini/config/agents/`. The existing `argon_advisor` and
+  `evidence_collector` pair is the pattern: `mainAgent`, `subagent`, `model`, `tools`, `agents` fields,
+  and `invoke_subagent` with a fixed `Model`. The planner reads the brief, delegates exploration, and
+  writes only the draft file.
+- **Read-only auto-approve (U2):** facts from U0 so far: `view_file` and directory reads ran without a
+  prompt; every `run_command` asked "Run this command?". The prompt offers "always allow ... (Persist to
+  settings.json)", so `settings.json` (or a per-session `--settings` file) can hold command allow rules.
+  U2 finds that schema and allows a read-only list (`rg`, `grep`, `ls`, `cat`, `head`, `git log`,
+  `git show`, `git diff`, `orca orchestration` report commands). The explorer gets `view_file`,
+  `grep_search`, `find_by_name` and `list_dir` first, so most reads need no command. Writes and every
+  other command still prompt. Never use `--dangerously-skip-permissions`.
+- **Launch (U2):** Orca launches `agy --model gemini-pro-orchestrator-neon --remote-control` today.
+  U2 finds how to make Orca start `agy --agent tier3_planner` (Orca agent settings, or a wrapper that
+  keeps the binary unmodified, terms (b)).
+
 ## Constraints
 
 - Run the unmodified `agy` only. Never extract or reuse its credentials, and never call it in a loop as a
