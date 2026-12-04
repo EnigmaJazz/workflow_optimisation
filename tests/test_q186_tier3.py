@@ -786,7 +786,19 @@ class DispatchBase(FakeOrcaBase):
         env = super().env()
         if self.hook_override:
             env["WORKFLOW_TIER3_HOOK"] = str(HOOK)
+        env["WORKFLOW_TIER3_PROC"] = str(self.home / "proc")
+        env["WORKFLOW_TIER3_MODEL_WAIT"] = "0.3"
         return env
+
+    def fake_agy(self, *argv, pid="4242", cwd=None):
+        """A fake /proc entry for an agy process (default: the pinned model, in this test's checkout)."""
+        p = self.home / "proc" / pid
+        p.mkdir(parents=True, exist_ok=True)
+        (p / "cmdline").write_bytes(b"\0".join(a.encode() for a in (argv or (
+            "agy", "--model", "gemini-pro-orchestrator-neon", "--remote-control"))) + b"\0")
+        if (p / "cwd").is_symlink():
+            (p / "cwd").unlink()
+        (p / "cwd").symlink_to(cwd or self.wt)
 
     ARGS = ["--environment", "local", "--agent", "antigravity", "--run", "run_x", "--change-id", "chg-1",
             "--task-title", "T", "--spec", "PLAN IT"]
@@ -797,6 +809,8 @@ class DispatchBase(FakeOrcaBase):
         self.ARGS = self.ARGS + ["--base-commit", self.head]
         self.hooks_path = self.home / ".gemini/config/hooks.json"
         self.write_hooks()
+        (self.home / "proc").mkdir(parents=True, exist_ok=True)
+        self.fake_agy()
 
     def make_worktree(self, name, repo="repo"):
         wt = self.home / "ai-workspace/worktrees" / repo / name
@@ -846,6 +860,39 @@ class DispatchBase(FakeOrcaBase):
 
 
 class DispatchTier3(DispatchBase):
+    def test_launch_is_stopped_unless_agy_in_the_checkout_runs_the_pinned_model(self):
+        other = self.make_worktree("tier3-b")
+        self.head_a = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.wt, capture_output=True,
+                                     text=True).stdout.strip()
+        cases = {"wrong model": ("agy", "--model", "gemini-4-neon-high"),
+                 "no model flag": ("agy", "--remote-control"),
+                 "second model": ("agy", "--model", "gemini-pro-orchestrator-neon", "--model=gemini-4-carbon-low"),
+                 "equals form wrong": ("agy", "--model=gemini-4-neon-low")}
+        args = [a if a != self.head else self.head_a for a in self.ARGS]
+        for name, argv in cases.items():
+            with self.subTest(name=name):
+                self.log.unlink(missing_ok=True)
+                self.slot_path.unlink(missing_ok=True)
+                self.fake_agy(*argv)
+                done = self.dispatch(*args)
+                self.assertEqual(done.returncode, 9, (name, done.stderr))
+                self.assertEqual(len(self.calls("worker-stop")), 1, name)
+                self.assertIsNotNone(self.slot(), name)
+        with self.subTest(name="only a process in another checkout"):
+            self.log.unlink(missing_ok=True)
+            self.slot_path.unlink(missing_ok=True)
+            self.fake_agy(cwd=other)
+            done = self.dispatch(*args)
+            self.assertEqual(done.returncode, 9, done.stderr)
+            self.assertEqual(len(self.calls("worker-stop")), 1)
+        with self.subTest(name="control: pinned model in the checkout"):
+            self.log.unlink(missing_ok=True)
+            self.slot_path.unlink(missing_ok=True)
+            self.fake_agy()
+            done = self.dispatch(*args)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(self.calls("worker-stop"), [])
+
     def test_script_parses(self):
         self.assertEqual(subprocess.run(["bash", "-n", str(DISPATCH)]).returncode, 0)
 
@@ -976,10 +1023,12 @@ class DispatchTier3(DispatchBase):
         self.slot_path.write_text("{bad")
         self.refused(*self.ARGS, wt=other, why="malformed slot")
         self.slot_path.unlink()
+        self.fake_agy(pid="4343", cwd=other)
         self.assertEqual(self.dispatch(*args, wt=other).returncode, 0)
 
     def test_concurrent_launches_start_exactly_one_worker(self):
         other = self.make_worktree("tier3-b")
+        self.fake_agy(pid="4343", cwd=other)
         self.cfg["sleep"] = 1
         self.save()
         codes = []
