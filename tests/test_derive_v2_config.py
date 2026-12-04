@@ -914,6 +914,19 @@ class FileRefSource(CliTree):
         self.assertIn("escapes the config root", out)
 
 
+class ForkSourceDefault(unittest.TestCase):
+    def test_default_source_is_the_v2_plugin_sources_path(self):
+        m = load()
+        want = Path.home() / ".local/share/opencode-v2/plugin-sources" / m.FORK_NAME
+        self.assertEqual(Path(m.RATE_LIMIT_FORK_SOURCE), want)
+
+    def test_old_v1_plugins_path_is_not_the_default(self):
+        m = load()
+        old = Path.home() / ".config/opencode/plugins" / m.FORK_NAME
+        self.assertNotEqual(Path(m.RATE_LIMIT_FORK_SOURCE), old)
+        self.assertNotIn(".config/opencode", str(m.RATE_LIMIT_FORK_SOURCE))
+
+
 class ForkCopySource(CliTree):
     """C4: the spec URI only recognises the fork and names the entry; the bytes come from the source."""
 

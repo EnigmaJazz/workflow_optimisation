@@ -35,7 +35,7 @@ FORK_NAME = "opencode-rate-limit-fallback-mapped"
 # which is where the V2 root will LIVE (Q184 S0a). GENTLE_AI_SKILLS_DIR is the root whose skills/ dir gentle-ai owns; the fork
 # source holds the fork's real bytes, which the spec URI only has to name.
 GENTLE_AI_SKILLS_DIR = V1_ROOTS[0]
-RATE_LIMIT_FORK_SOURCE = V1_ROOTS[0] / "plugins" / FORK_NAME
+RATE_LIMIT_FORK_SOURCE = HOME / ".local" / "share" / "opencode-v2" / "plugin-sources" / FORK_NAME
 COPY_FILES = ("cli.json", "AGENTS.md", "systematic.jsonc", "rate-limit-fallback.json")
 COPY_DIRS = ("prompts", "skills", "plugins", "mcp")
 # gentle-ai owns these under the V1 root; the repo intentionally does not carry their bytes.
@@ -520,7 +520,7 @@ def main(argv=None):
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--root-path", help="final location of the V2 config root, used in the fork's file:// entry (default: the --target, or ~/.local/share/opencode-v2/config/opencode)")
     ap.add_argument("--gentle-ai-skills-dir", help="the root whose skills/ dir gentle-ai owns; a fallback copy source only (default: ~/.config/opencode)")
-    ap.add_argument("--rate-limit-fork-source", help="the directory the fork's bytes are copied from (default: ~/.config/opencode/plugins/opencode-rate-limit-fallback-mapped); the spec URI only names the entry")
+    ap.add_argument("--rate-limit-fork-source", help="the directory the fork's bytes are copied from (default: ~/.local/share/opencode-v2/plugin-sources/opencode-rate-limit-fallback-mapped); the spec URI only names the entry")
     args = ap.parse_args(argv)
     if bool(args.out) == bool(args.target):
         ap.error("give exactly one of --out or --target")
