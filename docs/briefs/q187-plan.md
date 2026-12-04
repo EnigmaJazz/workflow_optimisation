@@ -25,7 +25,7 @@ a compromised account, other local users.
 2. **Long window** (config `long_window`, per subscription): `7d` or `month`, values above.
 0. **Claude reset time (r2).** The Claude statusline line already carries the reset, for example
    `session 26%, resets in 1h 29m · week 10%, resets in 6d 13h`. The importer parses `resets in [Nd] [Nh]
-   [Nm]` for each window and stores `resets_at` = file mtime + that duration + its smallest shown unit (U1
+   [Nm]` for each window and stores `resets_at` = file mtime + that duration + 1 m if minutes are shown, else 1 h (U1
    review r1: the renderer truncates, so the estimate must never be earlier than the real reset). A line
    without a reset still imports with `resets_at` null, as today.
 3. **Expiring surplus** of a member, from its long window only (r2: the long window, not the tightest one):
