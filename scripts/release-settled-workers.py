@@ -1,46 +1,159 @@
 #!/usr/bin/env python3
-"""Release the terminals of settled workers this run owns, so sessions do not pile up.
+"""Release the terminals of settled workers this Run owns, so sessions do not pile up.
 
-A worker is released only when Orca reports it reclaimable (settled), owned by us (not
-user_owned/retained) and not already releasing. OpenCode 2 workers are meant to be reused, so
-dispatch-worker.sh retains them and they are skipped here.
+Reads the full `worker-list` view (the concise view has no `resource`). A worker is released only when it is
+settled (succeeded or failed), its terminal is reclaimable, and `resource` proves a matching terminal, our
+owning dispatch, `owned` and `not_requested`. Retained (OpenCode 2), user-owned, reused, working, pending and
+already-released resources are skipped. Each eligible id gets one `worker-release` call per pass.
 
-Usage: release-settled-workers.py [--run RUN_ID] [--dry-run]
+Tier 3 (Q186, D42): the slot ~/.local/state/orca/tier3-worker.json is cleared only after Orca confirms that
+the exact dispatch's terminal is released (an auto-release seen before the pass counts). Dry run changes nothing.
+The slot helpers below are also used by scripts/dispatch-worker.sh.
+
+Usage: release-settled-workers.py [--run RUN_ID] [--dry-run]. Exit 1 on a list or release error, or an
+uncertain release.
 """
 import argparse
+import contextlib
+import fcntl
 import json
+import os
 import subprocess
 import sys
+import tempfile
+
+SETTLED = ("succeeded", "failed")
+SLOT_KEYS = ("worktree", "runId", "dispatchId", "repo", "changeId")
+
+
+class OrcaError(Exception):
+    pass
 
 
 def orca(*args):
-    out = subprocess.run(["orca", "orchestration", *args, "--json"], capture_output=True, text=True).stdout
+    # `--environment local`: the quota slot is local, so never use release evidence from an ambient paired environment.
+    p = subprocess.run(["orca", "orchestration", *args, "--environment", "local", "--json"],
+                       capture_output=True, text=True)
     try:
-        return json.loads(out)
+        data = json.loads(p.stdout)
     except ValueError:
-        return {}
+        data = {}
+    return p.returncode, data if isinstance(data, dict) else {}
 
 
-def workers(node, acc):
-    if isinstance(node, dict):
-        if "dispatchId" in node and "resource" in node:
-            acc.append(node)
-            return
-        for v in node.values():
-            workers(v, acc)
-    elif isinstance(node, list):
-        for v in node:
-            workers(v, acc)
+# ---- Tier 3 slot: one machine-local file, mode 0600, updated atomically under a lock ----
+def _state_dir():
+    return os.path.join(os.path.expanduser("~"), ".local", "state", "orca")
+
+
+def slot_path():
+    return os.path.join(_state_dir(), "tier3-worker.json")
+
+
+@contextlib.contextmanager
+def locked():
+    os.makedirs(_state_dir(), mode=0o700, exist_ok=True)
+    fd = os.open(os.path.join(_state_dir(), "tier3-worker.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def read_slot():
+    """The slot as a dict, or None when it is missing or malformed."""
+    try:
+        with open(slot_path(), encoding="utf-8") as f:
+            slot = json.load(f)
+    except (OSError, ValueError):
+        return None
+    ok = isinstance(slot, dict) and all(k in slot for k in SLOT_KEYS)
+    return slot if ok and all(isinstance(slot[k], str) for k in SLOT_KEYS if k != "dispatchId") else None
+
+
+def write_slot(slot):
+    fd, tmp = tempfile.mkstemp(dir=_state_dir(), prefix=".tier3-worker.")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(slot, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, slot_path())
+
+
+def reserve(slot):
+    """Create the slot unless one exists (even an unreadable one). True when this caller holds it."""
+    with locked():
+        if os.path.lexists(slot_path()):
+            return False
+        write_slot(slot)
+        return True
+
+
+def update_slot(worktree, run, expect_dispatch, new_dispatch=None):
+    """Bind (new_dispatch set) or remove (None) the slot that matches worktree, run and dispatch."""
+    with locked():
+        s = read_slot()
+        if not s or s["runId"] != run or s["dispatchId"] != expect_dispatch or (worktree and s["worktree"] != worktree):
+            return False
+        if new_dispatch:
+            write_slot(dict(s, dispatchId=new_dispatch))
+        else:
+            os.unlink(slot_path())
+        return True
+
+
+# ---- worker rows ----
+def list_rows(run):
+    """All rows of the full view, following page.nextCursor unchanged. Returns (rows, resolved run)."""
+    rows, cursor, seen = [], None, set()
+    while True:
+        args = ["worker-list", "--full"] + (["--run", run] if run else []) + (["--cursor", cursor] if cursor else [])
+        code, data = orca(*args)
+        res = data.get("result")
+        if (code or data.get("ok") is not True or "error" in data or "errors" in data
+                or not isinstance(res, dict) or not isinstance(res.get("workers"), list)):
+            raise OrcaError("worker-list failed")
+        if not run:
+            scope = res.get("scope") if isinstance(res.get("scope"), dict) else {}
+            if scope.get("source") not in ("flag", "bound") or not isinstance(scope.get("run"), str):
+                raise OrcaError("no single Run resolved; pass --run")
+            run = scope["run"]
+        rows += [w for w in res["workers"] if isinstance(w, dict)]
+        page = res.get("page") if isinstance(res.get("page"), dict) else {}
+        cursor = page.get("nextCursor") if page.get("hasMore") else None
+        if not cursor:
+            return rows, run
+        if cursor in seen:
+            raise OrcaError("worker-list cursor repeated")
+        seen.add(cursor)
 
 
 def releasable(w, run=None):
-    r = w.get("resource") or {}
+    r = w.get("resource")
+    handle = w.get("agentTerminalHandle")
     return (
-        w.get("terminalState") == "reclaimable"
+        isinstance(r, dict)
+        and w.get("workerState") in SETTLED
+        and w.get("terminalState") == "reclaimable"
+        and bool(handle) and r.get("terminalHandle") == handle
+        and r.get("ownerDispatchId") == w.get("dispatchId")
         and r.get("ownershipState") == "owned"
         and r.get("releaseState") == "not_requested"
         and (run is None or w.get("runId") == run)
     )
+
+
+def outcome(w):
+    """`released` only when the terminal AND the resource are confirmed released for this very dispatch."""
+    r = w.get("resource") if isinstance(w.get("resource"), dict) else {}
+    handle = w.get("agentTerminalHandle")
+    if (w.get("terminalState") == "released" and r.get("releaseState") == "released"
+            and r.get("ownershipState") == "released" and bool(handle) and r.get("terminalHandle") == handle
+            and r.get("ownerDispatchId") == w.get("dispatchId")):
+        return "released"
+    state = w.get("terminalState")
+    return state if state and state != "released" else "unconfirmed"
 
 
 def main(argv=None):
@@ -48,16 +161,40 @@ def main(argv=None):
     p.add_argument("--run")
     p.add_argument("--dry-run", action="store_true")
     a = p.parse_args(argv)
-    found = []
-    workers(orca("worker-list"), found)
-    done = 0
-    for w in filter(lambda x: releasable(x, a.run), found):
-        print(("would release " if a.dry_run else "releasing ") + w["dispatchId"])
-        if not a.dry_run:
-            orca("worker-release", "--dispatch", w["dispatchId"])
-        done += 1
-    print(f"{done} worker(s) {'matched' if a.dry_run else 'released'}")
-    return 0
+    try:
+        rows, run = list_rows(a.run)
+        todo = list({w["dispatchId"]: w for w in rows if releasable(w, run)}.values())
+        if a.dry_run:
+            for w in todo:
+                verdict = ((w.get("projection") or {}).get("liveness") or {}).get("verdict")
+                print(f"would release {w['dispatchId']} (liveness {verdict})")
+            print(f"{len(todo)} matched")
+            return 0
+        failed = {}
+        for w in todo:
+            code, reply = orca("worker-release", "--dispatch", w["dispatchId"])
+            failed[w["dispatchId"]] = code != 0 or reply.get("ok") is not True or "error" in reply or "errors" in reply
+        if todo:
+            rows, _ = list_rows(a.run or run)
+    except OrcaError as e:
+        print(f"release-settled-workers: {e}", file=sys.stderr)
+        return 1
+    by_id = {w.get("dispatchId"): w for w in rows if w.get("runId") == run}
+    released, bad = 0, 0
+    for w in todo:
+        d = w["dispatchId"]
+        state = outcome(by_id.get(d, {}))
+        if failed[d] and state != "release_unknown":
+            state = "error"
+        released += state == "released"
+        bad += state not in ("released", "retained")
+        print(f"{d} {state}")
+    slot = read_slot()
+    if (slot and slot["runId"] == run and slot["dispatchId"] and not failed.get(slot["dispatchId"])
+            and outcome(by_id.get(slot["dispatchId"], {})) == "released"):
+        update_slot(slot["worktree"], slot["runId"], slot["dispatchId"])
+    print(f"{released} released")
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":

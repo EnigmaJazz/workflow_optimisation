@@ -1,0 +1,329 @@
+{
+ "capture": "orca orchestration worker-list --run run_8a1f55dffe37 --json [--full], 04/12/26, 3 of 100 rows kept, ids/cursors redacted",
+ "concise": {
+  "ok": true,
+  "result": {
+   "workers": [
+    {
+     "dispatchId": "ctx_66484bc56509",
+     "taskId": "task_f7637f70e943",
+     "state": "succeeded",
+     "liveness": "exited",
+     "terminal": "term_6dc1a111-d252-4fb6-9647-bf3b3a4d4c98",
+     "terminalState": "released",
+     "workspace": "f685966c-a09f-4645-ac57-da363f2f6c2d::/home/james/ai-workspace/worktrees/workflow_optimisation/q186-u0-probe",
+     "host": "local"
+    },
+    {
+     "dispatchId": "ctx_3eb7aa1e7ba1",
+     "taskId": "task_9793abba0ab4",
+     "state": "ready",
+     "outcome": "in_progress",
+     "liveness": "unverifiable",
+     "agent": "opencode2",
+     "terminal": "term_2613c303-c36d-4095-a9d4-cb538660f4c8",
+     "terminalState": "retained",
+     "workspace": "f685966c-a09f-4645-ac57-da363f2f6c2d::/home/james/ai-workspace/worktrees/workflow_optimisation/q185-opencode-ste",
+     "host": "local"
+    },
+    {
+     "dispatchId": "ctx_a2762a377900",
+     "taskId": "task_4850890a59e3",
+     "state": "abandoned",
+     "outcome": "failed",
+     "liveness": "unverifiable",
+     "agent": "opencode2",
+     "terminal": "term_4a5d97ee-df53-4d21-88cc-d578f4270d28",
+     "terminalState": "retained",
+     "workspace": "f685966c-a09f-4645-ac57-da363f2f6c2d::/home/james/ai-workspace/worktrees/workflow_optimisation/q180-verify-lean",
+     "host": "local",
+     "attention": [
+      "failure",
+      "interruption"
+     ]
+    }
+   ],
+   "scope": {
+    "run": "run_8a1f55dffe37",
+    "source": "flag"
+   },
+   "nextCursor": "CURSOR_REDACTED",
+   "warnings": [
+    "Showing 100 of 109 Dispatches, newest first; more are on later pages. Follow page.nextCursor with --cursor."
+   ]
+  },
+  "id": "REDACTED"
+ },
+ "full": {
+  "id": "REDACTED",
+  "ok": true,
+  "result": {
+   "workers": [
+    {
+     "dispatchId": "ctx_66484bc56509",
+     "taskId": "task_f7637f70e943",
+     "runId": "run_8a1f55dffe37",
+     "workerState": "succeeded",
+     "dispatchStatus": "completed",
+     "agentTerminalHandle": "term_6dc1a111-d252-4fb6-9647-bf3b3a4d4c98",
+     "terminalState": "released",
+     "coordinatedFrom": null,
+     "resource": {
+      "id": "wtr_1f37b06431ba",
+      "ownershipState": "released",
+      "releaseState": "released",
+      "retainedReason": null,
+      "terminalHandle": "term_6dc1a111-d252-4fb6-9647-bf3b3a4d4c98",
+      "worktreeId": "f685966c-a09f-4645-ac57-da363f2f6c2d::/home/james/ai-workspace/worktrees/workflow_optimisation/q186-u0-probe",
+      "endpointId": "REDACTED",
+      "endpointIncarnation": "REDACTED",
+      "originDispatchId": "ctx_66484bc56509",
+      "ownerDispatchId": "ctx_66484bc56509",
+      "releaseRequestedAt": "2026-12-04 06:41:54",
+      "releaseCompletedAt": "2026-12-04 06:41:56",
+      "releaseError": null,
+      "recoveryAttemptCount": 1,
+      "lastRecoveryAt": "2026-12-04 06:41:56",
+      "autoReleaseAt": null,
+      "archive": {
+       "source": "terminal",
+       "status": "unavailable"
+      }
+     },
+     "projection": {
+      "id": "ctx_66484bc56509",
+      "dispatchId": "ctx_66484bc56509",
+      "taskId": "task_f7637f70e943",
+      "runId": "run_8a1f55dffe37",
+      "role": "worker",
+      "parent": null,
+      "provider": null,
+      "host": {
+       "kind": "local",
+       "id": "local"
+      },
+      "workspace": {
+       "id": "f685966c-a09f-4645-ac57-da363f2f6c2d::/home/james/ai-workspace/worktrees/workflow_optimisation/q186-u0-probe",
+       "kind": "folder_or_worktree"
+      },
+      "stage": {
+       "worker": "succeeded",
+       "dispatch": "completed",
+       "detail": "settled",
+       "activity": "unknown"
+      },
+      "outcome": "succeeded",
+      "liveness": {
+       "verdict": "exited",
+       "source": "resource_release"
+      },
+      "evidence": {
+       "durable": true,
+       "liveStatus": "unavailable",
+       "lastObservedAt": null
+      },
+      "resource": {
+       "state": "released"
+      },
+      "nextAction": {
+       "kind": "none",
+       "argv": []
+      },
+      "attention": {
+       "categories": [
+        "root_completion"
+       ],
+       "requiresAction": false
+      }
+     }
+    },
+    {
+     "dispatchId": "ctx_3eb7aa1e7ba1",
+     "taskId": "task_9793abba0ab4",
+     "runId": "run_8a1f55dffe37",
+     "workerState": "ready",
+     "dispatchStatus": "dispatched",
+     "agentTerminalHandle": "term_2613c303-c36d-4095-a9d4-cb538660f4c8",
+     "terminalState": "retained",
+     "coordinatedFrom": null,
+     "resource": {
+      "id": "wtr_1921b4295595",
+      "ownershipState": "owned",
+      "releaseState": "retained",
+      "retainedReason": "user_requested",
+      "terminalHandle": "term_2613c303-c36d-4095-a9d4-cb538660f4c8",
+      "worktreeId": "f685966c-a09f-4645-ac57-da363f2f6c2d::/home/james/ai-workspace/worktrees/workflow_optimisation/q185-opencode-ste",
+      "endpointId": "REDACTED",
+      "endpointIncarnation": "REDACTED",
+      "originDispatchId": "ctx_3eb7aa1e7ba1",
+      "ownerDispatchId": "ctx_3eb7aa1e7ba1",
+      "releaseRequestedAt": null,
+      "releaseCompletedAt": null,
+      "releaseError": null,
+      "recoveryAttemptCount": 0,
+      "lastRecoveryAt": null,
+      "autoReleaseAt": null,
+      "archive": {
+       "source": null,
+       "status": null
+      }
+     },
+     "projection": {
+      "id": "ctx_3eb7aa1e7ba1",
+      "dispatchId": "ctx_3eb7aa1e7ba1",
+      "taskId": "task_9793abba0ab4",
+      "runId": "run_8a1f55dffe37",
+      "role": "worker",
+      "parent": null,
+      "provider": {
+       "id": "opencode2",
+       "model": null
+      },
+      "host": {
+       "kind": "local",
+       "id": "local"
+      },
+      "workspace": {
+       "id": "f685966c-a09f-4645-ac57-da363f2f6c2d::/home/james/ai-workspace/worktrees/workflow_optimisation/q185-opencode-ste",
+       "kind": "folder_or_worktree"
+      },
+      "stage": {
+       "worker": "ready",
+       "dispatch": "dispatched",
+       "detail": "input_accepted",
+       "activity": "unknown"
+      },
+      "outcome": "in_progress",
+      "liveness": {
+       "verdict": "unverifiable",
+       "reason": "stale_status",
+       "observedAt": 1796330030754
+      },
+      "evidence": {
+       "durable": true,
+       "liveStatus": "stale",
+       "lastObservedAt": 1796330030754
+      },
+      "resource": {
+       "state": "owned"
+      },
+      "nextAction": {
+       "kind": "none",
+       "argv": []
+      },
+      "attention": {
+       "categories": [
+        "stale"
+       ],
+       "requiresAction": false
+      }
+     }
+    },
+    {
+     "dispatchId": "ctx_a2762a377900",
+     "taskId": "task_4850890a59e3",
+     "runId": "run_8a1f55dffe37",
+     "workerState": "abandoned",
+     "dispatchStatus": "failed",
+     "agentTerminalHandle": "term_4a5d97ee-df53-4d21-88cc-d578f4270d28",
+     "terminalState": "retained",
+     "coordinatedFrom": null,
+     "resource": {
+      "id": "wtr_17f82ecf6bcf",
+      "ownershipState": "external",
+      "releaseState": "not_requested",
+      "retainedReason": "external_terminal",
+      "terminalHandle": "term_4a5d97ee-df53-4d21-88cc-d578f4270d28",
+      "worktreeId": "f685966c-a09f-4645-ac57-da363f2f6c2d::/home/james/ai-workspace/worktrees/workflow_optimisation/q180-verify-lean",
+      "endpointId": "REDACTED",
+      "endpointIncarnation": "REDACTED",
+      "originDispatchId": "ctx_a2762a377900",
+      "ownerDispatchId": "ctx_a2762a377900",
+      "releaseRequestedAt": null,
+      "releaseCompletedAt": null,
+      "releaseError": null,
+      "recoveryAttemptCount": 0,
+      "lastRecoveryAt": null,
+      "autoReleaseAt": null,
+      "archive": {
+       "source": null,
+       "status": null
+      }
+     },
+     "projection": {
+      "id": "ctx_a2762a377900",
+      "dispatchId": "ctx_a2762a377900",
+      "taskId": "task_4850890a59e3",
+      "runId": "run_8a1f55dffe37",
+      "role": "worker",
+      "parent": null,
+      "provider": {
+       "id": "opencode2",
+       "model": null
+      },
+      "host": {
+       "kind": "local",
+       "id": "local"
+      },
+      "workspace": {
+       "id": "f685966c-a09f-4645-ac57-da363f2f6c2d::/home/james/ai-workspace/worktrees/workflow_optimisation/q180-verify-lean",
+       "kind": "folder_or_worktree"
+      },
+      "stage": {
+       "worker": "abandoned",
+       "dispatch": "failed",
+       "detail": "abandoned",
+       "activity": "unknown"
+      },
+      "outcome": "failed",
+      "liveness": {
+       "verdict": "unverifiable",
+       "reason": "stale_status",
+       "observedAt": 1796253388878
+      },
+      "evidence": {
+       "durable": true,
+       "liveStatus": "stale",
+       "lastObservedAt": 1796253388878
+      },
+      "resource": {
+       "state": "external"
+      },
+      "nextAction": {
+       "kind": "none",
+       "argv": []
+      },
+      "attention": {
+       "categories": [
+        "failure",
+        "interruption",
+        "stale"
+       ],
+       "requiresAction": true
+      }
+     }
+    }
+   ],
+   "counts": {
+    "retained": 17,
+    "released": 92
+   },
+   "page": {
+    "limit": 100,
+    "total": 109,
+    "hasMore": true,
+    "nextCursor": "CURSOR_REDACTED"
+   },
+   "warnings": [
+    "Showing 100 of 109 Dispatches, newest first; more are on later pages. Follow page.nextCursor with --cursor."
+   ],
+   "scope": {
+    "run": "run_8a1f55dffe37",
+    "source": "flag"
+   }
+  },
+  "_meta": {
+   "runtimeId": "REDACTED"
+  }
+ }
+}
