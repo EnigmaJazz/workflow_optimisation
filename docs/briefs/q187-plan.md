@@ -25,7 +25,8 @@ a compromised account, other local users.
 2. **Long window** (config `long_window`, per subscription): `7d` or `month`, values above.
 0. **Claude reset time (r2).** The Claude statusline line already carries the reset, for example
    `session 26%, resets in 1h 29m · week 10%, resets in 6d 13h`. The importer parses `resets in [Nd] [Nh]
-   [Nm]` for each window and stores `resets_at` = file mtime + that duration (minute precision). A line
+   [Nm]` for each window and stores `resets_at` = file mtime + that duration + its smallest shown unit (U1
+   review r1: the renderer truncates, so the estimate must never be earlier than the real reset). A line
    without a reset still imports with `resets_at` null, as today.
 3. **Expiring surplus** of a member, from its long window only (r2: the long window, not the tightest one):
    - `long_headroom` = `100 - used_pct` of the long window's newest fresh sample.
@@ -36,7 +37,8 @@ a compromised account, other local users.
      values differ by at most 2 h (the Claude countdown shows hours only and the file mtime varies;
      cycles of a 5 h, 7 d or month window are at least 5 h apart). Samples from another cycle are not used. Unknown with
      fewer than 2 samples or less than 2 h between them.
-   - `surplus` = `long_headroom - burn * hours_left`, floored at 0. The short windows only decide
+   - `surplus` = `long_headroom - burn * hours_left`, kept in [0, `long_headroom`] (U1 review r1: a falling
+     use cannot add quota). With a known reset and unknown burn, `hours_left` is still reported. The short windows only decide
      eligibility (Q183 rules); they never reduce the surplus. Unknown when an input is unknown.
 4. **Priority window** (config `use_before_reset_hours`): 48 for `7d`, 168 for `month`. A member is
    *expiring* when it is eligible (Q183 rules, short windows included), `0 < hours_left <= ` this value,
