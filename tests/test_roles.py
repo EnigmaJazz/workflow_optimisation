@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ROLES = ROOT / "roles"
-TIERS = ("tier-1", "tier-2", "tier-2s", "tier-4", "tier-5")
+TIERS = ("tier-1", "tier-2", "tier-2s", "tier-3", "tier-4", "tier-5")
 SECTIONS = ("Purpose", "May", "Must not", "Inputs", "Outputs", "Minimality")
 # Section 14: every role says minimal never drops these.
 PRESERVED = ("tests", "validation", "Risk line")
@@ -26,7 +26,7 @@ class RoleFiles(unittest.TestCase):
         for t in TIERS:
             with self.subTest(tier=t):
                 self.assertTrue((ROLES / f"{t}.md").is_file())
-                self.assertEqual(read(t).splitlines()[0], "version: 1")
+                self.assertRegex(read(t).splitlines()[0], r"^version: [1-9][0-9]*$")
 
     def test_readme_versions_and_lists_every_file(self):
         text = (ROLES / "README.md").read_text()

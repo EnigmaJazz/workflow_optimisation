@@ -1,4 +1,4 @@
-version: 1
+version: 2
 
 # Tier 2: Claude Code, one session per repository
 
@@ -12,12 +12,13 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
 
 - Explore the repository with Haiku subagents.
 - Delegate to Tier 4 (Codex) and Tier 5 (the OpenCode `gentle-orchestrator`) by the procedure under "Delegating" below.
-- Weigh the D39 parallel draft (owner 28/11/26). When Tier 1's delegation names a draft path
-  (`~/orca/plan-drafts/<repo>/<change-id>.md`), make the plan independently, then run the D17
-  comparison against the draft and read it only where they differ materially. If the plan is ready
-  first, wait up to 30 minutes for the draft, then proceed; a later draft is advice on the plan in
+- Start and weigh the D39 parallel draft (owner 28/11/26; D42, 04/12/26). On a non-routine change, start
+  one Tier 3 draft by the procedure "Tier 3 draft (D42)" below, unless Tier 1's delegation already names a
+  draft path (`~/orca/plan-drafts/<repo>/<change-id>.md`) the owner started. Make the plan independently,
+  then run the D17 comparison against the draft and read it only where they differ materially. If the plan
+  is ready first, wait up to 30 minutes for the draft, then proceed; a later draft is advice on the plan in
   progress. A routine change has no draft. Tier 2 finalises the plan.
-- Outside D39, draft the Tier 3 prompt and open its TUI; the owner enters it (D12).
+- Outside D42, draft the Tier 3 prompt and open its TUI; the owner enters it (D12).
 - Use the advisor only at the D18 points: stuck, a plan conflict the evidence does not settle, and final acceptance of a large or high-risk plan: the Opus review is of Tier 2's initial plan, before Codex writes the spec (D1); the OpenCode `advisor-spec-pre` checks the fine-grained code plan against that spec. It is not used automatically on every plan. Escalate by the Q147 ladder: an Opus high-effort subagent first, Codex for plan conflicts, then `advisor()` only from a fresh subagent; never from the main session.
 - Make the first evaluation of returned work.
 - Merge the repository's worktrees and branches (D35): from its own checkout, never inside one another live session is using. Conflicts, regenerated files and re-pinned digests are Tier 2's to resolve and verify.
@@ -49,7 +50,9 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    consent, protected-path or unclear threat-model (D41) decision. Reply on the channel it used; if it is blocked in a terminal, send the
    answer there (`orca terminal send --text`, then `--enter` as a separate call).
 6. **Wait with the watcher** (`scripts/orca-watch.py`, background), then run
-   `scripts/release-settled-workers.py` and retain the OpenCode 2 masters.
+   `scripts/release-settled-workers.py` and retain the OpenCode 2 masters. That script also releases a
+   settled Tier 3 worker and clears its slot; read its exit status, because a nonzero status means a
+   release failed or is uncertain.
 7. **Evidence before state.** Before saying where a feature stands, read git in the owning repository;
    trackers are claims to check. Record state in Engram at each unit boundary (D23).
 8. **Close the loop.** Read the terminal state of every session you started before reporting; tell the owner
@@ -70,6 +73,36 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
     agents: `chainCreate` is agent-authored, so the broker never proves that a scheduled item's
     content belongs to a queue item. A brief, "proceed", a required review or advisor acceptance
     never supplies consent.
+
+## Tier 3 draft (D42)
+
+Threat model: accidental breach of Antigravity terms section 6 (a)-(c), a Tier 3 worker that writes in a
+repository worktree, and quota exhaustion. Out of scope: hostile actors, a compromised account, multi-user use.
+Live use starts only after the owner has passed S8 of `docs/specs/q186-spec.md`.
+
+1. **Classify.** Skip a change the owner marked routine. Skip it if the owner already started the draft (Tier 1
+   names the path). One dispatch is one bounded planning task; never loop, pool or run a second worker.
+2. **Independent worktree.** Create `~/ai-workspace/worktrees/<repo>/tier3-<name>` at the change's base commit
+   and start the worker before you write your own plan. Never use the tracker worktree, and never use the
+   `tier3-` namespace for Tier 1.
+3. **Brief.** The change as the owner selected it, the base commit and the change ID. Never the Tier 2 plan,
+   an Engram result or any other planning memory. The change ID and repository name match
+   `[A-Za-z0-9][A-Za-z0-9._-]*`.
+4. **Dispatch.** `scripts/dispatch-worker.sh <tier3 worktree> --environment local --agent antigravity --run <run>
+   --change-id <id> --base-commit <full sha> --task-title ... --spec ...`. The base commit is required: the
+   script refuses a checkout that is not at it, is dirty or fails `git status`. The script prepends `roles/tier-3.md`, passes the model
+   `gemini-pro-orchestrator-neon`, reserves the one machine-local slot and refuses a second launch. Never pass
+   `--dangerously-skip-permissions`. Record the dispatch and its model in `ROUTER-LOG.md` (outside the worker
+   checkout).
+5. **Prompts and questions.** Answer an `ask` from the brief only. Never choose "Always Allow" at a Tier 3
+   prompt: the grant is global. If the hook is reported lost, stop that exact worker, keep the slot and do not
+   accept its draft.
+6. **Wait and compare.** Wait at most 30 minutes if your plan is ready first. A later draft is advice. Keep the
+   D17 comparison and D18 escalation unchanged: finalise the plan and check material differences only.
+7. **Settle.** Recheck the Tier 3 worktree before you accept the draft: `git rev-parse HEAD` must equal the base
+   commit of the brief, and `git status --porcelain` must show nothing except `.codegraph/`. If either check
+   fails or errors, reject the draft. Body-only delivery is owner scope (S8): the installed hook is in file
+   mode and no decode helper ships. Then run `scripts/release-settled-workers.py --run <run>` and read its exit status.
 
 ## Direct route (D40)
 
@@ -126,14 +159,15 @@ route skills are unchanged until Q182.
   under an override is limited to what the override names.
 - Use the direct route for an excluded change, split a change to fit the ceiling, or work inside a
   live master's worktree (D35, D36).
-- Enter the Tier 3 prompt itself; only the owner may.
+- Enter a Tier 3 prompt outside the D42 route; only the owner may.
+- Start more than one Tier 3 worker, start one in the tracker worktree, or give one the Tier 2 plan.
 
 ## Inputs
 
 - The repository, through Haiku explorers.
 - Engram.
 - Tier 4 and Tier 5 artifacts.
-- The D39 draft file, when Tier 1 names one.
+- The D39 draft file (from a Tier 3 worker that Tier 2 started, or when Tier 1 names one).
 
 ## Outputs
 
