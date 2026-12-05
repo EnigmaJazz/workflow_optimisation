@@ -224,7 +224,6 @@ const ROUTING_GATE_TOOLS = new Set([
 // State root is read at each use (never fixed at import) so tests can redirect it.
 const stateRoot = (): string => process.env.SYSTEMATIC_ROUTING_GUARD_STATE_ROOT ?? homedir()
 const reportedFileLogFailures = new Set<string>()
-const reportedBindingWriteFailures = new Set<string>()
 const routingGateOffFile = (): string => join(stateRoot(), ".config/opencode/routing-guard-off")
 const routingGateLogDir = (): string => join(stateRoot(), ".local/share/opencode/logs")
 const routingGateLogFile = (): string => join(routingGateLogDir(), "routing-guard.log")
@@ -280,16 +279,9 @@ const MAX_INHERITANCE_HOPS = 3
 const ROUTING_KEY_REFRESH_INTERVAL_MS = 60 * 1000
 const ADAPTER_WORKFLOW_SKILLS = new Set([
   "workflow-odd-secure",
-  "workflow-systematic",
 ])
 const isReadOnlySpecialist = (name: string): boolean =>
   READ_ONLY_SPECIALIST_PATTERNS.some((pattern) => pattern.test(name))
-
-/** Strip a leading `systematic:` qualifier, then sanitise, so qualified and bare names agree. */
-function skillMarkerName(raw: string): string {
-  const bare = raw.trim().replace(/^systematic:/, "")
-  return bare.replace(/[^a-zA-Z0-9_-]/g, "-")
-}
 
 /** Await a write chain for at most WRITE_TIMEOUT_MS; errors are swallowed. */
 async function boxed(work: Promise<unknown>): Promise<void> {
@@ -322,38 +314,6 @@ function routingKeyFile(sessionID: string, skillName: string): string | null {
   const directory = routingKeySessionDirectory(sessionID)
   if (!directory || !/^workflow-[a-zA-Z0-9_-]+$/.test(skillName)) return null
   return join(directory, `${skillName}.key`)
-}
-
-/**
- * Persist the most recently observed agent for a session (the V2 tool-hook event agent).
- *
- * LIMITATION: each tool event reports the agent of one call and that value can vary per
- * call; this stores the latest observed value, not an authenticated or immutable session
- * identity. It is an observability record only, never an authorization fact. A missing or
- * non-string agent overwrites the previous value so a stale binding is not silently retained.
- */
-async function persistLatestMessageAgent(sessionID: string, agent: unknown): Promise<void> {
-  try {
-    const directory = routingKeySessionDirectory(sessionID)
-    if (!directory) return
-    await mkdir(directory, { recursive: true })
-    await writeFile(join(directory, ".agent"), typeof agent === "string" ? agent.trim() : "", "utf8")
-  } catch (error) {
-    const failureCode = error && typeof error === "object" && "code" in error
-      ? String((error as NodeJS.ErrnoException).code)
-      : "unknown"
-    const failureKey = `${sessionID}\u0000${failureCode}`
-    if (!reportedBindingWriteFailures.has(failureKey)) {
-      reportedBindingWriteFailures.add(failureKey)
-      try {
-        console.warn(
-          `[systematic-routing-guard] message-agent binding write failed (session: ${sessionID}, ${failureCode}): ${error instanceof Error ? error.message : String(error)}`,
-        )
-      } catch {
-        // Reporting a binding failure must never fail a chat message.
-      }
-    }
-  }
 }
 
 async function hasRouteStageArtifactInAncestorChain(
@@ -908,7 +868,6 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
       // The guard observes the message agent here; it is the latest observed value, not an
       // authenticated session identity. A matching candidate consumes the tiny-fix permit.
       matchTinyFixCandidate(sessionID, agent)
-      await boxed(persistLatestMessageAgent(sessionID, agent))
     },
 
     async beforeTool(sessionID: string, tool: string, args: Record<string, unknown> | undefined): Promise<void> {
@@ -1097,7 +1056,7 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
                 await mkdir(parentDirectory, { recursive: true })
                 const childEntries = await readdir(directory, { withFileTypes: true })
                 const observedMarkers = childEntries
-                  .filter((entry) => entry.isFile() && /^(artifact-|skill-)/.test(entry.name))
+                  .filter((entry) => entry.isFile() && /^artifact-/.test(entry.name))
                   .slice(0, 64)
                 await Promise.all(observedMarkers.map(async (entry) => {
                   try {
@@ -1134,16 +1093,6 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
       }
       if (tool !== "systematic_skill" && tool !== "skill") return
       const rawName = args?.name
-      if (typeof rawName === "string") {
-        const sanitizedName = skillMarkerName(rawName)
-        const directory = routingKeySessionDirectory(sessionID)
-        if (directory) {
-          await boxed(
-            mkdir(directory, { recursive: true })
-              .then(() => writeFile(join(directory, `skill-${sanitizedName}`), new Date().toISOString(), "utf8")),
-          )
-        }
-      }
       const content = typeof output === "string" ? output : ""
       activateWorkflow(
         activeBySession,

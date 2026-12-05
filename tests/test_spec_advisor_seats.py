@@ -238,11 +238,9 @@ class SeatsRevertedFromClaudeAgent(unittest.TestCase):
     def claude_agent_users(agents):
         return [n for n, a in agents.items() if str(a.get("model", "")).startswith("claude-agent/")]
 
-    def test_orchestrator_planner_and_pms_use_the_current_seats(self):
+    def test_orchestrator_and_planner_use_the_current_seats(self):
         self.assertEqual(self.seat("gentle-orchestrator"), ("opencode-go/deepseek-v4.1-flash", "high"))
         self.assertEqual(self.seat("planner"), ("opencode/hy4-flash-free", "high"))
-        for name in ("pm-odd", "pm-systematic"):
-            self.assertEqual(self.seat(name), ("opencode-go/muse-spark-1.3-contributor", None), name)
 
     def test_routine_verifier_is_haiku_again(self):
         seat = AGENTS["gentle-ai-verify-routine"]
@@ -280,11 +278,6 @@ INVENTORY_NEEDLES = {
         "each occurrence path and line across the relevant surfaces",
     ),
 }
-SPEC_INVENTORY_NEEDLES = (
-    "the brief must also carry the occurrence inventory",
-    "each occurrence `path:line` across the relevant surfaces",
-    "check coverage per rule",
-)
 
 
 def inventory_gaps(text, needles):
@@ -304,15 +297,6 @@ class OccurrenceInventory(unittest.TestCase):
         self.assertEqual(
             inventory_gaps(AGENTS["planner"]["prompt"], INVENTORY_NEEDLES["planner"]), []
         )
-
-    def test_pm_handoff_spec_and_mirror_require_the_inventory_in_the_brief(self):
-        for relative in (
-            "docs/specs/pm-handoff.md",
-            "global-config/skills/pm-handoff/SKILL.md",
-        ):
-            with self.subTest(path=relative):
-                text = (REPO / relative).read_text(encoding="utf-8")
-                self.assertEqual(inventory_gaps(text, SPEC_INVENTORY_NEEDLES), [])
 
     def test_removing_an_inventory_needle_is_detected(self):
         for name, needles in INVENTORY_NEEDLES.items():

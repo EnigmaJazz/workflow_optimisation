@@ -122,16 +122,6 @@ class AdvisorCheckerPolicy(unittest.TestCase):
             self.policy_failures(agents),
         )
 
-    def test_pm_advisor_dispatch_grant_is_rejected(self):
-        for pm in ("pm-odd", "pm-systematic"):
-            agents = copy.deepcopy(self.agents)
-            agents[pm]["permission"]["task"]["advisor-design-pre"] = "allow"
-            with self.subTest(pm=pm):
-                self.assertIn(
-                    f"ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: {pm}->advisor-design-pre=\"allow\"",
-                    self.policy_failures(agents),
-                )
-
     def test_planner_advisor_dispatch_stays_permitted(self):
         agents = copy.deepcopy(self.agents)
         agents["planner"]["permission"]["task"]["advisor-design-pre"] = "allow"
@@ -163,9 +153,9 @@ class AdvisorCheckerPolicy(unittest.TestCase):
 
     def test_explicit_advisor_ask_is_rejected(self):
         agents = copy.deepcopy(self.agents)
-        agents["pm-odd"]["permission"]["task"]["advisor-design-pre"] = "ask"
+        agents["synthetic-ask-agent"] = {"permission": {"task": {"*": "deny", "advisor-design-pre": "ask"}}}
         self.assertIn(
-            'ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: pm-odd->advisor-design-pre="ask"',
+            'ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: synthetic-ask-agent->advisor-design-pre="ask"',
             self.policy_failures(agents),
         )
 

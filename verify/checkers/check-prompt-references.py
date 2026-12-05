@@ -4,9 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-# Named by the global prompt and workflow route handoff: pm-handoff.
 REQUIRED_SKILLS = (
-    "pm-handoff",
     # Named by the workflow-odd-secure delivery handoff reference.
     "work-unit-commits",
     # Named by the workflow-odd-secure delivery handoff reference.
@@ -15,8 +13,6 @@ REQUIRED_SKILLS = (
     "workflow-route",
     # Named by the secure ODD adapter handoff.
     "workflow-odd-secure",
-    # Named by the Systematic route adapter handoff.
-    "workflow-systematic",
 )
 
 

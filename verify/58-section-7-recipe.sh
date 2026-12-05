@@ -27,7 +27,6 @@ ANCHOR_FILES=(
   "$ROUTER_SKILLS_SOURCE/workflow-odd-secure/references/odd-and-review.md"
   "$ROUTER_SKILLS_SOURCE/workflow-route/SKILL.md"
   "$ROUTER_SKILLS_SOURCE/workflow-route/references/session-decisions.md"
-  "$ROUTER_SKILLS_SOURCE/workflow-systematic/references/specialists.md"
   "$AGENTS_SOURCE"
   "$ROUTING_CANONICAL"
 )
@@ -137,13 +136,10 @@ ANCHOR_MANIFEST=(
   "workflow.session-decisions.upstream-lifecycle~$ROUTER_SKILLS_SOURCE/workflow-route/references/session-decisions.md~global-config/skills/workflow-route/references/session-decisions.md~last_synced_at"
   "workflow.session-decisions.project-registration~$ROUTER_SKILLS_SOURCE/workflow-route/references/session-decisions.md~global-config/skills/workflow-route/references/session-decisions.md~BROKER_PROJECTS"
   "workflow.session-decisions.technical-lead~$ROUTER_SKILLS_SOURCE/workflow-route/references/session-decisions.md~global-config/skills/workflow-route/references/session-decisions.md~gentle-orchestrator"
-  "workflow.specialists.routing-precedence~$ROUTER_SKILLS_SOURCE/workflow-systematic/references/specialists.md~global-config/skills/workflow-systematic/references/specialists.md~systematic-implementer"
-  "workflow.specialists.sandbox-mutation~$ROUTER_SKILLS_SOURCE/workflow-systematic/references/specialists.md~global-config/skills/workflow-systematic/references/specialists.md~sandbox_apply_patch"
   "workflow.agents.secure-router~$AGENTS_SOURCE~global-config/AGENTS.md~skill({name:\"workflow-route\"})"
   "workflow.tiny-fix~$WORKFLOW~WORKFLOW.md~Tiny fix selects one delegated"
   "workflow.tiny-fix-tripwire~$ROUTING_GUARD_SOURCE~systematic-routing-guard.ts~TINY_FIX_MAX_AUTHORED_CHANGED_LINES"
   "workflow.tiny-fix-odd-route~$ROUTER_SKILLS_SOURCE/workflow-odd-secure/SKILL.md~workflow-odd-secure tiny-fix route~Tiny-fix route:"
-  "workflow.tiny-fix-systematic-route~$ROUTER_SKILLS_SOURCE/workflow-systematic/SKILL.md~workflow-systematic tiny-fix route~Tiny-fix route:"
   "workflow.tiny-fix-overlay~$WORKSPACE/global-config/prompts/gentle-orchestrator/overlay.md~orchestrator inline boundary~Upstream's “small tasks stay inline” wording is NOT adopted"
   "workflow.pm-brief-readback~$WORKSPACE/global-config/prompts/gentle-orchestrator/overlay.md~PM brief tracker/mirror hashes~tracker_sha256"
 )
@@ -169,7 +165,6 @@ ANCHOR_TOKENS=(
   "workflow.tiny-fix-tripwire~$ROUTING_GUARD_SOURCE~systematic-routing-guard.ts~TINY_FIX_MAX_AUTHORED_CHANGED_LINES"
   "workflow.route-skill.route-statement~$ROUTER_SKILLS_SOURCE/workflow-route/SKILL.md~workflow-route tiny-fix route~Tiny-fix route:"
   "workflow.tiny-fix-odd-route~$ROUTER_SKILLS_SOURCE/workflow-odd-secure/SKILL.md~workflow-odd-secure tiny-fix route~Tiny-fix route: the orchestrator dispatches the writer"
-  "workflow.tiny-fix-systematic-route~$ROUTER_SKILLS_SOURCE/workflow-systematic/SKILL.md~workflow-systematic tiny-fix route~openai/gpt-6-luna"
   "workflow.tiny-fix-overlay~$WORKSPACE/global-config/prompts/gentle-orchestrator/overlay.md~orchestrator inline boundary~Upstream's “small tasks stay inline” wording is NOT adopted"
   "workflow.work-unit-review~$WORKFLOW~WORKFLOW.md~\`authored_changed_lines\`"
   "workflow.pm-brief-readback~$WORKSPACE/global-config/prompts/gentle-orchestrator/overlay.md~PM brief tracker hash field~tracker_sha256"
@@ -431,20 +426,11 @@ if cat "$AGENTS_FILE" \
     "$SKILLS_DIR/workflow-route/SKILL.md" \
     "$SKILLS_DIR/workflow-route/references/session-decisions.md" \
     "$SKILLS_DIR/workflow-odd-secure/SKILL.md" \
-    "$SKILLS_DIR/workflow-odd-secure/references/odd-and-review.md" \
-    "$SKILLS_DIR/workflow-systematic/SKILL.md" \
-    "$SKILLS_DIR/workflow-systematic/references/specialists.md" > "$ROUTING_CONTRACT" 2>/dev/null; then
+    "$SKILLS_DIR/workflow-odd-secure/references/odd-and-review.md" > "$ROUTING_CONTRACT" 2>/dev/null; then
   echo "   ok: secure routing contract assembled from recovered skills"
 else
   fail "ROUTER_SKILL_CONTRACT_UNAVAILABLE: recovered skill files cannot be read"
   : > "$ROUTING_CONTRACT"
-fi
-
-if grep -q -- "Systematic specialist routing precedence" "$ROUTING_CONTRACT" 2>/dev/null && \
-   grep -q -- 'systematic-implementer' "$ROUTING_CONTRACT" 2>/dev/null; then
-  echo "   ok: Systematic specialist routing precedence present"
-else
-  fail "Systematic specialist routing precedence missing"
 fi
 
 if grep -q -- "Independent sub-agent fan-out" "$ROUTING_CONTRACT" 2>/dev/null && \

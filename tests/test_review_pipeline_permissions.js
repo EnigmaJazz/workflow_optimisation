@@ -53,8 +53,8 @@ function extractDeclaration(name) {
 }
 const declarations = ["pmAgents", "coordinatorAgents"].map(extractDeclaration).join("\n");
 assert.ok(
-  declarations.includes('const coordinatorAgents=["gentle-orchestrator",...pmAgents]'),
-  "coordinatorAgents must derive from the shared pmAgents declaration",
+  declarations.includes('const coordinatorAgents=["gentle-orchestrator"]'),
+  "coordinatorAgents must be the orchestrator-only list",
 );
 
 const source = declarations + "\n" + functionNames.map(extractFunction).join("\n");
@@ -62,7 +62,7 @@ const cfgPerm = (agent, tool) => agent?.permission?.[tool];
 const show = (value) => JSON.stringify(value);
 const checks = new Function("cfgPerm", "show", `${source}\nreturn {${functionNames.join(",")}};`)(cfgPerm, show);
 const { agent, permission: globalPermissions } = config;
-const allowedAgents = ["gentle-orchestrator", "pm-odd", "pm-systematic"];
+const allowedAgents = ["gentle-orchestrator"];
 
 // Q156: the five capture keys leave gatedHostMutations for an explicit allowed
 // list. Assert the absence and extract the parallel declaration.
@@ -114,10 +114,6 @@ for (const name of allowedAgents) {
   assert.deepEqual(checks.hostReviewDiffReadFailures(name, agent[name]), []);
   assert.deepEqual(checks.hostReviewPipelineRunFailures(name, agent[name]), []);
   assert.deepEqual(checks.hostReviewPersistFailures(name, agent[name]), []);
-}
-for (const name of ["pm-odd", "pm-systematic"]) {
-  assert.deepEqual(checks.hostReviewNewToolFailures(name, agent[name]), []);
-  assert.equal(agent[name].tools.host_review_assess, true);
 }
 assert.deepEqual(checks.hostReviewNewGlobalDefaultFailures("host_review_pipeline_run", globalPermissions.host_review_pipeline_run), []);
 assert.deepEqual(checks.hostReviewNewGlobalDefaultFailures("host_review_persist", globalPermissions.host_review_persist), []);
@@ -173,7 +169,7 @@ assert.ok(checks.hostTestRunOrchestratorFailures({ permission: { host_test_run: 
 assert.ok(checks.hostPlanWriteOrchestratorFailures({ permission: { host_plan_write: "allow" } }).includes('ORCHESTRATOR_HOST_PLAN_WRITE_NOT_ASK: "allow"'), "plan-write allow control is vacuous");
 assert.ok(checks.hostTestRunGlobalDefaultFailures("allow").includes('HOST_TEST_RUN_GLOBAL_DEFAULT_NOT_DENY: "allow"'), "test-run global allow control is vacuous");
 assert.ok(checks.hostPlanWriteGlobalDefaultFailures("ask").includes('HOST_PLAN_WRITE_GLOBAL_DEFAULT_NOT_DENY: "ask"'), "plan-write global ask control is vacuous");
-for (const name of ["pm-odd", "general", "odd-apply", "gentle-ai-worker", "review-risk", "advisor-security-pre", "synthetic-agent"]) {
+for (const name of ["general", "odd-apply", "gentle-ai-worker", "review-risk", "advisor-security-pre", "synthetic-agent"]) {
   for (const value of ["ask", "allow"]) assert.ok(checks.hostTestRunGrantSweepFailures({ [name]: { permission: { host_test_run: value } } }).includes(`HOST_TEST_RUN_GRANTED_OUTSIDE_ORCHESTRATOR: ${name}="${value}"`), `test-run sweep control missed ${name}=${value}`);
 }
 assert.deepEqual(checks.hostToolPromptFailures(orchestrator.prompt), []);

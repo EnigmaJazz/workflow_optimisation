@@ -119,14 +119,6 @@ class ModelIndependence(unittest.TestCase):
         # Q182 U1b (A5): the orchestrator dispatches the cloud writer directly; an explicit allow, not the "ask" wildcard.
         self.assertEqual(targets.get("gentle-ai-worker"), "allow")
 
-    def test_pm_dispatched_writer_is_independent_from_pm(self):
-        assert_independent(
-            self,
-            self.agents["odd-apply"]["model"],
-            self.agents["pm-odd"]["model"],
-        )
-        self.assertEqual(self.agents["pm-odd"]["permission"]["task"].get("odd-apply"), "allow")
-
     def test_every_odd_writer_is_in_the_coverage_inventory(self):
         expected = {
             "general",

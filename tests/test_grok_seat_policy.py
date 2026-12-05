@@ -85,9 +85,9 @@ class GrokSeatPolicy(unittest.TestCase):
         target = "opencode-go/grok-4.7"
         self.assertEqual(self.reachable_failures({}, [],
                             {"enabled": True, "startProviders": ["opencode-go"], "sameProviderFallbackMode": "always",
-                             "agentFallbackModels": {"pm-odd": target}},
-                            {"pm-odd": "opencode-go/muse-spark-1.3-contributor"}),
-                         [f"GROK_REACHABLE_SEAT: pm-odd={target} (fallback)"] )
+                             "agentFallbackModels": {"synthetic-outside-agent": target}},
+                            {"synthetic-outside-agent": "opencode-go/muse-spark-1.3-contributor"}),
+                         [f"GROK_REACHABLE_SEAT: synthetic-outside-agent={target} (fallback)"] )
 
     def test_reviewed_profile_model_is_a_fallback_source(self):
         systematic = {"profiles": {"reviewed": {"agents": {"repo-research-analyst": {"model": "openai/gpt-6.2-sol"}}}}}

@@ -16,18 +16,14 @@ FILES = (
     "WORKFLOW.md",
     "global-config/skills/workflow-route/SKILL.md",
     "global-config/skills/workflow-odd-secure/SKILL.md",
-    "global-config/skills/workflow-systematic/SKILL.md",
 )
-PM_AGENTS = ("pm-odd", "pm-systematic")
 MARKERS = ("`Threat model:`", "OUT_OF_SCOPE", "D41")
 REVIEW_GATE = "No review round (Codex or native) starts on a unit without a resolved threat model."
 NATIVE_RULE = "confirmed in the plan or tracker before native START, and provider prompts and verdicts stay unedited"
-PM_GATE = ("planned new work and owed reviews need a resolved `Threat model:` line in the plan and your review briefs, "
-           "else return `NEEDS_INPUT`; fix cycles and rechecks reuse the unit's line.",)
 
 
-def missing_markers(text, pm=False):
-    phrases = MARKERS + (PM_GATE if pm else (REVIEW_GATE, NATIVE_RULE))
+def missing_markers(text):
+    phrases = MARKERS + (REVIEW_GATE, NATIVE_RULE)
     return [phrase for phrase in phrases if phrase not in text]
 
 
@@ -35,9 +31,6 @@ def surfaces():
     found = {name: (ROOT / name).read_text(encoding="utf-8") for name in FILES}
     assembled = subprocess.run([sys.executable, str(ASSEMBLER)], capture_output=True, text=True, check=True)
     found["assembled orchestrator prompt"] = assembled.stdout
-    agents = json.loads((ROOT / "global-config" / "opencode.json").read_text(encoding="utf-8"))["agent"]
-    for name in PM_AGENTS:
-        found[name + " prompt"] = agents[name]["prompt"]
     return found
 
 
@@ -45,7 +38,7 @@ class ThreatModelRuleTests(unittest.TestCase):
     def test_every_surface_carries_the_d41_markers(self):
         for name, text in surfaces().items():
             with self.subTest(surface=name):
-                self.assertEqual(missing_markers(text, pm=name.startswith("pm-")), [])
+                self.assertEqual(missing_markers(text), [])
 
     def test_positive_control_a_surface_without_the_rule_is_detected(self):
         text = surfaces()["WORKFLOW.md"]
@@ -64,16 +57,6 @@ class ThreatModelRuleTests(unittest.TestCase):
             with self.subTest(native_mutation=old):
                 self.assertEqual([m for m in MARKERS if m not in edited], [])
                 self.assertIn(NATIVE_RULE, missing_markers(edited))
-        for name in PM_AGENTS:
-            for old, new in (
-                ("else return `NEEDS_INPUT`", "else proceed"),
-                ("planned new work and owed reviews need", "all work, tiny fixes included, needs"),
-            ):
-                pm_mutated = found[name + " prompt"].replace(old, new)
-                with self.subTest(agent=name, pm_mutation=old):
-                    self.assertNotEqual(pm_mutated, found[name + " prompt"])
-                    self.assertEqual([m for m in MARKERS if m not in pm_mutated], [])
-                    self.assertIn(PM_GATE[0], missing_markers(pm_mutated, pm=True))
 
 
 if __name__ == "__main__":

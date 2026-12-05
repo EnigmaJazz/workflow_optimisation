@@ -635,29 +635,6 @@ function plannerAdvisorVisibilityFailures(agents) {
   return failures
 }
 // planner-advisor-visibility:end
-// pm-seat-policy:begin
-// Owner direction 2026-10-28: both PM seats are the same exact Muse Spark Contributor seat
-// with no variant (the model defines none); this supersedes the 2026-10-24 GLM high seat.
-// Owner direction 2026-11-01: the Q94 DeepSeek PM seat is reverted with the Claude Agent seats.
-const PM_SEAT_MODEL="opencode-go/muse-spark-1.3-contributor"
-const PM_SEAT_VARIANT=undefined
-function pmSeatFailures(agents) {
-  const failures=[]
-  for (const name of ["pm-odd","pm-systematic"]) {
-    const agent=agents?.[name]
-    if (!agent || typeof agent!=="object") { failures.push(`PM_SEAT_MISSING: ${name}`); continue }
-    const model=normalizeModel(agent.model)
-    if (model!==PM_SEAT_MODEL) {
-      const family=modelFamily(agent.model)
-      failures.push(`${family==="gpt"?"PM_SEAT_OPENAI_MODEL":"PM_SEAT_MODEL_MISMATCH"}: ${name}=${show(model)}`)
-    }
-    if (agent.variant!==PM_SEAT_VARIANT) {
-      failures.push(`PM_SEAT_VARIANT_MISMATCH: ${name}=${show(agent.variant)}`)
-    }
-  }
-  return failures
-}
-// pm-seat-policy:end
 grokSeatFailures(deployedAgents).forEach(fail)
 let grokFallbackPolicy
 try {
@@ -673,7 +650,6 @@ if (systematic && grokFallbackPolicy) {
   fail(`GROK_SYSTEMATIC_CONFIG_UNAVAILABLE: ${systematic?"fallback policy unavailable":"systematic configuration unavailable"}`)
 }
 plannerAdvisorVisibilityFailures(deployedAgents).forEach(fail)
-for (const failure of pmSeatFailures(deployedAgents)) fail(failure)
 
 // Compare underlying families, not provider prefixes or exact model IDs.
 // A Go Luna fallback for OpenAI Luna does not create an independent reviewer.
@@ -1204,8 +1180,8 @@ function hostReviewDiffReadFailures(name,agent) {
 }
 // Q59 coordinator inventory: coordinator-generic checks use this shared set.
 // Orchestrator-only checks below keep fixed-host, tiny-fix and registration names.
-const pmAgents=["pm-odd","pm-systematic"]
-const coordinatorAgents=["gentle-orchestrator",...pmAgents]
+const pmAgents=[]
+const coordinatorAgents=["gentle-orchestrator"]
 for (const name of coordinatorAgents) {
   const agent=deployedAgents[name]
   for (const failure of hostReviewAcknowledgeAllowFailures(agent)) fail(`COORDINATOR_${failure}`)
@@ -1227,15 +1203,6 @@ const acknowledgeDenyProbe = acknowledgeGrantOutsideFailures({"synthetic-deny":{
 if (acknowledgeDenyProbe.length !== 0) fail("HOST_REVIEW_ACKNOWLEDGE_ALLOW_SWEEP_DENY_NEGATIVE_CONTROL_FAILED")
 const acknowledgeOmittedProbe = acknowledgeGrantOutsideFailures({"synthetic-omitted":{permission:{}}}, coordinatorAgents)
 if (acknowledgeOmittedProbe.length !== 0) fail("HOST_REVIEW_ACKNOWLEDGE_ALLOW_SWEEP_OMITTED_NEGATIVE_CONTROL_FAILED")
-function pmGitAccessFailures(name,agent) {
-  const failures=[]
-  for (const [tool,permission] of [["host_git_branch","ask"],["host_git_head","allow"]]) {
-    if (cfgPerm(agent,tool)!==permission) failures.push(`PM_GIT_PERMISSION_MISMATCH: ${name}.${tool} expected ${permission}, got ${show(cfgPerm(agent,tool))}`)
-    if (cfgTool(agent,tool)!==true) failures.push(`PM_GIT_TOOL_NOT_ENABLED: ${name}.${tool}`)
-  }
-  return failures
-}
-for (const name of pmAgents) for (const failure of pmGitAccessFailures(name,deployedAgents[name])) fail(failure)
 function pmGitAccessOutsideAllowlistFailures(agents) {
   const failures=[]
   for (const [agentName,agent] of Object.entries(agents??{})) {
@@ -1253,10 +1220,6 @@ function pmGitAccessOutsideAllowlistFailures(agents) {
   return failures
 }
 for (const failure of pmGitAccessOutsideAllowlistFailures(deployedAgents)) fail(failure)
-const pmGitMissingProbe=pmGitAccessFailures("synthetic-pm",{tools:{},permission:{}})
-if (pmGitMissingProbe.length!==4) fail("PM_GIT_OMITTED_POSITIVE_CONTROL_FAILED")
-const pmGitWrongProbe=pmGitAccessFailures("synthetic-pm",{tools:{host_git_branch:true,host_git_head:true},permission:{host_git_branch:"allow",host_git_head:"ask"}})
-if (pmGitWrongProbe.length!==2) fail("PM_GIT_WRONG_VALUE_POSITIVE_CONTROL_FAILED")
 const pmGitSweepProbe={"synthetic-third-agent":{tools:{host_git_branch:"ask"}}}
 if (!pmGitAccessOutsideAllowlistFailures(pmGitSweepProbe).some((failure)=>failure==="PM_GIT_ACCESS_OUTSIDE_ALLOWLIST: synthetic-third-agent.host_git_branch")) fail("PM_GIT_NEGATIVE_SWEEP_POSITIVE_CONTROL_FAILED")
 // The Planner is a plan writer and advisor dispatcher, but not a review coordinator.
@@ -1338,31 +1301,6 @@ function hostReviewNewToolFailures(name,agent) {
     if (!agent?.tools || typeof agent.tools!=="object" || Array.isArray(agent.tools) || !Object.prototype.hasOwnProperty.call(agent.tools,tool) || agent.tools[tool]!==true) failures.push(`HOST_REVIEW_TOOL_NOT_ENABLED: ${name}.${tool}`)
   }
   return failures
-}
-for (const name of ["pm-odd","pm-systematic"]) {
-  const agent=deployedAgents[name]
-  if (!agent) { fail(`HOST_REVIEW_AGENT_MISSING: ${name}`); continue }
-  for (const failure of hostReviewNewToolFailures(name,agent)) fail(failure)
-  for (const tool of ["host_review_assess","host_review_diff_read","host_review_pipeline_run","host_review_persist"]) {
-    const omitted=hostReviewNewToolFailures(`${name}-omitted`,{tools:{}})
-    if (!omitted.includes(`HOST_REVIEW_TOOL_NOT_ENABLED: ${name}-omitted.${tool}`)) fail(`HOST_REVIEW_TOOL_OMITTED_POSITIVE_CONTROL_FAILED: ${name}.${tool}`)
-    const disabled=hostReviewNewToolFailures(`${name}-disabled`,{tools:{[tool]:false}})
-    if (!disabled.includes(`HOST_REVIEW_TOOL_NOT_ENABLED: ${name}-disabled.${tool}`)) fail(`HOST_REVIEW_TOOL_VALUE_POSITIVE_CONTROL_FAILED: ${name}.${tool}`)
-  }
-}
-function hostReviewMaterializeToolFailures(name,agent) {
-  const failures=[]
-  if (!agent?.tools || typeof agent.tools!=="object" || Array.isArray(agent.tools) || !Object.prototype.hasOwnProperty.call(agent.tools,"host_review_materialize") || agent.tools.host_review_materialize!==true) failures.push(`HOST_REVIEW_MATERIALIZE_TOOL_NOT_ENABLED: ${name}`)
-  return failures
-}
-for (const name of ["pm-odd","pm-systematic"]) {
-  const agent=deployedAgents[name]
-  if (!agent) { fail(`HOST_REVIEW_MATERIALIZE_AGENT_MISSING: ${name}`); continue }
-  for (const failure of hostReviewMaterializeToolFailures(name,agent)) fail(failure)
-  const omitted=hostReviewMaterializeToolFailures(`${name}-omitted`,{tools:{}})
-  if (!omitted.includes(`HOST_REVIEW_MATERIALIZE_TOOL_NOT_ENABLED: ${name}-omitted`)) fail(`HOST_REVIEW_MATERIALIZE_TOOL_OMITTED_POSITIVE_CONTROL_FAILED: ${name}`)
-  const disabled=hostReviewMaterializeToolFailures(`${name}-disabled`,{tools:{host_review_materialize:false}})
-  if (!disabled.includes(`HOST_REVIEW_MATERIALIZE_TOOL_NOT_ENABLED: ${name}-disabled`)) fail(`HOST_REVIEW_MATERIALIZE_TOOL_VALUE_POSITIVE_CONTROL_FAILED: ${name}`)
 }
 function hostReviewMaterializeGlobalDefaultFailures(value) {
   return value==="deny" ? [] : [`HOST_REVIEW_MATERIALIZE_GLOBAL_DEFAULT_NOT_DENY: ${show(value)}`]
@@ -1452,26 +1390,6 @@ if (captureGrantWrong.length!==hostReviewCaptureMutations.length) fail("HOST_REV
 const captureSweepDrift=hostReviewNewGrantSweepFailures(Object.fromEntries(hostReviewCaptureMutations.map((name)=>[`synthetic-drift-${name}`,{permission:{[name]:"deny"}}])))
 if (captureSweepDrift.length!==hostReviewCaptureMutations.length) fail("HOST_REVIEW_CAPTURE_SWEEP_INVENTORY_DRIFT")
 console.log("   ok: host_review_capture_* grants are allowed only for the coordinator set")
-function pmIdentityFailures(agents,handoff) {
-  const failures=[]
-  const routes={"pm-odd":"workflow-odd-secure","pm-systematic":"workflow-systematic"}
-  const needles=["SUCCESSIVE per-unit briefs","session ownership never merges counters","validate task class and route against the current `WORKFLOW.md`","Stop as `BLOCKED`","resume the same Task `task_id`","A report is a claim, never proof","docs/specs/pm-handoff.md"]
-  // Owner correction 2026-10-19: a PM's mid-unit tiny fix dispatches a named
-  // DeepSeek-family writer and never the orchestrator-only `general` lane.
-  const tinyFixInstruction="Tiny-fix option: mid-unit, for a genuinely tiny fix dispatch `odd-apply` or `gentle-ai-worker` (DeepSeek family), never `general`, and only within the brief's allowed paths."
-  const staleTinyFixInstruction="Tiny-fix option: mid-unit, you may dispatch `general` for a genuinely tiny fix only within the brief's allowed paths."
-  for (const [name,route] of Object.entries(routes)) {
-    const prompt=agents?.[name]?.prompt
-    if (typeof prompt!=="string") { failures.push(`PM_IDENTITY_PROMPT_MISSING: ${name}`); continue }
-    if (!prompt.includes(`Load \`${route}\` FIRST`)) failures.push(`PM_ROUTE_SKILL_NOT_LOADED_FIRST: ${name}`)
-    for (const needle of needles) if (!prompt.includes(needle)) failures.push(`PM_IDENTITY_NEEDLE_MISSING: ${name}: ${needle}`)
-    if (!prompt.includes(tinyFixInstruction)) failures.push(`PM_TINYFIX_WRITER_INSTRUCTION_MISSING: ${name}`)
-    if (prompt.includes(staleTinyFixInstruction)) failures.push(`PM_TINYFIX_STALE_GENERAL_INSTRUCTION: ${name}`)
-  }
-  if (typeof handoff!=="string" || !handoff) failures.push("PM_HANDOFF_CONTRACT_UNREADABLE")
-  else for (const needle of ["pm-unit-brief/v1","pm-unit-result/v1"]) if (!handoff.includes(needle)) failures.push(`PM_HANDOFF_SCHEMA_MISSING: ${needle}`)
-  return failures
-}
 // Q182 U2 (A2): the orchestrator brief contract is the lean writer brief, not the
 // PM brief. The prompt must carry the writer-brief section and name the lean verifier.
 function orchestratorBriefContractFailures(agents) {
@@ -1483,17 +1401,15 @@ function orchestratorBriefContractFailures(agents) {
 // writer may be granted (allow/ask by exact key, "*" or a matching glob) only by
 // an agent on its dispatcher list. The permission layer is the refusal; the
 // routing guard only warns; the sandbox broker gates still apply to the writer.
-// The PM entries are temporary (r3 B1): U3 removes them with the PM grants.
 // Local-worker dispatch is not covered. The list follows coordinatorAgents, so
-// U3 narrows it to the orchestrator when it narrows that set.
+// it is narrowed to the orchestrator.
 const WRITER_DISPATCHERS=[...coordinatorAgents]
 // derive-v2-config.py adds the `frontend-dev-premium-astra` alias with its base
 // agent's task map, so the derived V2 config carries the lane under both names.
 const FRONTEND_LANE=["frontend-dev","frontend-dev-premium","frontend-dev-premium-astra"]
 const WRITER_DISPATCH_ALLOWLIST={"odd-apply":WRITER_DISPATCHERS,"gentle-ai-worker":WRITER_DISPATCHERS,"frontend-apply":[...WRITER_DISPATCHERS,...FRONTEND_LANE],"frontend-apply-local":[...WRITER_DISPATCHERS,...FRONTEND_LANE]}
-// Grants that must stay: the orchestrator dispatches the writers directly (A5);
-// the PM grants stay until U3.
-const WRITER_REQUIRED_GRANTS={"gentle-orchestrator":["gentle-ai-worker","frontend-apply","frontend-apply-local"],"pm-odd":["odd-apply","gentle-ai-worker"],"pm-systematic":["gentle-ai-worker"]}
+// Grants that must stay: the orchestrator dispatches the writers directly (A5).
+const WRITER_REQUIRED_GRANTS={"gentle-orchestrator":["gentle-ai-worker","frontend-apply","frontend-apply-local"]}
 // V2 permission rules: the last matching rule wins, "*" and globs included
 // (docs/upgrades/opencode-v2-operations.md, "Permission rules"). JSON key order
 // is rule order, so a "*" after an exact deny re-opens the target.
@@ -1558,8 +1474,6 @@ function writerDispatcherFailures(agents) {
   // Positive controls: each planted leak must fail; legitimate shapes pass.
   const base=()=>({
     "gentle-orchestrator":{permission:{task:{"*":"ask","odd-apply":"deny","gentle-ai-worker":"allow","frontend-apply":"allow","frontend-apply-local":"allow"}}},
-    "pm-odd":{permission:{task:{"*":"deny","odd-apply":"allow","gentle-ai-worker":"allow"}}},
-    "pm-systematic":{permission:{task:{"*":"deny","gentle-ai-worker":"allow","frontend-apply":"allow"}}},
     "frontend-dev":{permission:{task:{"*":"deny","frontend-apply":"allow","frontend-apply-local":"allow"}}},
     "frontend-dev-premium-astra":{permission:{task:{"*":"ask","odd-apply":"deny","gentle-ai-worker":"deny","frontend-apply":"allow","frontend-apply-local":"allow"}}},
   })
@@ -1573,7 +1487,6 @@ function writerDispatcherFailures(agents) {
   expectFailure({"synthetic-frontend-glob":{permission:{task:{"frontend-*":"ask"}}}},"WRITER_DISPATCH_GLOB_GRANT_OUTSIDE_ALLOWLIST: synthetic-frontend-glob.frontend-apply","GLOB_ASK")
   expectFailure({"frontend-dev":{permission:{task:{"*":"deny","gentle-ai-worker":"allow"}}}},"WRITER_DISPATCH_GRANTED_OUTSIDE_ALLOWLIST: frontend-dev.gentle-ai-worker","FRONTEND_LANE_SCOPE")
   expectFailure({"gentle-orchestrator":{permission:{task:{"*":"ask"}}}},"WRITER_DISPATCHER_GRANT_MISSING: gentle-orchestrator.gentle-ai-worker","ORCHESTRATOR_GRANT")
-  expectFailure({"pm-odd":{permission:{task:{"*":"deny","gentle-ai-worker":"allow"}}}},"WRITER_DISPATCHER_GRANT_MISSING: pm-odd.odd-apply","PM_GRANT")
   expectFailure({"synthetic-agent-array":[]},"WRITER_DISPATCH_AGENT_MALFORMED: synthetic-agent-array","AGENT_MALFORMED")
   expectFailure({"synthetic-task-null":{permission:{task:null}}},"WRITER_DISPATCH_TASK_MAP_MALFORMED: synthetic-task-null","TASK_MAP_MALFORMED")
   expectFailure({"synthetic-string-allow":{permission:{task:"allow"}}},"WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: synthetic-string-allow.frontend-apply-local","STRING_ALLOW")
@@ -1592,7 +1505,7 @@ function writerDispatcherFailures(agents) {
 // U7 runs the final all-name check. A name matches only as a whole agent name:
 // a retired `gentle-ai-verify` must not match `gentle-ai-verify-lean`.
 // tests/test_q182_no_retired_agents.py runs this predicate over the source.
-const RETIRED_AGENT_NAMES=[]
+const RETIRED_AGENT_NAMES=["pm-odd","pm-systematic"]
 function retiredAgentPresentFailures(retiredNames,surfaces) {
   const failures=[]
   for (const [label,text] of Object.entries(surfaces??{})) {
@@ -1616,13 +1529,6 @@ function retiredAgentPresentFailures(retiredNames,surfaces) {
   if (retiredAgentPresentFailures(["gentle-ai-verify"],{probe:"gentle-ai-verify-lean gentle-ai-verify-astra x-gentle-ai-verify"}).length) fail("RETIRED_AGENT_PREFIX_NEGATIVE_CONTROL_FAILED")
 }
 {
-  let handoffText=""
-  if (!workspaceRootAvailable) fail("PM_HANDOFF_CONTRACT_UNREADABLE: workspace root unavailable")
-  else {
-    try { handoffText=fs.readFileSync(path.join(workspaceRoot,"docs/specs/pm-handoff.md"),"utf8") }
-    catch (error) { fail(`PM_HANDOFF_CONTRACT_UNREADABLE: ${error.message}`) }
-  }
-  for (const failure of pmIdentityFailures(deployedAgents,handoffText)) fail(failure)
   for (const failure of orchestratorBriefContractFailures(deployedAgents)) fail(failure)
   for (const failure of coordinatorTaskGraphFailures(deployedAgents)) fail(failure)
   for (const failure of writerDispatcherFailures(deployedAgents)) fail(failure)
@@ -1630,36 +1536,9 @@ function retiredAgentPresentFailures(retiredNames,surfaces) {
 }
 function coordinatorTaskGraphFailures(agents) {
   const failures=[]
-  const pmRequired={
-    "pm-odd":["odd-apply","gentle-ai-worker","gentle-ai-worker-local","gentle-ai-verify","gentle-ai-verify-routine","gentle-ai-verify-astra","explore","planner"],
-    "pm-systematic":["gentle-ai-worker","gentle-ai-worker-local","gentle-ai-verify","gentle-ai-verify-routine","gentle-ai-verify-astra","explore","planner"],
-  }
-  // Strict per-PM MAXIMUM allowlist. A key outside this set is a grant even when
-  // its value is "deny"; only the declared named lanes may appear at all.
-  const pmMaximum={
-    "pm-odd":new Set([
-      "*","advisor-design-post","advisor-design-pre",
-      "advisor-integration-post","advisor-integration-pre","advisor-maintainability-post",
-      "advisor-maintainability-pre","advisor-security-post","advisor-security-pre",
-      "advisor-testing-post","advisor-testing-pre","explore","gentle-ai-worker",
-      "gentle-ai-worker-local","gentle-ai-verify","gentle-ai-verify-routine","gentle-ai-verify-astra","gentle-ai-verify-lean","odd-apply",
-      "planner",
-    ]),
-    "pm-systematic":new Set([
-      "*","advisor-design-post","advisor-design-pre",
-      "advisor-integration-post","advisor-integration-pre","advisor-maintainability-post",
-      "advisor-maintainability-pre","advisor-security-post","advisor-security-pre",
-      "advisor-testing-post","advisor-testing-pre","bug-reproduction-validator",
-      "correctness-reviewer","explore","frontend-apply","frontend-apply-local","frontend-dev",
-      "frontend-dev-premium","gentle-ai-worker","gentle-ai-worker-local","gentle-ai-verify",
-      "gentle-ai-verify-routine","gentle-ai-verify-astra","planner","project-standards-reviewer","repo-research-analyst",
-      "systematic-implementer","testing-reviewer",
-    ]),
-  }
   const taskOf=(name)=>agents?.[name]?.permission?.task
   const orchestratorTask=taskOf("gentle-orchestrator")
   if (!orchestratorTask || typeof orchestratorTask!=="object" || Array.isArray(orchestratorTask)) failures.push("ORCHESTRATOR_TASK_MAP_MISSING")
-  else for (const pm of pmAgents) if (orchestratorTask[pm]!=="allow") failures.push(`COORDINATOR_PM_NOT_DISPATCHABLE: ${pm}`)
   for (const [name,agent] of Object.entries(agents??{})) {
     const task=agent?.permission?.task
     if (!task || typeof task!=="object" || Array.isArray(task)) continue
@@ -1669,13 +1548,6 @@ function coordinatorTaskGraphFailures(agents) {
     }
     // The tiny-fix `general` exception belongs to the orchestrator alone.
     if (task["general"]==="allow" && name!=="gentle-orchestrator") failures.push(`GENERAL_DISPATCH_OUTSIDE_TINY_FIX: ${name}`)
-  }
-  for (const pm of pmAgents) {
-    const task=taskOf(pm)
-    if (!task || task["*"]!=="deny") failures.push(`PM_TASK_WILDCARD_NOT_DENIED: ${pm}`)
-    const allowed=pmMaximum[pm]
-    for (const key of Object.keys(task??{})) if (!allowed.has(key)) failures.push(`PM_TASK_GRANT_UNDECLARED: ${pm}.${key}`)
-    for (const required of pmRequired[pm]) if (task?.[required]!=="allow") failures.push(`PM_REQUIRED_DISPATCH_MISSING: ${pm}.${required}`)
   }
   for (const name of ["odd-apply","gentle-ai-worker","gentle-ai-worker-local","gentle-ai-verify","gentle-ai-verify-routine","explore"]) {
     const task=taskOf(name)
@@ -1816,27 +1688,11 @@ for (const verifier of ["gentle-ai-verify","gentle-ai-verify-routine"]) {
   }
 }
 
-const pmAndAgents=[...pmAgents]
-const pmNoExecutionTools=["sandbox_write","sandbox_edit","sandbox_apply_patch","sandbox_apply","sandbox_bash","sandbox_finish","sandbox_discard","sandbox_copy_in","sandbox_copy_out","bash","edit","write"]
-const pmNoSandboxReadTools=["sandbox_read","sandbox_list","sandbox_grep","sandbox_diff"]
-for (const name of pmAndAgents) {
-  const pm=deployedAgents[name]
-  if (!pm) { fail(`PM_AGENT_MISSING: ${name}`); continue }
-  for (const t of pmNoExecutionTools) {
-    if (cfgPerm(pm,t)!=="deny" || cfgTool(pm,t)===true) fail(`PM_EXECUTION_TOOL_EXPOSED: ${name}.${t}`)
-  }
-  for (const t of pmNoSandboxReadTools) {
-    if (Object.prototype.hasOwnProperty.call(pm.tools??{},t) || Object.prototype.hasOwnProperty.call(pm.permission??{},t)) {
-      fail(`PM_SANDBOX_READ_TOOL_PRESENT: ${name}.${t}`)
-    }
-  }
-}
-
 // gentle-ai v4 retired SDD. No `sdd-*` agent may reappear, no `host_sdd_*`
 // read may stay in registeredHostReads, and every `host_sdd_*` permission must
-// stay `deny` for the global defaults, the orchestrator and every pm-*
-// coordinator. Because those reads are deliberately NOT in registeredHostReads
-// (which requires `allow`), this deny assertion is their only authority.
+// stay `deny` for the global defaults and the orchestrator. Because those reads are
+// deliberately NOT in registeredHostReads (which requires `allow`), this deny
+// assertion is their only authority.
 for (const name of registeredHostReads) if (name.startsWith("host_sdd_")) fail(`HOST_SDD_READ_STILL_REGISTERED: ${name}`)
 for (const name of Object.keys(deployedAgents)) if (name.startsWith("sdd-")) fail(`SDD_AGENT_REAPPEARED: ${name}`)
 for (const name of Object.keys(deployedAgents)) if (name==="pm-sdd") fail(`PM_SDD_REAPPEARED: ${name}`)
@@ -1844,7 +1700,7 @@ const hostSddNames=Object.keys(gp).filter((name)=>name.startsWith("host_sdd_")).
 for (const name of hostSddNames) {
   if (gp[name]!=="deny") fail(`HOST_SDD_PERMISSION_NOT_DENY: <global defaults>.${name}=${show(gp[name])}`)
 }
-for (const scopeName of ["gentle-orchestrator",...pmAgents]) {
+for (const scopeName of coordinatorAgents) {
   const scopeAgent=deployedAgents[scopeName]
   if (!scopeAgent) { fail(`HOST_SDD_PERMISSION_NOT_DENY: ${scopeName} is not registered`); continue }
   const scopePermission=scopeAgent.permission && typeof scopeAgent.permission==="object" ? scopeAgent.permission : {}
@@ -1865,24 +1721,7 @@ for (const name of reviewRelayAgents) {
 const oddApply=deployedAgents["odd-apply"]
 if (!oddApply) fail("SANDBOX_WRITER_MISSING: odd-apply")
 else {
-  const pmTask=cfgPerm(deployedAgents["pm-odd"],"task")
   const orchestratorTask=cfgPerm(deployedAgents["gentle-orchestrator"],"task")
-  if (pmTask?.["odd-apply"]!=="allow") fail(`ODD_APPLY_NOT_ALLOWED_TO_PM: pm-odd.odd-apply=${show(pmTask?.["odd-apply"])}`)
-  // Q59 correction: PMs keep only their named DeepSeek writers/verifiers. The
-  // orchestrator alone owns the `general` tiny-fix lane, so `general` must NOT
-  // be required (or granted) on either PM.
-  function pmGeneralDispatchFailures(name,task) {
-    return task?.["general"]==="allow" ? [`PM_GENERAL_DISPATCH_NOT_ALLOWED: ${name}`] : []
-  }
-  for (const pm of ["pm-odd","pm-systematic"]) {
-    const task=cfgPerm(deployedAgents[pm],"task")
-    for (const key of ["gentle-ai-worker","gentle-ai-worker-local","gentle-ai-verify","gentle-ai-verify-routine","gentle-ai-verify-astra"]) {
-      if (task?.[key]!=="allow") fail(`TINY_FIX_AGENT_NOT_ALLOWED_TO_PM: ${pm}.${key}=${show(task?.[key])}`)
-    }
-    for (const failure of pmGeneralDispatchFailures(pm,task)) fail(failure)
-    const probe=pmGeneralDispatchFailures(`${pm}-positive-control`,{general:"allow"})
-    if (!probe.includes(`PM_GENERAL_DISPATCH_NOT_ALLOWED: ${pm}-positive-control`)) fail(`PM_GENERAL_DISPATCH_POSITIVE_CONTROL_FAILED: ${pm}`)
-  }
   if (orchestratorTask?.["odd-apply"]==="allow") fail("ODD_APPLY_ALLOWED_TO_ORCHESTRATOR")
 }
 
@@ -2066,12 +1905,6 @@ function grokReachableSeatFailures(systematic, inventory, fallback, sourceModels
   if (!advisorDispatchFailures.includes('ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: synthetic-unlisted-agent->advisor-design-pre="allow"')) {
     fail(`ADVISOR_DISPATCH_SCOPE_POSITIVE_CONTROL_FAILED: ${JSON.stringify(advisorDispatchFailures)}`)
   }
-  // Q138: a PM must no longer be able to dispatch an advisor seat.
-  const pmAdvisorProbe={...deployedAgents,"pm-odd":{permission:{task:{"*":"deny","advisor-design-pre":"allow"}}}}
-  const pmAdvisorFailures=advisorModelPolicyFailures(pmAdvisorProbe)
-  if (!pmAdvisorFailures.includes('ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: pm-odd->advisor-design-pre="allow"')) {
-    fail(`ADVISOR_PM_DISPATCH_POSITIVE_CONTROL_FAILED: ${JSON.stringify(pmAdvisorFailures)}`)
-  }
   // Q138: the orchestrator must not dispatch an advisor either.
   const orchestratorAdvisorProbe={...deployedAgents,"gentle-orchestrator":{permission:{task:{"*":"deny","advisor-design-pre":"allow"}}}}
   const orchestratorAdvisorFailures=advisorModelPolicyFailures(orchestratorAdvisorProbe)
@@ -2079,8 +1912,8 @@ function grokReachableSeatFailures(systematic, inventory, fallback, sourceModels
     fail(`ADVISOR_ORCHESTRATOR_DISPATCH_POSITIVE_CONTROL_FAILED: ${JSON.stringify(orchestratorAdvisorFailures)}`)
   }
   // Q138: an inherited or explicit wildcard "ask" is a dispatch grant, not a deny.
-  const pmAdvisorAskProbe={...deployedAgents,"pm-odd":{permission:{task:{"*":"deny","advisor-design-pre":"ask"}}}}
-  if (!advisorModelPolicyFailures(pmAdvisorAskProbe).includes('ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: pm-odd->advisor-design-pre="ask"')) {
+  const syntheticAskProbe={...deployedAgents,"synthetic-ask-agent":{permission:{task:{"*":"deny","advisor-design-pre":"ask"}}}}
+  if (!advisorModelPolicyFailures(syntheticAskProbe).includes('ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: synthetic-ask-agent->advisor-design-pre="ask"')) {
     fail("ADVISOR_ASK_DISPATCH_POSITIVE_CONTROL_FAILED")
   }
   const wildcardAskProbe={...deployedAgents,"synthetic-wildcard-ask":{permission:{task:{"*":"ask"}}}}
@@ -2104,8 +1937,7 @@ function plannerHandoffFailures(agents,gp) {
   const writers=["odd-apply","gentle-ai-worker","gentle-ai-worker-local","gentle-ai-verify","gentle-ai-verify-routine","general","frontend-apply","frontend-apply-local","frontend-dev","systematic-implementer"]
   const readTools=["read","codegraph_codegraph_explore","ast_grep_search","aft_outline","aft_zoom","aft_search","aft_callgraph","aft_inspect","sandbox_read","sandbox_list","sandbox_grep","sandbox_diff"]
   const mutationTools=["bash","edit","write","sandbox_bash","sandbox_edit","sandbox_write","sandbox_apply_patch","sandbox_apply","sandbox_copy_in","sandbox_copy_out","sandbox_discard","sandbox_finish","aft_import","aft_safety","ast_grep_replace"]
-  const plannerCoordinators=["gentle-orchestrator","pm-odd"]
-  plannerCoordinators.push("pm-systematic")
+  const plannerCoordinators=["gentle-orchestrator"]
   const sameMap=(value,expected)=>{
     const actual=value && typeof value==="object" && !Array.isArray(value) ? value : {}
     return Object.keys(actual).length===Object.keys(expected).length && Object.entries(expected).every(([key,val])=>actual[key]===val)
@@ -2188,7 +2020,7 @@ function plannerHandoffFailures(agents,gp) {
 const ordinaryMemoryAgents=new Set([
   "explore","frontend-apply","frontend-apply-local","frontend-dev","frontend-dev-premium","general",
   "gentle-ai-explore","gentle-ai-verify","gentle-ai-verify-routine","gentle-ai-verify-lean","gentle-ai-worker","gentle-ai-worker-local",
-  "gentle-orchestrator","jd-fix-agent","vision","pm-odd","pm-systematic","odd-apply",
+  "gentle-orchestrator","jd-fix-agent","vision","odd-apply",
 ])
 const isolatedMemoryAgents=new Set([
   "jd-judge-a","jd-judge-b",
@@ -2296,14 +2128,14 @@ else {
   for (const name of plainProviderReviewAgents) reviewDispatchOrchestratorTask[name]="deny"
   const reviewDispatchGrantProbe=reviewDispatchFailures({
     "gentle-orchestrator":{permission:{task:reviewDispatchOrchestratorTask}},
-    "pm-odd":{permission:{task:{"*":"deny","asi-review-risk":"allow"}}},
+    "synthetic-non-orchestrator":{permission:{task:{"*":"deny","asi-review-risk":"allow"}}},
   },relayReviewAgents,plainProviderReviewAgents)
-  if (!reviewDispatchGrantProbe.includes('REVIEW_TASK_GRANTED_OUTSIDE_ORCHESTRATOR: pm-odd.asi-review-risk="allow"')) fail("REVIEW_DISPATCH_GRANT_POSITIVE_CONTROL_FAILED")
+  if (!reviewDispatchGrantProbe.includes('REVIEW_TASK_GRANTED_OUTSIDE_ORCHESTRATOR: synthetic-non-orchestrator.asi-review-risk="allow"')) fail("REVIEW_DISPATCH_GRANT_POSITIVE_CONTROL_FAILED")
   const reviewDispatchScalarProbe=reviewDispatchFailures({
     "gentle-orchestrator":{permission:{task:reviewDispatchOrchestratorTask}},
-    "pm-odd":{permission:{task:"ask"}},
+    "synthetic-non-orchestrator":{permission:{task:"ask"}},
   },relayReviewAgents,plainProviderReviewAgents)
-  if (!reviewDispatchScalarProbe.includes('REVIEW_TASK_GRANTED_OUTSIDE_ORCHESTRATOR: pm-odd="ask"')) fail("REVIEW_DISPATCH_SCALAR_POSITIVE_CONTROL_FAILED")
+  if (!reviewDispatchScalarProbe.includes('REVIEW_TASK_GRANTED_OUTSIDE_ORCHESTRATOR: synthetic-non-orchestrator="ask"')) fail("REVIEW_DISPATCH_SCALAR_POSITIVE_CONTROL_FAILED")
 
   const orchPrompt=typeof orch.prompt==="string" ? orch.prompt : ""
   for (const failure of hostToolPromptFailures(orchPrompt)) fail(failure)

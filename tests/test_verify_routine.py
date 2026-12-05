@@ -43,7 +43,7 @@ class RoutineVerifier(unittest.TestCase):
                          if isinstance(agent.get("permission"), dict)
                          and isinstance(agent["permission"].get("task"), dict)
                          and agent["permission"]["task"].get(ROUTINE) == "allow")
-        self.assertEqual(allowed, ["gentle-orchestrator", "pm-odd", "pm-systematic"])
+        self.assertEqual(allowed, ["gentle-orchestrator"])
 
     def test_routine_tier_is_a_different_family_from_planner_and_writers(self):
         self.assertNotIn("claude", AGENTS["planner"]["model"])

@@ -84,12 +84,6 @@ describe("V2 adapter", () => {
     expect(logText()).not.toContain("specialist general dispatched before tracker stage artifact exists (session: ses_nokey")
   })
 
-  test("the host-supplied agent binds the session", async () => {
-    seedKey("ses_orch2", ODD)
-    await before("subagent", "ses_orch2", { agent: "systematic-implementer", description: "w", prompt: "w" }, "gentle-orchestrator")
-    expect(readFileSync(join(sessionDir("ses_orch2"), ".agent"), "utf8")).toContain("gentle-orchestrator")
-  })
-
   test("a qualified Systematic agent name is normalised in place on the V2 input", async () => {
     const input = { agent: "systematic:review:code-reviewer", description: "r", prompt: "r" }
     await before("subagent", "ses_q", input)
@@ -117,14 +111,14 @@ describe("V2 adapter", () => {
     expect(existsSync(sessionDir("ses_child1"))).toBe(false)
   })
 
-  test("a skill load with the V2 { id } input writes the skill marker", async () => {
-    await after("skill", "ses_skill", { id: "ce:plan" }, { content: [{ type: "text", text: "plan instructions" }] })
-    expect(hasFile("ses_skill", "skill-ce-plan")).toBe(true)
+  test("a skill load with the V2 { id } input mints the workflow key", async () => {
+    await after("skill", "ses_skill", { id: ODD }, { content: [{ type: "text", text: "route instructions" }] })
+    expect(hasFile("ses_skill", `${ODD}.key`)).toBe(true)
   })
 
   test("the systematic_skill { name } input is handled the same way", async () => {
-    await after("systematic_skill", "ses_skill2", { name: "ce:plan" }, { content: [{ type: "text", text: "plan" }] })
-    expect(hasFile("ses_skill2", "skill-ce-plan")).toBe(true)
+    await after("systematic_skill", "ses_skill2", { name: ODD }, { content: [{ type: "text", text: "route" }] })
+    expect(hasFile("ses_skill2", `${ODD}.key`)).toBe(true)
   })
 
   test("tiny-fix permit flows through V2 events: dispatch, child session.created, child tool hook with the expected agent", async () => {
@@ -152,11 +146,6 @@ describe("V2 adapter", () => {
     await expect(subagent("ses_after_events", "general")).resolves.toBeUndefined()
   })
 
-  test("the prompt hook starts a new routing turn without clearing the persisted agent binding", async () => {
-    await before("subagent", "ses_turn", { agent: "general", description: "d", prompt: "p" }, "pm-odd")
-    v2.hooks["session:prompt"]({ sessionID: "ses_turn", prompt: { parts: [] } })
-    expect(readFileSync(join(sessionDir("ses_turn"), ".agent"), "utf8")).toContain("pm-odd")
-  })
 })
 
 describe("V2 agent-observation log", () => {
@@ -165,11 +154,11 @@ describe("V2 agent-observation log", () => {
     try {
       const other = makeV2()
       const stop = await guard.default.setup(other.ctx)
-      await other.hooks["tool:execute.before"]({ tool: "read", sessionID: "ses_label", agent: "pm-odd", input: {} })
+      await other.hooks["tool:execute.before"]({ tool: "read", sessionID: "ses_label", agent: "gentle-orchestrator", input: {} })
       await stop()
       // A second setup instance on the same V2 context (this replaces the former V1 server instance).
       const stopSecond = await guard.default.setup(v2.ctx)
-      await v2.hooks["tool:execute.before"]({ tool: "read", sessionID: "ses_label_second", agent: "pm-odd", input: {} })
+      await v2.hooks["tool:execute.before"]({ tool: "read", sessionID: "ses_label_second", agent: "gentle-orchestrator", input: {} })
       await stopSecond()
     } finally {
       delete process.env.SYSTEMATIC_ROUTING_GUARD_OBSERVE_AGENT_HOOKS

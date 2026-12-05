@@ -93,7 +93,7 @@ const VERIFY_TIMEOUT_MS = 300_000
 // Pinned sha256 digest of the reviewed verify-workflow.sh. Keep this assignment
 // on one line: verify-workflow.sh deliberately parses this source line to confirm
 // that the reviewed plugin and verifier are bound to one another.
-const VERIFY_SCRIPT_SHA256 = "4afc306c987c08d5d9178fd561ea7bd8833eb64ee8ba531d40cf9ef42eee5eb8";
+const VERIFY_SCRIPT_SHA256 = "f1c9710ba0f575227b07d3b38321de5720c293f3832644f754cf2713b18ca6af";
 
 type HealthState = "clean" | "repaired" | "incomplete" | "failed"
 

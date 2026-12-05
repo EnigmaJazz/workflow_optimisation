@@ -238,7 +238,7 @@ ROUTING_GUARD_SOURCE="$WORKSPACE/global-config/plugins/systematic-routing-guard.
 ROUTER_SKILLS_SOURCE="$WORKSPACE/global-config/skills"
 AGENTS_SOURCE="$WORKSPACE/global-config/AGENTS.md"
 FAIL_MESSAGES=()
-ANCHOR_FILES=("$WORKFLOW" "$ROUTING_GUARD_SOURCE" "$ROUTER_SKILLS_SOURCE/workflow-odd-secure/SKILL.md" "$ROUTER_SKILLS_SOURCE/workflow-systematic/SKILL.md" "$WORKSPACE/global-config/prompts/gentle-orchestrator/overlay.md" "$AGENTS_SOURCE")
+ANCHOR_FILES=("$WORKFLOW" "$ROUTING_GUARD_SOURCE" "$ROUTER_SKILLS_SOURCE/workflow-odd-secure/SKILL.md" "$WORKSPACE/global-config/prompts/gentle-orchestrator/overlay.md" "$AGENTS_SOURCE")
 fail() {{ FAIL_MESSAGES+=("$1"); printf 'FAIL %s\\n' "$1"; }}
 {extract_function("anchor_block_body")}
 {extract_function("anchor_has")}

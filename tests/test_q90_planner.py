@@ -15,7 +15,7 @@ REPO = Path(__file__).resolve().parent.parent
 CONFIG_PATH, SCRIPT = REPO / "global-config/opencode.json", REPO / "verify-workflow.sh"
 BEGIN, END = "// planner-handoff:begin", "// planner-handoff:end"
 PLANNER, EVIDENCE = "planner", "planner-evidence"
-COORDINATORS = ("gentle-orchestrator", "pm-odd", "pm-systematic")
+COORDINATORS = ("gentle-orchestrator",)
 ADVISORS = (
     "advisor-design-pre", "advisor-integration-pre", "advisor-testing-pre",
     "advisor-security-pre", "advisor-maintainability-pre", "advisor-design-post",
@@ -146,7 +146,7 @@ class RealConfig(unittest.TestCase):
             "for (const failure of plannerHandoffFailures(deployedAgents,gp)) fail(failure)",
             'const planWriterAgents=[...coordinatorAgents,"planner"]',
             'const advisorDispatchAgents=["planner"]',
-            'const coordinatorAgents=["gentle-orchestrator",...pmAgents]',
+            'const coordinatorAgents=["gentle-orchestrator"]',
             "hostPlanWriteGrantSweepFailures(deployedAgents,planWriterAgents)",
             "advisorModelPolicyFailures(deployedAgents)",
             '"planner","planner-evidence"',
@@ -160,7 +160,7 @@ class RealConfig(unittest.TestCase):
             # planner and planner-evidence carry these denials.
             self.assertEqual(config_text.count(f'"{tool_id}": false'), 2, tool_id)
             self.assertEqual(config_text.count(f'"{tool_id}": "deny"'), 2, tool_id)
-        self.assertNotIn('const coordinatorAgents=["gentle-orchestrator",...pmAgents,"planner"]', verifier)
+        self.assertNotIn('const coordinatorAgents=["gentle-orchestrator","planner"]', verifier)
 
 class NegativeControls(unittest.TestCase):
     @classmethod
@@ -201,8 +201,8 @@ class NegativeControls(unittest.TestCase):
              'PLANNER_TASK_WILDCARD_NOT_DENIED: "allow"'),
             (lambda a: a[PLANNER]["permission"]["task"].__setitem__("odd-apply", "allow"),
              "PLANNER_WRITER_DISPATCH_GRANTED: odd-apply"),
-            (lambda a: a["pm-systematic"]["permission"]["task"].pop(PLANNER),
-             "PLANNER_NOT_DISPATCHABLE: pm-systematic"),
+            (lambda a: a["gentle-orchestrator"]["permission"]["task"].pop(PLANNER),
+             "PLANNER_NOT_DISPATCHABLE: gentle-orchestrator"),
             (lambda a: a["odd-apply"]["permission"].setdefault("task", {}).__setitem__(PLANNER, "allow"),
              "PLANNER_DISPATCH_GRANT_OUTSIDE_COORDINATORS: odd-apply"),
         ):

@@ -44,7 +44,7 @@ fi
 # is a hard failure because the owner removes it once (no auto-delete here). The
 # reviewed recovery manifest never lists these names, so this fixed list is the
 # only detection surface. Do not derive it from the manifest.
-retiredWorkflowSkills=("workflow-sdd-secure")
+retiredWorkflowSkills=("workflow-sdd-secure" "workflow-systematic" "pm-handoff")
 retiredWorkflowSkillsFound=0
 for retired_skill in "${retiredWorkflowSkills[@]}"; do
   if [ -d "$SKILLS_DIR/$retired_skill" ]; then

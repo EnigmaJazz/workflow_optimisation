@@ -45,7 +45,8 @@ CURRENT_PROMPT_SHA256 = "f9f57ae5d46c1768f38f8646837efb9525df39c0cba07026fb9ecd9
 # Q180 added the lean-route verifier seat, its two dispatcher grants, and the frontend-dev-premium deny.
 # Q182 U1b (A5) granted the orchestrator gentle-ai-worker, frontend-apply and frontend-apply-local.
 # Q182 U1b r1 (Codex): the digest keeps key order, so a task-map reorder moves the pin.
-NONPROMPT_CONFIG_SHA256 = "2211d0b48e3a9fadc1fdbf01ff35661e9b040c9558d76aa74b45b01031388c92"
+# Q182 U3 removed pm-odd and pm-systematic definitions and orchestrator task grants.
+NONPROMPT_CONFIG_SHA256 = "80704a2d269d9bd166070a0b2962b68893eaa89a6a7fa2572fdfc31cfeeaee1d"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",

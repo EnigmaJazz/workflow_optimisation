@@ -27,7 +27,7 @@ END = "<!-- /owner:ste-quiet -->"
 HEADING = "### Owner Reporting and Simplified Technical English"
 PERSONA = "This block overrides persona language and tone for reply text and for text between agents."
 CUE = "Report per the `owner:ste-quiet` rule in `AGENTS.md`."
-NAMES = ("pm-odd", "pm-systematic", "gentle-ai-worker", "gentle-ai-worker-local", "odd-apply")
+NAMES = ("gentle-ai-worker", "gentle-ai-worker-local", "odd-apply")
 LITERALS = (
     "20 words maximum",
     "25 words maximum",
@@ -318,17 +318,13 @@ class OwnerSteQuietTests(unittest.TestCase):
         finally:
             shutil.rmtree(scratch)
 
-    def test_all_five_prompts_end_with_one_cue(self):
+    def test_all_three_prompts_end_with_one_cue(self):
         config = json.loads(CONFIG.read_text(encoding="utf-8"))
         for name in NAMES:
             prompt = config["agent"][name]["prompt"]
             self.assertEqual(cue_errors(prompt), [], name)
             self.assertTrue(prompt.endswith("\n\n" + CUE), name)
             self.assertNotEqual(cue_errors(prompt.replace(CUE, "")), [], name + " control")
-        for name in ("pm-odd", "pm-systematic"):
-            length = len(config["agent"][name]["prompt"])
-            print("%s decoded prompt: %d chars" % (name, length))
-            self.assertLess(length, 6000)
 
 
 if __name__ == "__main__":

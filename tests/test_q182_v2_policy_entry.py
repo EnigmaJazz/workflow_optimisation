@@ -87,11 +87,12 @@ class V2PolicyEntry(unittest.TestCase):
 
     def test_planted_retired_name_fails(self):
         source = CHECKER.read_text(encoding="utf-8")
-        self.assertEqual(source.count("\nconst RETIRED_AGENT_NAMES=[]\n"), 1)
+        declaration = '\nconst RETIRED_AGENT_NAMES=["pm-odd","pm-systematic"]\n'
+        self.assertEqual(source.count(declaration), 1)
         with tempfile.TemporaryDirectory() as tmp:
             checker = Path(tmp) / "check-runtime-agents.cjs"
             checker.write_text(
-                source.replace("\nconst RETIRED_AGENT_NAMES=[]\n", '\nconst RETIRED_AGENT_NAMES=["vision"]\n'),
+                source.replace(declaration, '\nconst RETIRED_AGENT_NAMES=["vision"]\n'),
                 encoding="utf-8",
             )
             self.assertEqual(self.run_entry(derived_shape(), checker), (1, [

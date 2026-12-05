@@ -166,20 +166,6 @@ describe("0. state-root seam", () => {
 
     await expect(before("host_git_commit", "ses_log_rejection", {})).resolves.toBeUndefined()
   })
-
-  test("failed message-agent binding writes report one best-effort breadcrumb", async () => {
-    const validSession = "ses_binding_write_control"
-    await expect(message(validSession, "pm-odd")).resolves.toBeUndefined()
-    expect(readFileSync(join(sessionDir(validSession), ".agent"), "utf8")).toContain("pm-odd")
-    expect(consoleCount("message-agent binding write failed")).toBe(0)
-
-    const failedSession = "ses_binding_write_failure"
-    mkdirSync(keyRoot(), { recursive: true })
-    writeFileSync(sessionDir(failedSession), "not a directory")
-    await expect(message(failedSession, "pm-odd")).resolves.toBeUndefined()
-    await expect(message(failedSession, "pm-odd")).resolves.toBeUndefined()
-    expect(consoleCount(`message-agent binding write failed (session: ${failedSession},`)).toBe(1)
-  })
 })
 
 describe("7. exported stage table", () => {
@@ -255,14 +241,6 @@ describe("1. specialist rule: deny by default", () => {
     seedKey("ses_s3", ODD)
     await dispatch("ses_s3", "mystery-writer")
     expect(logCount("specialist mystery-writer dispatched before tracker")).toBe(1)
-  })
-
-  // Q182 U1a: the guard has no PM coordinator concept. A PM seat dispatch is an ordinary
-  // writer dispatch for the stage gates; it is warning-only and still resolves.
-  test("a PM seat dispatch is gated like any writer and still resolves", async () => {
-    seedKey("ses_pm_writer", ODD)
-    await expect(dispatch("ses_pm_writer", "pm-odd")).resolves.toBeUndefined()
-    expect(logCount(`${ODD} specialist pm-odd dispatched before tracker stage artifact exists`)).toBe(1)
   })
 
   test("odd-apply is admitted at the ODD tracker stage", async () => {
@@ -519,15 +497,15 @@ describe("2. route-namespaced stage markers", () => {
   test("stageMarkerNames drops the legacy name once two routes share a stage id", () => {
     const table = {
       "workflow-odd-secure": [{ id: "tracker" }, { id: "plan" }],
-      "workflow-systematic": [{ id: "plan" }, { id: "review" }],
+      "workflow-alt": [{ id: "plan" }, { id: "review" }],
     }
-    const sys = stageMarkerNames("workflow-systematic", "plan", table)
-    expect(sys).toContain("artifact-workflow-systematic-plan")
+    const sys = stageMarkerNames("workflow-alt", "plan", table)
+    expect(sys).toContain("artifact-workflow-alt-plan")
     expect(sys).not.toContain("artifact-plan")
     expect(sys).not.toContain("artifact-odd-plan")
     const odd = stageMarkerNames("workflow-odd-secure", "tracker", table)
     expect(odd).toEqual(expect.arrayContaining(["artifact-workflow-odd-secure-tracker", "artifact-tracker", "artifact-odd-tracker"]))
-    const review = stageMarkerNames("workflow-systematic", "review", table)
+    const review = stageMarkerNames("workflow-alt", "review", table)
     expect(review).toContain("artifact-review")
   })
 
@@ -617,17 +595,6 @@ describe("4. awaited writes", () => {
   test("loading an adapter skill mints its key before the hook returns", async () => {
     await skill("ses_w1", ODD)
     expect(hasFile("ses_w1", `${ODD}.key`)).toBe(true)
-  })
-
-  test("loading a Systematic skill writes its skill marker before the hook returns", async () => {
-    await skill("ses_w2", "ce:plan")
-    expect(hasFile("ses_w2", "skill-ce-plan")).toBe(true)
-  })
-
-  test("a qualified skill name is canonicalised to the same marker", async () => {
-    await skill("ses_w2q", "systematic:ce:plan")
-    expect(hasFile("ses_w2q", "skill-ce-plan")).toBe(true)
-    expect(hasFile("ses_w2q", "skill-systematic-ce-plan")).toBe(false)
   })
 
   test("task completion links the child before the hook returns", async () => {

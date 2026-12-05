@@ -25,7 +25,7 @@ AGENTS = CONFIG["agent"]
 LEAN = "gentle-ai-verify-lean"
 HIGH = "gentle-ai-verify"
 LEAN_TASK_MAP = {"*": "deny", "explore": "allow"}
-EXPECTED_DISPATCHERS = {"gentle-orchestrator", "pm-odd"}
+EXPECTED_DISPATCHERS = {"gentle-orchestrator"}
 ADAPTER_MARKER = "## USER-OWNED MAGIC CONTEXT ADAPTER — HIGHER PRECEDENCE"
 
 PROMPT_NEEDLES = (
