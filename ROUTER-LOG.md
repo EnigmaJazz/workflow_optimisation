@@ -330,3 +330,4 @@ D40 direct-route rows (Tier 2 or Codex implementing on the host) write `<class> 
 | 05/12/26 | Q182 plan r3 recheck | Codex Tier 4 gpt-6.2-sol | ctx_f0d33d8546f8 | plan recheck round 2 (last, D43) |
 | 05/12/26 | q182-lean-default | Tier 4 codex gpt-6.2-sol | ctx_2cff2854ecef | U1a diff review r1 (ee7f95a..223b38d) |
 | 05/12/26 | q182-lean-default | Tier 4 codex gpt-6.2-sol | ctx_6cd9b8160b08 | U1b diff review r1 (223b38d..86602b0) |
+| 05/12/26 | q182-lean-default | Tier 4 codex gpt-6.2-sol | ctx_57496e545b7e | U2 diff review r1 (86602b0..2364036) |
