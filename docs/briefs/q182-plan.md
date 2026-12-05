@@ -1,4 +1,4 @@
-# Q182 plan r2: lean route becomes the deployed default (05/12/26)
+# Q182 plan r3: lean route becomes the deployed default (05/12/26)
 
 Owner request 05/12/26: "let the orchestrator directly send to the apply subagents and remove all of the
 setup around pm layer, planner and advice that is no longer used". Evidence: `docs/briefs/q182-lean-evidence.md`.
@@ -63,6 +63,15 @@ route skill names the frontend path. P3 retire `odd-apply`; tiny fix points at `
 P7 close an absorbed item only where `docs/TODO-DONE.md` shows a PM, planner or advisor subject.
 `host_git_head`, `host_git_branch`, `host_task_mark`, `host_plan_write`, `host_gate_verdict*` stay globally denied;
 no prompt asks for them (Opus D5).
+
+## r3 changes (Codex plan review r1, msg_a9b3c9855b86, `docs/briefs/q182-plan-codex-r1.txt`)
+
+- **B1 (U1b/U3).** The U1b writer-dispatcher allowlist is temporary: `{gentle-orchestrator, pm-odd, pm-systematic}` for the writers, because the PM grants (`opencode.json:2453,2587-2591`) live until U3 and `cjs:1607-1654` checks them. U3 removes the PM entries from that list in the same commit that removes the PM grants and their dependent checks. Final list: `gentle-orchestrator` only (frontend writers also from the frontend lane).
+- **B2 (U2, Deploy 1).** U2 adds `workflow-systematic` and `pm-handoff` to `verify/55` `retiredWorkflowSkills`, so the owner removes both live skill folders at Deploy 1 (exact commands in the U2 hand-off), not at Deploy 2. U2 also migrates `verify/58-section-7-recipe.sh:140-141,430-447`, which still requires `workflow-systematic`.
+- **B3 (U2).** U2 updates `global-config/AGENTS.md:253-257` (old checkout, retired adapter) and `verify/checkers/routing-canonical.md:5-9` in the same commit, because `verify/58:358-377` requires an exact match.
+- **B4 (U3/U4).** U3 moves out the PM writer-grant assertions (`cjs:1841-1862`) and the "both PMs dispatch planner" assertions (`cjs:2083-2084,2144-2145`). U4 retires `plannerAdvisorVisibilityFailures` (`cjs:605-637`, call at `:675`), not U5.
+- **B5 (U6).** U6 removes `odd-apply` from the writer list at `cjs:1769-1794` and moves the verifier registration, read-only tool and `sandbox_bash` checks from the old verifiers to `gentle-ai-verify-lean`.
+- **NB.** U1b updates `tests/test_pm_task_allowlists.py:57-66`. The retired-name sweep has a positive control (a planted exact retired name fails) and a negative control (`gentle-ai-verify-lean` passes). Each unit asserts absence only of the names it removed; U7 runs the final all-name absence check.
 
 ## Units r2 (each one commit, at most about 400 changed lines; strict order)
 

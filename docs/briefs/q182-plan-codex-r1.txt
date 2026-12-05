@@ -1,0 +1,18 @@
+I reviewed Q182 plan r2 against ee7f95a without running tests or changing files.
+
+BLOCKER
+1 — U1b/U3, Deploy 1: Orchestrator-only writer checks conflict with live PM grants (global-config/opencode.json:2453,2587-2591; verify/checkers/check-runtime-agents.cjs:1607-1654); move the grants and their dependent checks together, or state and close a temporary dispatcher list at U3
+2 — U2/U6, Deploy 1: verify/55-section-3-skills.sh:47-52 rejects the old live skill directories as soon as U2 lists them, but U6 removes them only at Deploy 2; remove them at the U2 boundary and migrate verify/58-section-7-recipe.sh:140-141,430-447, which still requires workflow-systematic
+3 — U2, Deploy 1: global-config/AGENTS.md:253-257 still names the old checkout and retired adapter; update it with verify/checkers/routing-canonical.md:5-9, because verify/58-section-7-recipe.sh:358-377 requires an exact match
+4 — U3/U4, unit checks: verify/checkers/check-runtime-agents.cjs:1841-1862 requires PM writer grants while odd-apply remains, and :2083-2084,2144-2145 requires both PMs to dispatch planner; move these PM assertions to U3 and retire plannerAdvisorVisibilityFailures (:605-637,675) in U4, not U5
+5 — U6, Deploy 2: verify/checkers/check-runtime-agents.cjs:1769-1794 still requires odd-apply and checks both old verifiers; remove the retired writer from that list and transfer the verifier registration, read-only tool and sandbox_bash checks to gentle-ai-verify-lean
+
+NON-BLOCKING
+- U1/U2: Update the PM-only test in U1b (tests/test_pm_task_allowlists.py:57-66), and give the retired-name sweep a positive control for an exact retired name and a negative control for gentle-ai-verify-lean; distinguish per-unit checks from final absence checks
+
+OUT_OF_SCOPE
+- None
+
+VERDICT — CHANGES REQUIRED
+
+Revise the unit boundaries before implementation.
