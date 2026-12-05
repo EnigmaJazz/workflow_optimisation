@@ -336,3 +336,4 @@ D40 direct-route rows (Tier 2 or Codex implementing on the host) write `<class> 
 | 05/12/26 | q188-route-impl | Tier 3 antigravity gemini-pro-orchestrator-neon | ctx_159be7d040a9 | independent plan draft, ~/orca/plan-drafts/workflow_optimisation/q188-route-impl.md |
 | 05/12/26 | q188-route-impl | Tier 4 codex gpt-6.2-sol | ctx_8d9052914903 | Q188 plan r2 review r1 |
 | 05/12/26 | Q188 plan Codex r2 | ctx_b7d8b0f2c23c | CHANGES REQUIRED (2 blockers, accepted in r4; D43 cap, no r3) |
+| 05/12/26 | Q188 U1 Codex r1 | ctx_d7c9e1e21863 | CHANGES REQUIRED (2 blockers: state-1 pool ranks as expiring; projection drifts without new sample; both accepted) |

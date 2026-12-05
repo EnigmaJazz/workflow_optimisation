@@ -1,0 +1,13 @@
+BLOCKER
+1. scripts/usage_ledger.py:1342-1345 — An on-pace Claude pool at 40% weekly and 85% short-window can rank ahead of a steady pool; r2 A1 assigns state 1 to rest.
+2. scripts/usage_ledger.py:1306-1313 — At 26% after 45h, projection drops from 97.1% to 87.4% five hours later without a new sample; the pool becomes steady below 90%.
+
+NON-BLOCKING
+None.
+
+OUT_OF_SCOPE
+None.
+
+VERDICT — CHANGES REQUIRED
+
+I reviewed df69ff9 against plan r4 without running tests or changing files; Tier 2 must correct both routing cases.
