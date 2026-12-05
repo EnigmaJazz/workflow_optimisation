@@ -1055,6 +1055,8 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q182. Make the lean route the deployed default (owner, 28/11/26)
 
+**Status 05/12/26: IN PROGRESS.** Plan r4 `docs/briefs/q182-plan.md`. Claude implementer (owner approved). Branch `feat/q182-lean-default`: U1a, U1b (Codex APPROVE r2), U2 (Codex r2 items fixed by Tier 2 rule, D43) at `d63780a`, 13 commits. Awaiting owner Deploy 1 (ff-merge, derive --apply, restart), then a smoke-test lean unit, then U3-U7. Deferred: WORKFLOW.md `ce:work` rows 140-142, 344 (U3).
+
 Owner decision 28/11/26: lean becomes the default route. Cheap step DONE the same day: Tier 2 briefing
 rule in `roles/tier-2.md` "Lean route (default)"; masters are briefed lean and opt in to
 `gentle-ai-verify-lean`. The target flow removes the PM layer completely (owner 27/11/26: master plans, Tier 2/Tier 4 check,
