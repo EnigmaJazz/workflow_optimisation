@@ -677,14 +677,19 @@ for (const failure of pmSeatFailures(deployedAgents)) fail(failure)
 
 // Compare underlying families, not provider prefixes or exact model IDs.
 // A Go Luna fallback for OpenAI Luna does not create an independent reviewer.
-// Q59: the dispatcher-to-writer pairs add the GLM PMs against their DeepSeek
-// writers; the existing orchestrator/general and worker/verifier pairs remain.
-for (const [writer,reviewer] of [["general","gentle-orchestrator"],["gentle-ai-worker","gentle-ai-verify"],["gentle-ai-worker","gentle-ai-verify-routine"],["pm-odd","odd-apply"],["pm-systematic","gentle-ai-worker"]]) {
+// Q182 (A7): the lean flow pairs are the writer against the lean verifier and
+// the orchestrator against the writer it dispatches directly.
+for (const [writer,reviewer] of [["gentle-ai-worker","gentle-ai-verify-lean"],["gentle-orchestrator","gentle-ai-worker"]]) {
   for (const [surface,writerModel,reviewerModel] of [
     ["configured",deployedAgents[writer]?.model,deployedAgents[reviewer]?.model],
     ["runtime",readDebug(writer)?.model,readDebug(reviewer)?.model],
   ]) {
-    if (!writerModel || !reviewerModel) continue // Missing agents have their own probe errors.
+    if (!writerModel || !reviewerModel) {
+      // A configured pair agent that is missing fails instead of passing
+      // silently; a missing runtime model has its own probe error.
+      if (surface==="configured") fail(`PRIMARY_REVIEW_PAIR_AGENT_MISSING: ${writer} and ${reviewer}`)
+      continue
+    }
     const writerFamily=modelFamily(writerModel), reviewerFamily=modelFamily(reviewerModel)
     if (!writerFamily || !reviewerFamily) {
       fail(`PRIMARY_REVIEW_FAMILY_UNKNOWN: ${surface} ${writer}=${show(normalizeModel(writerModel))}, ${reviewer}=${show(normalizeModel(reviewerModel))}`)
@@ -1563,6 +1568,33 @@ function writerDispatcherFailures(agents) {
   expectPass({"synthetic-glob-deny":{permission:{task:{"*":"deny","gentle-*":"deny"}}}},"GLOB_DENY")
   expectPass({"synthetic-string-deny":{permission:{task:"deny"}},"synthetic-task-absent":{permission:{}}},"ABSENT_OR_DENY")
   expectPass({"synthetic-local":{permission:{task:{"gentle-ai-worker-local":"allow"}}}},"LOCAL_NON_MATCH")
+}
+// Q182 retired-agent sweep. Each Q182 unit adds the agent names it removes;
+// U7 runs the final all-name check. A name matches only as a whole agent name:
+// a retired `gentle-ai-verify` must not match `gentle-ai-verify-lean`.
+// tests/test_q182_no_retired_agents.py runs this predicate over the source.
+const RETIRED_AGENT_NAMES=[]
+function retiredAgentPresentFailures(retiredNames,surfaces) {
+  const failures=[]
+  for (const [label,text] of Object.entries(surfaces??{})) {
+    if (typeof text!=="string") { failures.push(`RETIRED_AGENT_SURFACE_UNREADABLE: ${label}`); continue }
+    for (const name of retiredNames) {
+      const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")
+      if (new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_-])`).test(text)) failures.push(`RETIRED_AGENT_PRESENT: ${label}: ${name}`)
+    }
+  }
+  return failures
+}
+{
+  let fallbackText
+  try { fallbackText=fs.readFileSync(fallbackPolicySourcePath,"utf8") } catch {}
+  const surfaces={config:JSON.stringify(deployed),fallback:fallbackText}
+  for (const failure of retiredAgentPresentFailures(RETIRED_AGENT_NAMES,surfaces)) fail(failure)
+  // Positive controls: a planted exact name fails; the real config surface is
+  // read; a longer agent name is not a match.
+  if (!retiredAgentPresentFailures(["synthetic-retired-agent"],{probe:'{"task":{"synthetic-retired-agent":"allow"}}'}).includes("RETIRED_AGENT_PRESENT: probe: synthetic-retired-agent")) fail("RETIRED_AGENT_PLANTED_POSITIVE_CONTROL_FAILED")
+  if (!retiredAgentPresentFailures(["gentle-ai-verify-lean"],{config:surfaces.config}).includes("RETIRED_AGENT_PRESENT: config: gentle-ai-verify-lean")) fail("RETIRED_AGENT_CONFIG_SURFACE_POSITIVE_CONTROL_FAILED")
+  if (retiredAgentPresentFailures(["gentle-ai-verify"],{probe:"gentle-ai-verify-lean gentle-ai-verify-astra x-gentle-ai-verify"}).length) fail("RETIRED_AGENT_PREFIX_NEGATIVE_CONTROL_FAILED")
 }
 {
   let handoffText=""

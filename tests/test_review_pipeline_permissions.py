@@ -204,16 +204,12 @@ const pmRequired=__PM_REQUIRED__;
 const leafAgents=__LEAF_AGENTS__;
 const handoff=__HANDOFF_TEXT__;
 const identityNeedles=__IDENTITY_NEEDLES__;
-const familyPairs=[["general","gentle-orchestrator"],["gentle-ai-worker","gentle-ai-verify"],["pm-odd","odd-apply"],["pm-systematic","gentle-ai-worker"]];
+const familyPairs=[["gentle-ai-worker","gentle-ai-verify-lean"],["gentle-orchestrator","gentle-ai-worker"]];
 const familyModel=(family)=>family==="gpt"?"openai/gpt-6.2-sol":family==="deepseek"?"opencode-go/deepseek-v4.1-flash":family==="glm"?"opencode-go/glm-5.3-flash":family==="muse"?"opencode-go/muse-spark-1.3-contributor":family==="hy4"?"opencode-go/hy4-flash":"synthetic/no-family";
 const independentRuntime={
-  "general":{model:"openai/gpt-6-luna"},
   "gentle-orchestrator":{model:"opencode-go/deepseek-v4.1-flash"},
-  "gentle-ai-worker":{model:"opencode-go/deepseek-v4.1-flash"},
-  "gentle-ai-verify":{model:"openai/gpt-6-luna"},
-  "pm-odd":{model:"opencode-go/muse-spark-1.3-contributor"},
-  "odd-apply":{model:"opencode-go/deepseek-v4.1-flash"},
-  "pm-systematic":{model:"opencode-go/muse-spark-1.3-contributor"},
+  "gentle-ai-worker":{model:"opencode-go/hy4-flash"},
+  "gentle-ai-verify-lean":{model:"opencode-go/glm-5.3-flash"},
 };
 function runPrimaryReviewFamilyLoop(deployedAgents,readDebug){
   const failures=[];
@@ -548,7 +544,8 @@ control(3,()=>{
 console.log(`coverage-group-3-taskgraph: ${coverageCounts[3]} controls passed`);
 
 // Group 4: execute the production family-rejection loop against configured and
-// runtime fixtures for both new PM pairs, preserving the two existing pairs.
+// runtime fixtures for the Q182 pairs (A7): worker/lean verifier, orchestrator/worker.
+// A configured pair agent that is missing fails instead of passing silently.
 control(4,()=>{
   for(const [writer,reviewer] of familyPairs) assert(agents[writer]?.model&&agents[reviewer]?.model,`family pair model missing: ${writer}/${reviewer}`);
   const failures=runPrimaryReviewFamilyLoop(agents,(name)=>({model:agents[name]?.model}));
@@ -558,7 +555,14 @@ control(4,()=>{
   const failures=runPrimaryReviewFamilyLoop(agents,(name)=>independentRuntime[name]);
   assert(failures.length===0,`independent runtime family fixture rejected: ${JSON.stringify(failures)}`);
 });
-for(const [writer,reviewer] of familyPairs.slice(2)){
+for(const [writer,reviewer] of familyPairs){
+  control(4,()=>{
+    const configured=cloneAgents();
+    delete configured[reviewer];
+    const failures=runPrimaryReviewFamilyLoop(configured,(name)=>({model:agents[name]?.model}));
+    const expected=`PRIMARY_REVIEW_PAIR_AGENT_MISSING: ${writer} and ${reviewer}`;
+    assert(failures.includes(expected),`missing-agent control missed ${expected}: ${JSON.stringify(failures)}`);
+  });
   for(const branch of ["configured","runtime"]){
     for(const side of ["writer","reviewer"]){
       for(const mutation of ["same","unknown"]){
@@ -786,13 +790,11 @@ class ReviewPipelinePermissionTests(unittest.TestCase):
             "[" + self.verifier.split("const needles=[", 1)[1].split("]", 1)[0] + "]"
         )
         self.assertEqual(len(identity_needles), 7, "unexpected PM identity needle inventory")
-        family_marker = 'for (const [writer,reviewer] of [["general","gentle-orchestrator"]'
+        family_marker = 'for (const [writer,reviewer] of [["gentle-ai-worker","gentle-ai-verify-lean"]'
         family_loop = extract_braced_block(self.verifier, family_marker)
         for writer, reviewer in (
-            ("general", "gentle-orchestrator"),
-            ("gentle-ai-worker", "gentle-ai-verify"),
-            ("pm-odd", "odd-apply"),
-            ("pm-systematic", "gentle-ai-worker"),
+            ("gentle-ai-worker", "gentle-ai-verify-lean"),
+            ("gentle-orchestrator", "gentle-ai-worker"),
         ):
             self.assertEqual(
                 family_loop.count(f'["{writer}","{reviewer}"]'),
@@ -911,9 +913,9 @@ console.log("extracted verifier assertions and positive controls passed");
             "coverage-group-1-identity: 27 controls passed",
             "coverage-group-2-handoff: 8 controls passed",
             "coverage-group-3-taskgraph: 79 controls passed",
-            "coverage-group-4-family: 18 controls passed",
+            "coverage-group-4-family: 20 controls passed",
             "coverage-group-5-pmgeneral: 10 controls passed",
-            "coverage-total: 142 controls passed",
+            "coverage-total: 144 controls passed",
         ):
             self.assertIn(marker, result.stdout)
 
