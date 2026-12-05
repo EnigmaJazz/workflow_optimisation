@@ -1,4 +1,4 @@
-# Q188 plan r1: pace-aware routing and Antigravity as an implementer (05/12/26)
+# Q188 plan r2: pace-aware routing and Antigravity as an implementer (05/12/26)
 
 Owner 05/12/26: "We need to consider when it's reset and how long it is until the next reset before we
 prioritise using different options. We should be able to use anti-gravity for application in equivalence
@@ -18,6 +18,61 @@ Facts (07:13-07:44 UTC 05/12): Claude 7d 26% about 20 h after its reset (even pa
 Out of scope: a hostile same-user process; a deliberately malicious model; prompt injection beyond the hook boundary; enterprise adversaries. Findings outside this go under OUT_OF_SCOPE and do not block.
 
 **Risk:** high (Tier 3 hook is a permission guard; routing changes which agent writes code).
+
+## r2 changes (05/12/26)
+
+Inputs: Opus check `docs/briefs/q188-opus-check.md` (LOCK WITH AMENDMENTS A1-A13) and the Tier 3 draft
+`docs/briefs/q188-tier3-draft.md` (Antigravity, independent; the drafter was told not to read `docs/briefs/q188-*`,
+and its command log shows no such read). r2 adopts A1-A13. The sections below "Design" are r1 text; where they
+differ, this section wins.
+
+Routing (U1):
+- Three classes (A1): `expiring` (Q187, unchanged); `steady` = pace known and not over pace and every window at
+  state 0; `rest` = over pace, pace unknown, or state 1 on any window. Headroom orders each class. Over pace means
+  `used * window_hours / max(elapsed, min_elapsed_hours) > skip_tier3_at` of that window.
+- Pace and measured burn stay separate terms (A2); pace comes from the newest long-window sample; no `resets_at`
+  means pace unknown (row says so, `rest` class). Fixed window hours `{"5h":5,"7d":168,"month":720}` (A3).
+- `implement` tie order: `antigravity`, `claude`, `opencode`. `antigravity` legal for `plan` and `implement`;
+  `codex` not legal for `implement` (Tier 3 draft). JSON adds `projected`, `over_pace`, `pace_class`; text adds one `pace` column.
+- Tests first with fixed clocks: the 05/12 facts give `implement` → antigravity; a fresh reset is not over pace;
+  a quiet night does not hide an over-pace pool; missing `resets_at` is `rest`, never a crash; Claude +1 h pad
+  (hours_left > window) clamps elapsed at 0; route text-output tests (`tests/test_usage_ledger.py:1897+`) updated.
+
+Implementer mode (U2a, U2b, U3, U4), tracker branch, built in a separate feature worktree (A12: the tracker
+checkout file is the live hook):
+- Slot key `tier3Mode` (`draft` default, `implement`); invalid denies; `implement` iff worktree `tier3-impl-*`;
+  draft mode refuses `tier3-impl-*` (A9). `release-settled-workers.py` validates the key (Tier 3 draft).
+- U2a hook writes (A6): live agy names `write_file`, `edit_file` (keys to confirm in U4) and the legacy names;
+  reads add `read_file` (denied live during the Tier 3 draft, so drift is real). Target real path, or the nearest
+  existing ancestor for a new file, inside the worktree; deny any `.git` or `.codegraph` component, agent-config
+  paths (`.gemini/ .agent/ .agents/ .claude/ .codex/ .opencode/ .vscode/ .envrc`), symlinks, `st_nlink > 1`,
+  non-regular files, the draft path. Draft-mode rules and reasons unchanged; existing draft tests unedited.
+  Implement-mode reason prefix `tier3-impl:`. Tests: each denial with a positive control; unknown write-like tool and `mcp_*` denied.
+- U2b wrapper `scripts/tier3-run-tests.sh` (A4, A5, P1): the hook allows one exact absolute path in the tracker
+  checkout; suite regex `^py(:[A-Za-z_][A-Za-z0-9_.]*)?$`; worktree from the slot. Runs `python3 -m unittest`
+  under `timeout` and `bwrap --unshare-all --die-with-parent --new-session --cap-drop ALL --clearenv` with
+  `--ro-bind / / --tmpfs /run --tmpfs /tmp --tmpfs $HOME --dev /dev --proc /proc`, git common dir read-only,
+  `--bind <wt> <wt>`, `<wt>/.git` read-only, `--chdir <wt>`; env PATH, HOME=/tmp/home, LANG,
+  PYTHONDONTWRITEBYTECODE=1. Fails closed if bwrap fails (`apparmor_restrict_unprivileged_userns=1`): a real bwrap
+  smoke test, not a mock. Containment tests: a test that writes `$HOME/probe`, connects to an Orca socket, or
+  reaches the network fails inside and leaves the host untouched (with a positive control inside the worktree).
+- U3 dispatch: `--tier3-mode implement`, branch required (`git symbolic-ref HEAD`), not `main`/`master`, clean,
+  HEAD = `--base-commit`; wrapper and hook present before and after launch; new `roles/tier-3-implementer.md`
+  prepended (Tier 3 draft) so `roles/tier-3.md` stays the draft contract; pinned `MODEL` (P3).
+- Report: `git status --short` and the wrapper result in `worker_done` (A11). Commits: Tier 2 checkpoint-commits
+  right after `worker_done` (A8), reads the diff and runs the wrapper `py` suite before the host suite (A7), trailer
+  `ROUTED: <class>@tier3-impl`, protected paths owner-only (A10). Fix cycles re-dispatch on the new base.
+- `roles/tier-2.md`: route `--task implement` first; never route the hook, wrapper, `dispatch-worker.sh`, roles or
+  protected paths to Antigravity (A13); draft-only scope for tier-2.md:196 (A10).
+- Threat model adds: the D42 Antigravity terms item (tier-2.md:79, section 6 (a)-(c)); extending Antigravity from
+  read-only drafts to implementation needs the owner's terms decision.
+- Prompt friction (Tier 3 draft risk 1): the hook allow does not stop agy prompts. Every edit and test run prompts.
+  Owner decision O1: delegate "Allow once" to Tier 2 for in-worktree edits and the pinned wrapper in implement mode.
+- U4 live probe: one disposable `tier3-impl-q188-probe`; confirm live tool names and keys; edit, wrapper run,
+  denial of `git commit` and of an outside write; HEAD = base; slot released.
+
+Units r2: U1 (workflow `main` branch), U2a, U2b, U3, U4 (tracker feature worktree, then owner merges to the tracker
+branch). Each at most about 400 lines. Every unit: tests first, full `unittest`, Codex diff review (D43).
 
 ## Design
 
