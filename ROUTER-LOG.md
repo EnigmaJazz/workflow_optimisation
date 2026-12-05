@@ -347,3 +347,4 @@ D40 direct-route rows (Tier 2 or Codex implementing on the host) write `<class> 
 | 05/12/26 | Q182 U4 Codex r1 (ctx_672c815010d1, msg_d98bfed0ce85) | CHANGES REQUIRED: B1 size 983 lines vs ~400 plan limit; NB per-agent host_gate_verdict/host_task_mark overrides unchecked |
 | 05/12/26 | Q182 U4 Codex r2 (ctx_1ee8efa574c7, msg_c5710cf8cbac) | APPROVE f163507 under O2 |
 | 05/12/26 | Q182 U5 Codex r1 (ctx_46e1c981547e, msg_4e5551cea49f) | APPROVE b9c2080; NB EOF blank line fixed by amend (whitespace only) |
+| 05/12/26 | Q182 U6 Codex r1 (ctx_f2f1d45916d1, msg_a450b8e70a9a) | CHANGES REQUIRED: B1 sweep omits -astra aliases; NB V2 tool surface not proven by checker |
