@@ -2000,7 +2000,8 @@ class Route(Case):
     def test_short_windows_never_reduce_the_surplus(self):
         self.seed("claude", 40, self.R20, short=85)  # eligible (downgrade tier), little 5h room left
         _, pools = self.route(pools={"claude": self.POOLS["claude"]})
-        self.assertEqual((pools["claude"]["expiring"], pools["claude"]["surplus"]), (True, 60))
+        # Q188 r2 A1: state 1 on any window is rest, never expiring; the surplus itself is unchanged
+        self.assertEqual((pools["claude"]["expiring"], pools["claude"]["surplus"]), (False, 60))
 
     def test_fresh_sample_with_an_elapsed_reset_gives_no_priority(self):
         self.seed("claude", 60, "2026-12-04T09:00:00Z")
@@ -2069,8 +2070,8 @@ class Route(Case):
 
     @classmethod
     def at(cls, hours):
-        """ISO time `hours` after NOW: a reset that leaves `hours` in the window."""
-        return (datetime(2026, 12, 4, 12, tzinfo=timezone.utc) + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        """ISO time `hours` after the 11:00 sample of seed(): a reset `hours` away at the sample time."""
+        return (datetime(2026, 12, 4, 11, tzinfo=timezone.utc) + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def cfg_file(self, edit, **kw):
         cfg = json.loads(Path(self.cfg(**kw)).read_text())
@@ -2142,13 +2143,13 @@ class Route(Case):
         self.assertEqual((rows["claude"]["expiring"], rows["claude"]["pace_class"]), (True, "expiring"))
 
     def test_weekly_projection_of_95_above_skip_tier3_at_90_is_not_expiring(self):
-        self.seed("claude", 95 * 140 / 168, self.at(28))  # projected 95: <= 100 but over pace
+        self.seed("claude", 95 * 122 / 168, self.at(46))  # projected 95: <= 100 but over pace; 7d state 0
         _, rows = self.route(pools={"claude": self.POOLS["claude"]})
         self.assertAlmostEqual(rows["claude"]["projected"], 95)
         self.assertEqual((rows["claude"]["over_pace"], rows["claude"]["expiring"], rows["claude"]["pace_class"]),
                          (True, False, "rest"))
         self.db.unlink()  # positive control: projected 89 is expiring
-        self.seed("claude", 89 * 140 / 168, self.at(28))
+        self.seed("claude", 89 * 122 / 168, self.at(46))
         _, rows = self.route(pools={"claude": self.POOLS["claude"]})
         self.assertEqual((rows["claude"]["over_pace"], rows["claude"]["pace_class"]), (False, "expiring"))
 
@@ -2216,6 +2217,32 @@ class Route(Case):
         self.route(pools=self.AG, subs=self.AG_SUBS, task="implement",  # positive control: a legal override loads
                    extra={"route_tasks": {"implement": ["claude", "antigravity"]}})
         self.assertEqual(self.ranked, ["claude", "antigravity"])
+
+    def test_expiring_needs_every_window_at_state_0(self):
+        pools = {k: self.POOLS[k] for k in ("codex", "claude")}
+        self.seed("claude", 40, self.R20, short=85)  # on pace (45.7), Q187 surplus 60, 5h downgrade-model
+        self.seed("openai", 10, self.at(60))  # steady
+        choice, rows = self.route(pools=pools)
+        self.assertEqual((rows["claude"]["over_pace"], rows["claude"]["expiring"], rows["claude"]["pace_class"]),
+                         (False, False, "rest"))
+        self.assertEqual((choice, self.ranked), ("codex", ["codex", "claude"]))
+        self.db.unlink()  # positive control: the same pool with its 5h window at state 0 stays expiring
+        self.seed("claude", 40, self.R20, short=5)
+        self.seed("openai", 10, self.at(60))
+        choice, rows = self.route(pools=pools)
+        self.assertEqual((choice, rows["claude"]["pace_class"]), ("claude", "expiring"))
+
+    def test_projection_does_not_change_without_a_new_sample(self):
+        pools = {"claude": self.POOLS["claude"]}
+        later = "2026-12-04T17:00:00Z"  # five hours after NOW, no new sample
+        self.seed("claude", 26, self.at(123))  # 45 h into the week at the sample: 26 * 168 / 45 = 97.1
+        rows = [self.route(now=now, pools=pools)[1]["claude"] for now in (self.NOW, later)]
+        self.assertAlmostEqual(rows[0]["projected"], 26 * 168 / 45)
+        self.assertEqual([(r["projected"], r["over_pace"], r["pace_class"]) for r in rows],
+                         [(rows[0]["projected"], True, "rest")] * 2)
+        self.put("claude", 30, window="7d", ts="2026-12-04T16:00:00Z", resets=self.at(123))  # control: new sample
+        _, new = self.route(now=later, pools=pools)
+        self.assertAlmostEqual(new["claude"]["projected"], 30 * 168 / 50)
 
     def test_min_elapsed_hours_must_be_a_positive_finite_number(self):
         self.put("claude", 10)

@@ -1292,8 +1292,9 @@ def long_window_surplus(db, cfg, sub, now):
 def long_window_pace(db, cfg, sub, now):
     """(projected, over_pace) from the newest long-window sample itself; None when the pace is unknown.
 
-    projected = used_pct * window_hours / max(window_hours - hours_left, min_elapsed_hours): the use at the
-    reset if the pace so far holds. A reset padded past the window (hours_left > window_hours) meets the floor.
+    projected = used_pct * window_hours / max(window_hours - hours_left, min_elapsed_hours), with hours_left
+    taken at the sample time, so the projection changes only with a new sample: the use at the reset if the
+    pace so far holds. A reset padded past the window (hours_left > window_hours) meets the floor.
     Over pace: projected > the window's skip_tier3_at. Unknown: no sample, an expired sample, no or an
     unparseable resets_at, or a reset that has elapsed.
     """
@@ -1303,19 +1304,19 @@ def long_window_pace(db, cfg, sub, now):
     if not latest or now - latest[0] > timedelta(hours=t["max_age_hours"]) or not latest[3]:
         return None
     try:
-        hours_left = (parse_ts(latest[3]) - now).total_seconds() / 3600
+        reset = parse_ts(latest[3])
     except (ValueError, TypeError, OverflowError, OSError):
         return None
-    if hours_left <= 0:
+    if reset <= now:
         return None
-    span = WINDOW_HOURS[window]
-    projected = latest[2] * span / max(span - hours_left, cfg.get("min_elapsed_hours", 12))
+    span, left_at_sample = WINDOW_HOURS[window], (reset - latest[0]).total_seconds() / 3600
+    projected = latest[2] * span / max(span - left_at_sample, cfg.get("min_elapsed_hours", 12))
     return projected, projected > t["skip_tier3_at"]
 
 
 def route_pool(db, cfg, pool, spec, now):
-    """Route row for one pool. pace_class (Q188): `expiring` = the Q187 surplus tests, pace known, not over pace
-    and projected <= 100; `steady` = pace known, not over pace, every window of every eligible member at state 0;
+    """Route row for one pool. pace_class (Q188): `expiring` = the Q187 surplus tests, pace known, not over pace,
+    projected <= 100 and every window of every eligible member at state 0; `steady` = pace known, not over pace, every window of every eligible member at state 0;
     `rest` = the others. Mixed members take the worst member: any unknown pace is unknown, any over pace is over."""
     row = {"eligible": False, "headroom": None, "reason": None, "expiring": False, "surplus": None,
            "hours_left": None, "projected": None, "over_pace": None, "pace_class": None}
@@ -1339,7 +1340,7 @@ def route_pool(db, cfg, pool, spec, now):
         return row
     row["surplus"] = min(x[0] for x in longs)
     hours = cfg.get("use_before_reset_hours") or {}
-    if over is False and projected <= 100 and all(
+    if steady and projected <= 100 and all(
             x[1] <= hours.get(cfg["long_window"][m], 0) and x[0] >= cfg.get("min_surplus", 10)
             for m, x in zip(ok, longs)):
         row.update(expiring=True, pace_class="expiring")
