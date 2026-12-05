@@ -108,6 +108,16 @@ class RetiredAgentSweep(SweepHarness):
         self.assertIn("pm-systematic", self.names)
         self.assertIn("planner", self.names)
         self.assertIn("planner-evidence", self.names)
+        for name in (
+            "advisor-design-pre", "advisor-design-post",
+            "advisor-integration-pre", "advisor-integration-post",
+            "advisor-maintainability-pre", "advisor-maintainability-post",
+            "advisor-security-pre", "advisor-security-post",
+            "advisor-spec-pre", "advisor-spec-post",
+            "advisor-testing-pre", "advisor-testing-post",
+            "advisor-evidence",
+        ):
+            self.assertIn(name, self.names)
 
     def test_the_sweep_reads_every_surface_root(self):
         for root in SURFACE_PATHS:

@@ -34,31 +34,16 @@ SEATS = {
     "asi-review-reliability": ("opencode-go/qwen3.7-plus", "high"),
     "review-validator": ("opencode-go/hy4", None),
     "asi-review-validator": ("opencode-go/hy4", None),
-    "advisor-integration-pre": ("opencode-go/longcat-2.5", None),
-    "advisor-integration-post": ("opencode-go/glm-5.3-flash", "high"),
-    "advisor-maintainability-pre": ("opencode-go/glm-5.3-flash", "high"),
-    "advisor-testing-post": ("opencode-go/qwen3.8-flash", None),
-    "advisor-maintainability-post": ("opencode-go/ling-3.1-flash", None),
 }
 ABSENT = tuple(name for name, (_, variant) in SEATS.items() if variant is None)
 READABILITY = ("review-readability", "asi-review-readability")
 MUSE = ("opencode-go/muse-spark-1.3-contributor", "high")
-REPLACEMENTS = ("opencode-go/longcat-2.5", "opencode-go/hy4",
-                "opencode-go/qwen3.8-flash", "opencode-go/ling-3.1-flash")
+REPLACEMENTS = ("opencode-go/hy4",)
 REVIEW_SEATS = (
     "review-risk", "review-resilience", "review-readability", "review-reliability",
     "review-refuter", "review-validator", "asi-review-risk", "asi-review-resilience",
     "asi-review-readability", "asi-review-reliability", "asi-review-refuter",
     "asi-review-validator")
-ADVISOR_SEATS = (
-    "advisor-design-pre", "advisor-design-post", "advisor-security-pre",
-    "advisor-security-post", "advisor-integration-pre", "advisor-integration-post",
-    "advisor-testing-pre", "advisor-testing-post", "advisor-maintainability-pre",
-    "advisor-maintainability-post", "advisor-evidence", "advisor-spec-pre", "advisor-spec-post")
-NORMAL_ADVISOR_ROWS = (
-    "advisor-integration-pre", "advisor-integration-post",
-    "advisor-testing-pre", "advisor-testing-post", "advisor-maintainability-pre",
-    "advisor-maintainability-post")
 
 
 def load(path):
@@ -188,41 +173,15 @@ def executable_kimi_references(config, fallback, systematic=None):
 
 
 def configured_review_advisor_seats(agents):
-    """Native OpenCode review/advisor seats; Systematic reviewers are inventory-only."""
+    """Native OpenCode review seats; Systematic reviewers are inventory-only."""
     return sorted(name for name in agents
-                  if name.startswith(("review-", "asi-review-", "advisor-")))
+                  if name.startswith(("review-", "asi-review-")))
 
 
 def legacy_m3_seats(agents):
     """Exact legacy M3 identity only; minmax-m3.1-flash must not match."""
     return sorted(name for name in configured_review_advisor_seats(agents)
                   if agents[name].get("model") == LEGACY_M3)
-
-
-def workflow_advisor_rows(text):
-    rows = {}
-    pattern = re.compile(
-        r"^\|\s*`(advisor-[a-z-]+)`\s*\|\s*`([^`]+)`(?:\s*\(`([a-z]+)`\))?\s*\|")
-    for line in text.splitlines():
-        match = pattern.match(line)
-        if match and match.group(1) in NORMAL_ADVISOR_ROWS:
-            rows[match.group(1)] = (match.group(2), match.group(3))
-    return rows
-
-
-def advisor_row_failures(agents, rows):
-    out = []
-    for name in NORMAL_ADVISOR_ROWS:
-        if name not in rows:
-            out.append(f"{name}: missing WORKFLOW row")
-            continue
-        model, variant = rows[name]
-        agent = agents.get(name, {})
-        if agent.get("model") != model:
-            out.append(f"{name}: config model {agent.get('model')!r} != WORKFLOW {model!r}")
-        if agent.get("variant") != variant:
-            out.append(f"{name}: config variant {agent.get('variant')!r} != WORKFLOW {variant!r}")
-    return out
 
 
 def seat_independence_failures(agents, writer_model):
@@ -255,9 +214,6 @@ def fallback_shape_failures(fallback):
         out.append("inactive Kimi exact policy remains")
     excluded = set(fallback.get("excludeAgents", []))
     out += [f"{name}: missing review exclusion" for name in REVIEW_SEATS if name not in excluded]
-    no_fallback = set(fallback.get("noFallbackAgents", []))
-    out += [f"{name}: missing no-fallback entry" for name in ADVISOR_SEATS
-            if name not in no_fallback]
     return out
 
 
@@ -322,7 +278,7 @@ class LiveSources(unittest.TestCase):
 
     def test_all_review_and_advisor_seats_avoid_author_family(self):
         self.assertEqual(configured_review_advisor_seats(self.agents),
-                         sorted(REVIEW_SEATS + ADVISOR_SEATS))
+                         sorted(REVIEW_SEATS))
         self.assertEqual(seat_independence_failures(self.agents, WRITER), [])
 
     def test_four_lens_spread_and_validator_and_reliability_families(self):
@@ -335,12 +291,6 @@ class LiveSources(unittest.TestCase):
 
     def test_no_legacy_minimax_m3_on_review_or_advisor_seats(self):
         self.assertEqual(legacy_m3_seats(self.agents), [])
-
-    def test_workflow_normal_advisor_rows_match_config(self):
-        workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
-        rows = workflow_advisor_rows(workflow)
-        self.assertEqual(set(rows), set(NORMAL_ADVISOR_ROWS))
-        self.assertEqual(advisor_row_failures(self.agents, rows), [])
 
 
 class DetectorControls(unittest.TestCase):
@@ -445,30 +395,11 @@ class DetectorControls(unittest.TestCase):
         agents["review-validator"]["model"] = LEGACY_M3
         self.assertEqual(legacy_m3_seats(agents), ["review-validator"])
         agents = copy.deepcopy(self.config["agent"])
-        agents["advisor-testing-pre"]["model"] = "opencode-go/minimax-m3.1-flash"
+        agents["review-validator"]["model"] = "opencode-go/minimax-m3.1-flash"
         self.assertEqual(legacy_m3_seats(agents), [])
 
-    def test_workflow_advisor_row_and_config_mismatch_controls(self):
-        rows = workflow_advisor_rows(WORKFLOW_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(advisor_row_failures(self.config["agent"], rows), [])
-        for seat, row in (
-                ("advisor-integration-pre", ("opencode-go/other-model", None)),
-                ("advisor-testing-pre", ("opencode-go/glm-5.3-flash", "low"))):
-            mutated = dict(rows)
-            mutated[seat] = row
-            failures = advisor_row_failures(self.config["agent"], mutated)
-            self.assertTrue(any(failure.startswith(f"{seat}: config")
-                                for failure in failures), (seat, failures))
-        for seat, field in (("advisor-maintainability-post", "model"),
-                            ("advisor-integration-pre", "variant")):
-            agents = copy.deepcopy(self.config["agent"])
-            agents[seat][field] = "opencode-go/other-model" if field == "model" else "low"
-            failures = advisor_row_failures(agents, rows)
-            self.assertTrue(any(failure.startswith(f"{seat}: config {field}")
-                                for failure in failures), (seat, field, failures))
-
     def test_seat_inventory_rejects_non_independent_and_unknown_seats(self):
-        for seat in ("review-risk", "advisor-testing-post"):
+        for seat in ("review-risk", "asi-review-validator"):
             for model in ("other/deepseek-v5", "other/unknown-seat"):
                 agents = copy.deepcopy(self.config["agent"])
                 agents[seat]["model"] = model

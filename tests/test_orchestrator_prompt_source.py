@@ -47,7 +47,8 @@ CURRENT_PROMPT_SHA256 = "f9f57ae5d46c1768f38f8646837efb9525df39c0cba07026fb9ecd9
 # Q182 U1b r1 (Codex): the digest keeps key order, so a task-map reorder moves the pin.
 # Q182 U3 removed pm-odd and pm-systematic definitions and orchestrator task grants.
 # Q182 U4 removed planner and planner-evidence definitions and orchestrator task grant.
-NONPROMPT_CONFIG_SHA256 = "673a9f5eaefc102dc28ea2c5d1abaf3e5923311748f0901242c11e3740413c7d"
+# Q182 U5 removed the 13 advisor seats and their task-map entries.
+NONPROMPT_CONFIG_SHA256 = "73d79c6376e89dea24212932cad9b23615fecf62ad4780bb940a19527accef20"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",

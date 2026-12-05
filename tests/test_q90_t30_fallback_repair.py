@@ -20,7 +20,6 @@ FALLBACK_PATH = REPO / "global-config" / "rate-limit-fallback.json"
 SYSTEMATIC_PATH = REPO / "global-config" / "systematic.jsonc"
 
 HAIKU = "claude-agent/haiku"
-LONGCAT = "opencode-go/longcat-2.5"
 HY4 = "opencode-go/hy4"
 RETIRED_MIMO = "opencode-go/mimo-v2.6-flash"
 MUSE = "opencode-go/muse-spark-1.3-contributor"
@@ -28,7 +27,14 @@ MINIMAX_M31 = "opencode-go/minimax-m3.1-flash"
 SOL = "openai/gpt-6.2-sol"
 ASTRA = "openai/gpt-6.2-astra"
 # opencode-go/claude-haiku-5-5 left every seat on 2026-11-20 (routine verifier -> claude-agent/haiku).
-REMOVED_SOURCES = ("opencode-go/minimax-m3", "opencode-go/claude-haiku-5-5")
+# Q182 U5 removed the 13 advisor seats, leaving longcat-2.5, qwen3.8-flash and ling-3.1-flash unused.
+REMOVED_SOURCES = (
+    "opencode-go/minimax-m3",
+    "opencode-go/claude-haiku-5-5",
+    "opencode-go/longcat-2.5",
+    "opencode-go/qwen3.8-flash",
+    "opencode-go/ling-3.1-flash",
+)
 VALIDATOR_SEATS = ("review-validator", "asi-review-validator")
 SHARED_CHAIN = [
     {
@@ -118,7 +124,6 @@ class LiveSources(unittest.TestCase):
         self.assertEqual(remaining, [])
         self.assertEqual(exact.get(HAIKU), SHARED_CHAIN)
         self.assertEqual(exact.get(MUSE), SHARED_CHAIN)
-        self.assertEqual(exact.get(LONGCAT), SHARED_CHAIN)
         self.assertEqual(exact.get(HY4), SHARED_CHAIN)
         self.assertEqual(exact.get(MINIMAX_M31), SHARED_CHAIN)
         self.assertNotIn(RETIRED_MIMO, exact)

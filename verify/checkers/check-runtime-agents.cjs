@@ -1467,7 +1467,7 @@ function writerDispatcherFailures(agents) {
 // U7 runs the final all-name check. A name matches only as a whole agent name:
 // a retired `gentle-ai-verify` must not match `gentle-ai-verify-lean`.
 // tests/test_q182_no_retired_agents.py runs this predicate over the source.
-const RETIRED_AGENT_NAMES=["pm-odd","pm-systematic","planner","planner-evidence"]
+const RETIRED_AGENT_NAMES=["pm-odd","pm-systematic","planner","planner-evidence","advisor-design-pre","advisor-design-post","advisor-integration-pre","advisor-integration-post","advisor-maintainability-pre","advisor-maintainability-post","advisor-security-pre","advisor-security-post","advisor-spec-pre","advisor-spec-post","advisor-testing-pre","advisor-testing-post","advisor-evidence"]
 function retiredAgentPresentFailures(retiredNames,surfaces) {
   const failures=[]
   for (const [label,text] of Object.entries(surfaces??{})) {
@@ -1687,94 +1687,17 @@ else {
   if (orchestratorTask?.["odd-apply"]==="allow") fail("ODD_APPLY_ALLOWED_TO_ORCHESTRATOR")
 }
 
-let advisorFallbackConfig
-// advisor-model-policy:begin
-// Advisor seats have a narrow delegation boundary: no active agent holds an advisor dispatch grant
-// (the orchestrator holds no advisor grant), and only four tool-less seats can dispatch the facts-only evidence gatherer.
-// Keep the function self-contained so its boundary probes exercise real policy decisions.
-function advisorModelPolicyFailures(agents, fallbackConfig=advisorFallbackConfig) {
+// Owner override (2026-11-20): only the R1 risk-lens seats may use a Google model.
+function googleAgentModelFailures(agents) {
   const failures=[]
-  const entries=Object.entries(agents??{})
-  const pairs=new Map()
-  const toollessSeats=["advisor-design-pre","advisor-security-pre","advisor-spec-pre","advisor-spec-post"]
-  const expectedTask={"*":"deny","advisor-evidence":"allow"}
-  const evidenceHosts=["edit","write","bash","sandbox_apply","sandbox_copy_in","sandbox_copy_out","sandbox_discard","sandbox_finish"]
-  const advisorDispatchers=new Set()
-  const evidenceDispatchers=new Set(toollessSeats)
-  const advisorNames=entries.map(([name])=>name).filter((name)=>name.startsWith("advisor-") && /-(pre|post)$/.test(name))
-  const memoryDenied=(agent,key)=>agent?.tools?.[key]!==true && (agent?.permission?.[key]==="deny" || agent?.tools?.[key]===false || agent?.tools?.["*"]===false)
-  const resolvedTask=(agent,target)=>{
-    const rules=agent?.permission?.task
-    if (!rules || typeof rules!=="object" || Array.isArray(rules)) return undefined
-    let action
-    for (const [pattern,value] of Object.entries(rules)) if (wildcardMatch(target,pattern)) action=value
-    return action
-  }
-  // Owner override (2026-11-20): only the R1 risk-lens seats may use a Google model.
   const googlePermittedSeats=new Set(["review-risk","asi-review-risk"])
-  for (const [name,agent] of entries) {
+  for (const [name,agent] of Object.entries(agents??{})) {
     if (!googlePermittedSeats.has(name) && typeof agent?.model==="string" && agent.model.startsWith("google/")) {
       failures.push(`GOOGLE_AGENT_MODEL_FORBIDDEN: ${name}=${JSON.stringify(agent.model)}`)
     }
-    if (!name.startsWith("advisor-")) continue
-    if (name.endsWith("-pre")) pairs.set(name.slice(0,-4),{...(pairs.get(name.slice(0,-4))??{}),pre:agent?.model})
-    if (name.endsWith("-post")) pairs.set(name.slice(0,-5),{...(pairs.get(name.slice(0,-5))??{}),post:agent?.model})
-  }
-  for (const [name,pair] of pairs) {
-    if (Object.prototype.hasOwnProperty.call(pair,"pre") && Object.prototype.hasOwnProperty.call(pair,"post") && pair.pre===pair.post) {
-      failures.push(`ADVISOR_PAIR_MODELS_NOT_DISTINCT: ${name}`)
-    }
-  }
-  for (const name of toollessSeats) {
-    const agent=agents?.[name]
-    if (!agent || typeof agent!=="object") { failures.push(`ADVISOR_TOOLLESS_SEAT_MISSING: ${name}`); continue }
-    if (JSON.stringify(agent.permission?.task)!==JSON.stringify(expectedTask)) {
-      failures.push(`ADVISOR_TOOLLESS_TASK_SCOPE_MISMATCH: ${name}`)
-    }
-    for (const [permission,action] of Object.entries(agent.permission??{})) {
-      if (permission!=="task" && action!=="deny") failures.push(`ADVISOR_TOOLLESS_PERMISSION_GRANT: ${name}.${permission}=${JSON.stringify(action)}`)
-    }
-    if (agent.tools?.task!==true) failures.push(`ADVISOR_TOOLLESS_TASK_TOOL_DISABLED: ${name}`)
-    if (!memoryDenied(agent,"ctx_memory")) {
-      failures.push(`ADVISOR_TOOLLESS_MEMORY_NOT_DENIED: ${name}`)
-    }
-    for (const [tool,enabled] of Object.entries(agent.tools??{})) {
-      if (tool!=="task" && enabled===true) failures.push(`ADVISOR_TOOLLESS_TOOL_ENABLED: ${name}.${tool}`)
-    }
-  }
-  const evidence=agents?.["advisor-evidence"]
-  if (!evidence || typeof evidence!=="object") failures.push("ADVISOR_EVIDENCE_AGENT_MISSING")
-  else {
-    if (evidence.model!=="opencode-go/muse-spark-1.3-contributor") failures.push(`ADVISOR_EVIDENCE_MODEL_MISMATCH: ${JSON.stringify(evidence.model)}`)
-    if (JSON.stringify(evidence.permission?.task)!==JSON.stringify({"*":"deny"})) failures.push("ADVISOR_EVIDENCE_TASK_NOT_DENY_ALL")
-    if (evidence.tools?.task!==false) failures.push("ADVISOR_EVIDENCE_TASK_TOOL_NOT_DISABLED")
-    if (!memoryDenied(evidence,"ctx_memory")) failures.push("ADVISOR_EVIDENCE_MEMORY_NOT_DENIED")
-    for (const route of evidenceHosts) {
-      if (evidence.tools?.[route]!==false || evidence.permission?.[route]!=="deny") {
-        failures.push(`ADVISOR_EVIDENCE_HOST_ROUTE_EXPOSED: ${route}`)
-      }
-    }
-  }
-  for (const [name,agent] of entries) {
-    const taskRules=agent?.permission?.task
-    if (taskRules && typeof taskRules==="object" && !Array.isArray(taskRules) && !evidenceDispatchers.has(name)) {
-      const action=resolvedTask(agent,"advisor-evidence")
-      if (action!=="deny") failures.push(`ADVISOR_EVIDENCE_DISPATCH_NOT_DENIED: ${name}=${JSON.stringify(action)}`)
-    }
-    for (const target of advisorNames) {
-      const action=resolvedTask(agent,target)
-      const permitted=advisorDispatchers.has(name)
-      if (!permitted && (action==="allow" || action==="ask")) failures.push(`ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: ${name}->${target}=${JSON.stringify(action)}`)
-    }
-  }
-  const noFallback=new Set(Array.isArray(fallbackConfig?.noFallbackAgents)?fallbackConfig.noFallbackAgents:[])
-  if (!fallbackConfig || !Array.isArray(fallbackConfig.noFallbackAgents)) failures.push("ADVISOR_NO_FALLBACK_POLICY_MISSING")
-  for (const name of [...advisorNames,"advisor-evidence"]) {
-    if (!noFallback.has(name)) failures.push(`ADVISOR_FALLBACK_NOT_DISABLED: ${name}`)
   }
   return failures
 }
-// advisor-model-policy:end
 // grok-seat-policy:begin
 function grokSeatFailures(agents) {
   const failures=[]
@@ -1841,48 +1764,18 @@ function grokReachableSeatFailures(systematic, inventory, fallback, sourceModels
 }
 // grok-seat-policy:end
 {
-  try { advisorFallbackConfig=parseJsonc(fallbackPolicySourcePath) }
-  catch (error) { fail(`ADVISOR_FALLBACK_POLICY_UNREADABLE: ${error.message}`) }
-  const advisorFailures=advisorModelPolicyFailures(deployedAgents)
-  for (const failure of advisorFailures) fail(failure)
-  const controls={...deployedAgents}
-  controls["advisor-evidence"]={...deployedAgents["advisor-evidence"],tools:{...deployedAgents["advisor-evidence"]?.tools,sandbox_finish:true}}
-  const hostRouteFailures=advisorModelPolicyFailures(controls)
-  if (!hostRouteFailures.includes("ADVISOR_EVIDENCE_HOST_ROUTE_EXPOSED: sandbox_finish")) {
-    fail(`ADVISOR_EVIDENCE_HOST_ROUTE_POSITIVE_CONTROL_FAILED: ${JSON.stringify(hostRouteFailures)}`)
+  const googleFailures=googleAgentModelFailures(deployedAgents)
+  for (const failure of googleFailures) fail(failure)
+  const googleControl=googleAgentModelFailures({
+    "review-risk":{model:"google/gemini-4-neon"},
+    "asi-review-risk":{model:"google/gemini-4-neon"},
+    "review-resilience":{model:"google/gemini-4-neon"},
+  })
+  if (JSON.stringify(googleControl)!==JSON.stringify(['GOOGLE_AGENT_MODEL_FORBIDDEN: review-resilience="google/gemini-4-neon"'])) {
+    fail(`GOOGLE_AGENT_MODEL_POSITIVE_CONTROL_FAILED: ${JSON.stringify(googleControl)}`)
+  } else if (googleFailures.length===0) {
+    console.log("   ok: Google models remain restricted to risk-lens seats")
   }
-  // advisor-evidence is deliberately outside advisorNames (it is a facts-only
-  // gatherer, not a pre/post seat), so granting it is caught by the
-  // evidence-dispatch rule, not by the advisor outside-allowlist rule. Keep one
-  // probe per rule so neither rule can silently stop firing.
-  const evidenceDispatchProbe={...deployedAgents,"synthetic-unlisted-agent":{permission:{task:{"*":"deny","advisor-evidence":"allow"}}}}
-  const evidenceDispatchFailures=advisorModelPolicyFailures(evidenceDispatchProbe)
-  if (!evidenceDispatchFailures.includes('ADVISOR_EVIDENCE_DISPATCH_NOT_DENIED: synthetic-unlisted-agent="allow"')) {
-    fail(`ADVISOR_EVIDENCE_DISPATCH_POSITIVE_CONTROL_FAILED: ${JSON.stringify(evidenceDispatchFailures)}`)
-  }
-  // advisor-design-pre is a required tool-less seat, so it is always deployed
-  // and always matches advisorNames; it is the stable outside-allowlist target.
-  const advisorDispatchProbe={...deployedAgents,"synthetic-unlisted-agent":{permission:{task:{"*":"deny","advisor-design-pre":"allow"}}}}
-  const advisorDispatchFailures=advisorModelPolicyFailures(advisorDispatchProbe)
-  if (!advisorDispatchFailures.includes('ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: synthetic-unlisted-agent->advisor-design-pre="allow"')) {
-    fail(`ADVISOR_DISPATCH_SCOPE_POSITIVE_CONTROL_FAILED: ${JSON.stringify(advisorDispatchFailures)}`)
-  }
-  // Q138: the orchestrator must not dispatch an advisor either.
-  const orchestratorAdvisorProbe={...deployedAgents,"gentle-orchestrator":{permission:{task:{"*":"deny","advisor-design-pre":"allow"}}}}
-  const orchestratorAdvisorFailures=advisorModelPolicyFailures(orchestratorAdvisorProbe)
-  if (!orchestratorAdvisorFailures.includes('ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: gentle-orchestrator->advisor-design-pre="allow"')) {
-    fail(`ADVISOR_ORCHESTRATOR_DISPATCH_POSITIVE_CONTROL_FAILED: ${JSON.stringify(orchestratorAdvisorFailures)}`)
-  }
-  // Q138: an inherited or explicit wildcard "ask" is a dispatch grant, not a deny.
-  const syntheticAskProbe={...deployedAgents,"synthetic-ask-agent":{permission:{task:{"*":"deny","advisor-design-pre":"ask"}}}}
-  if (!advisorModelPolicyFailures(syntheticAskProbe).includes('ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: synthetic-ask-agent->advisor-design-pre="ask"')) {
-    fail("ADVISOR_ASK_DISPATCH_POSITIVE_CONTROL_FAILED")
-  }
-  const wildcardAskProbe={...deployedAgents,"synthetic-wildcard-ask":{permission:{task:{"*":"ask"}}}}
-  if (!advisorModelPolicyFailures(wildcardAskProbe).includes('ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: synthetic-wildcard-ask->advisor-design-pre="ask"')) {
-    fail("ADVISOR_WILDCARD_ASK_POSITIVE_CONTROL_FAILED")
-  }
-  if (advisorFailures.length===0) console.log("   ok: advisor model, seat isolation, dispatch boundaries and no-fallback policy")
 }
 
 // planner-handoff:begin
@@ -1911,12 +1804,6 @@ const isolatedMemoryAgents=new Set([
   "jd-judge-a","jd-judge-b",
   "review-risk","review-readability","review-reliability",
   "review-resilience","review-refuter","review-validator",
-  "advisor-design-pre","advisor-integration-pre","advisor-testing-pre",
-  "advisor-security-pre","advisor-maintainability-pre",
-  "advisor-design-post","advisor-integration-post","advisor-testing-post",
-  "advisor-security-post","advisor-maintainability-post",
-  "advisor-evidence",
-  "advisor-spec-pre","advisor-spec-post",
   "asi-review-risk","asi-review-resilience","asi-review-readability",
   "asi-review-reliability","asi-review-refuter","asi-review-validator",
 ])

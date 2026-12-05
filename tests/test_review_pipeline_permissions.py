@@ -783,7 +783,7 @@ assert(hostTestRunGlobalDefaultFailures("allow").includes('HOST_TEST_RUN_GLOBAL_
 assert(hostTestRunGlobalDefaultFailures("ask").includes('HOST_TEST_RUN_GLOBAL_DEFAULT_NOT_DENY: "ask"'),"global test-run ask");
 assert(hostPlanWriteGlobalDefaultFailures("allow").includes('HOST_PLAN_WRITE_GLOBAL_DEFAULT_NOT_DENY: "allow"'),"global plan-write");
 assert(hostPlanWriteGlobalDefaultFailures("ask").includes('HOST_PLAN_WRITE_GLOBAL_DEFAULT_NOT_DENY: "ask"'),"global plan-write ask");
-for (const name of ["general","odd-apply","gentle-ai-worker","review-risk","advisor-security-pre","synthetic-agent"]) {
+for (const name of ["general","odd-apply","gentle-ai-worker","review-risk","vision","synthetic-agent"]) {
   for (const value of ["ask","allow"]) {
     const failures=hostTestRunGrantSweepFailures({[name]:{permission:{host_test_run:value}}});
     assert(failures.some((failure)=>failure.includes(`HOST_TEST_RUN_GRANTED_OUTSIDE_ORCHESTRATOR: ${name}="${value}"`)),`sweep ${name}=${value}`);
@@ -792,7 +792,7 @@ for (const name of ["general","odd-apply","gentle-ai-worker","review-risk","advi
 assert(hostTestRunGrantSweepFailures({"gentle-orchestrator":{permission:{host_test_run:"allow"}}}).length===0,"orchestrator allow");
 assert(hostTestRunGrantSweepFailures({"general":{permission:{host_test_run:"deny"}}}).length===0,"explicit deny");
 const planAllowed=["gentle-orchestrator"];
-for (const name of ["general","odd-apply","gentle-ai-worker","review-risk","advisor-security-pre","synthetic-agent"]) {
+for (const name of ["general","odd-apply","gentle-ai-worker","review-risk","vision","synthetic-agent"]) {
   for (const value of ["ask","allow"]) {
     const failures=hostPlanWriteGrantSweepFailures({[name]:{permission:{host_plan_write:value}}},planAllowed);
     assert(failures.some((failure)=>failure.includes(`HOST_PLAN_WRITE_GRANTED_OUTSIDE_COORDINATORS: ${name}="${value}"`)),`plan-write sweep ${name}=${value}`);
@@ -1005,7 +1005,7 @@ console.log("orchestrator lanes: 6 relay + 12 plain controls passed");
         result = self.assert_script(
             r'''
 const partialGlobs=["asi-*","rev*","*risk","*-risk","*review*"];
-const patternAgents=["advisor-security-pre","odd-apply","gentle-ai-worker"];
+const patternAgents=["vision","odd-apply","gentle-ai-worker"];
 for (const agentName of patternAgents) {
   for (const pattern of partialGlobs) {
     for (const value of ["allow","ask"]) {
@@ -1022,13 +1022,13 @@ for (const agentName of patternAgents) {
 for (const pattern of partialGlobs) {
   for (const value of ["deny",false]) {
     const mutated=clone();
-    mutated["advisor-security-pre"].permission.task[pattern]=value;
+    mutated["vision"].permission.task[pattern]=value;
     const failures=reviewDispatchFailures(mutated,relayReviewAgents,plainProviderReviewAgents);
     assert(failures.length===0,`protective ${pattern}=${JSON.stringify(value)} rejected => ${JSON.stringify(failures)}`);
   }
 }
 const unrelated=clone();
-unrelated["advisor-security-pre"].permission.task["frontend-*"]="ask";
+unrelated["vision"].permission.task["frontend-*"]="ask";
 assert(reviewDispatchFailures(unrelated,relayReviewAgents,plainProviderReviewAgents).length===0,"non-review partial glob was flagged");
 console.log(`partial-glob review grants: ${partialGlobs.length*patternAgents.length*2} grants + ${partialGlobs.length*2+1} non-grants passed`);
 '''
@@ -1041,7 +1041,7 @@ console.log(`partial-glob review grants: ${partialGlobs.length*patternAgents.len
     def test_advisor_writer_and_wildcard_scalar_shapes_fail_closed(self):
         self.assert_script(
             r'''
-for (const agentName of ["advisor-security-pre","odd-apply","gentle-ai-worker","general"]) {
+for (const agentName of ["vision","odd-apply","gentle-ai-worker","general"]) {
   for (const lane of relayReviewAgents) {
     const mutated=clone();
     if (!mutated[agentName].permission) mutated[agentName].permission={};
@@ -1052,7 +1052,7 @@ for (const agentName of ["advisor-security-pre","odd-apply","gentle-ai-worker","
     assert(failures.length===1&&failures[0]===expected,`${agentName}.${lane} not isolated => ${JSON.stringify(failures)}`);
   }
 }
-for (const agentName of ["advisor-security-pre","odd-apply"]) {
+for (const agentName of ["vision","odd-apply"]) {
   for (const value of ["allow","ask"]) {
     let mutated=clone();
     mutated[agentName].permission.task={"*":value};
@@ -1068,12 +1068,12 @@ for (const agentName of ["advisor-security-pre","odd-apply"]) {
 }
 for (const malformed of [[],null,42,true]) {
   const mutated=clone();
-  mutated["advisor-security-pre"].permission.task=malformed;
+  mutated["vision"].permission.task=malformed;
   const failures=reviewDispatchFailures(mutated,relayReviewAgents,plainProviderReviewAgents);
-  assert(failures.length===1&&failures[0]==="REVIEW_TASK_MAP_INVALID: advisor-security-pre",`malformed ${JSON.stringify(malformed)} not isolated => ${JSON.stringify(failures)}`);
+  assert(failures.length===1&&failures[0]==="REVIEW_TASK_MAP_INVALID: vision",`malformed ${JSON.stringify(malformed)} not isolated => ${JSON.stringify(failures)}`);
 }
 const denied=clone();
-denied["advisor-security-pre"].permission.task["asi-review-risk"]="deny";
+denied["vision"].permission.task["asi-review-risk"]="deny";
 assert(reviewDispatchFailures(denied,relayReviewAgents,plainProviderReviewAgents).length===0,"named deny review key treated as a grant");
 console.log("advisor/writer/wildcard/scalar/malformed controls passed");
 '''
@@ -1084,10 +1084,10 @@ console.log("advisor/writer/wildcard/scalar/malformed controls passed");
         self.assert_script(
             "const runCallSite=(deployedAgents,fail)=>{" + call + "};\n"
             'const bad=clone();\n'
-            'bad["advisor-security-pre"].permission.task["asi-review-risk"]="allow";\n'
+            'bad["vision"].permission.task["asi-review-risk"]="allow";\n'
             "const badFailures=[];\n"
             "runCallSite(bad,(message)=>badFailures.push(message));\n"
-            'assert(badFailures.length===1&&badFailures[0]===\'REVIEW_TASK_GRANTED_OUTSIDE_ORCHESTRATOR: advisor-security-pre.asi-review-risk="allow"\',`call site did not propagate: ${JSON.stringify(badFailures)}`);\n'
+            'assert(badFailures.length===1&&badFailures[0]===\'REVIEW_TASK_GRANTED_OUTSIDE_ORCHESTRATOR: vision.asi-review-risk="allow"\',`call site did not propagate: ${JSON.stringify(badFailures)}`);\n'
             "const goodFailures=[];\n"
             "runCallSite(clone(),(message)=>goodFailures.push(message));\n"
             'assert(goodFailures.length===0,`valid call site rejected: ${JSON.stringify(goodFailures)}`);\n'
@@ -1101,9 +1101,9 @@ console.log("advisor/writer/wildcard/scalar/malformed controls passed");
         result = self.run_script(
             r'''
 const mutated=clone();
-mutated["advisor-security-pre"].permission.task["asi-review-risk"]="allow";
+mutated["vision"].permission.task["asi-review-risk"]="allow";
 const failures=reviewDispatchFailures(mutated,relayReviewAgents,plainProviderReviewAgents);
-assert(failures.length===1&&failures[0]==='REVIEW_TASK_GRANTED_OUTSIDE_ORCHESTRATOR: advisor-security-pre.asi-review-risk="allow"',`always-pass predicate was not rejected: ${JSON.stringify(failures)}`);
+assert(failures.length===1&&failures[0]==='REVIEW_TASK_GRANTED_OUTSIDE_ORCHESTRATOR: vision.asi-review-risk="allow"',`always-pass predicate was not rejected: ${JSON.stringify(failures)}`);
 ''',
             predicate=mutated,
         )
