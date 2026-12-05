@@ -1,0 +1,4 @@
+Codex U1b r1 msg_0319c42f15ad (seq 1326): CHANGES REQUIRED.
+B1 writer checks ignore rule order (V2 last match wins); live config is safe today ("*" ask is first), the check would miss a reorder. Tier 2: accept, cheap.
+B2 V2 verifier skips check-runtime-agents.cjs (verify/59:165-180, SECTION_9 skip), so the U1b checks never run live on V2. Tier 2: accept; Done-means 2 needs the sweep live.
+Fix after U2 commits land (same worktree). Then Codex U1b r2 (last round).
