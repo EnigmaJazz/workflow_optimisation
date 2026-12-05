@@ -1,0 +1,37 @@
+I reviewed both diffs against plan r4 without running tests or changing files. U2 closes both prior blockers; U3 needs changes to test containment, the U4 gate, and merge authority. Tier 2 must fix U3 before production dispatch.
+
+## Scope A — U2 round 2
+
+BLOCKER
+- None. B1 closed: the hook requires non-refreshing Git forms, denies ls-files, and dispatch refuses split indexes (scripts/antigravity-tier3-hook.py:55–61, 196–197, 218–225; scripts/dispatch-worker.sh:177–181).
+- B2 closed: the worktree overlay keeps test writes off the host (scripts/tier3-run-tests.sh:80–95). Tier 2 confirmed that real bwrap isolated updates to existing files and creation of absent agent settings.
+
+NON-BLOCKING
+- The Orca socket test uses a fixture socket, not the deployed path (tests/test_q186_tier3.py:1762 onward).
+- Tier 2 reported passing focused suites. The full suite reported 1,347 tests, three failures also present on the base, and 39 skips.
+
+OUT_OF_SCOPE
+- None.
+
+VERDICT — APPROVE
+
+## Scope B — U3 round 1
+
+BLOCKER
+- roles/tier-2.md:143–148: The role permits Tier 2 to run a candidate test outside bwrap after reading it. A test that skips inside bwrap can then write host files through a helper. Plan r4 requires containment, not readback alone.
+- scripts/dispatch-worker.sh:161–165; roles/tier-2.md:131–132: The gate refuses every implement launch before U4. But U4 needs a real implement launch on a disposable worktree. Define an owner-authorized U4 probe path that does not enable production.
+- roles/tier-3-implementer.md:10; roles/tier-3.md:59: Both roles assign merges to Tier 2. This conflicts with the owner-only merge rule in roles/tier-2.md:149–150. State that Tier 2 makes permitted checkpoint commits and the owner merges.
+
+NON-BLOCKING
+- None.
+
+OUT_OF_SCOPE
+- None.
+
+VERDICT — CHANGES REQUIRED
+
+Owner action: None.
+
+## Key Learnings:
+1. A test can read its writes inside a worktree overlay without changing host files.
+2. A production gate must not block the authorized probe it requires.
