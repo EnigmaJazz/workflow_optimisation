@@ -46,8 +46,6 @@ import {
   ROUTE_STAGES,
   READ_ONLY_SPECIALIST_PATTERNS,
   hasTinyFixDispatchMarker,
-  isCoordinator,
-  isPmOnlyWriter,
   stageMarkerNames,
   taskWriteFile,
   type RouteStage,
@@ -331,8 +329,8 @@ function routingKeyFile(sessionID: string, skillName: string): string | null {
  *
  * LIMITATION: each tool event reports the agent of one call and that value can vary per
  * call; this stores the latest observed value, not an authenticated or immutable session
- * identity. It is a guardrail input only, never an authorization fact. A missing or non-string
- * agent overwrites the previous value so a stale PM binding is not silently retained.
+ * identity. It is an observability record only, never an authorization fact. A missing or
+ * non-string agent overwrites the previous value so a stale binding is not silently retained.
  */
 async function persistLatestMessageAgent(sessionID: string, agent: unknown): Promise<void> {
   try {
@@ -355,18 +353,6 @@ async function persistLatestMessageAgent(sessionID: string, agent: unknown): Pro
         // Reporting a binding failure must never fail a chat message.
       }
     }
-  }
-}
-
-/** Read the last persisted message agent; a missing, unreadable or empty value yields null. */
-async function readLatestMessageAgent(sessionID: string): Promise<string | null> {
-  try {
-    const directory = routingKeySessionDirectory(sessionID)
-    if (!directory) return null
-    const raw = (await readFile(join(directory, ".agent"), "utf8")).trim()
-    return raw || null
-  } catch {
-    return null
   }
 }
 
@@ -1052,7 +1038,6 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
       const dispatchedType = typeof args.subagent_type === "string" ? args.subagent_type : null
       const isWriterDispatch =
         typeof dispatchedType === "string" &&
-        !isCoordinator(dispatchedType) &&
         !isReadOnlySpecialist(dispatchedType)
       const tinyFix = isWriterDispatch && tinyFixSignal
 
@@ -1067,31 +1052,6 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
 
       if (mode !== "off" && isWriterDispatch && !tinyFix) {
         try {
-          const boundAgent = await readLatestMessageAgent(sessionID)
-          const validRouteKey = (await getWorkflowKeyStatus(sessionID)) === "valid"
-          if (
-            boundAgent === "gentle-orchestrator" &&
-            validRouteKey
-          ) {
-            await warn(
-              "task",
-              sessionID,
-              `orchestrator dispatched writing specialist ${dispatchedType}; orchestrator must delegate through the route coordinator`,
-            )
-          }
-          if (
-            validRouteKey &&
-            dispatchedType &&
-            isPmOnlyWriter(dispatchedType) &&
-            !(boundAgent && isCoordinator(boundAgent))
-          ) {
-            await warn(
-              "task",
-              sessionID,
-              `non-PM dispatcher ${boundAgent ?? "unbound"} dispatched PM-only writer ${dispatchedType}; only pm-odd and pm-systematic may dispatch odd-apply or gentle-ai-worker (routing guard is warning-only; the permission layer refuses)`,
-            )
-          }
-
           for (const [routeSkill, stages] of Object.entries(ROUTE_STAGES)) {
             if ((await getWorkflowKeyStatus(sessionID, routeSkill)) !== "valid") continue
             const adviceStage = stages.find((stage) => stage.id === "advice")

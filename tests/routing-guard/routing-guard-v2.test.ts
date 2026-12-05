@@ -84,14 +84,9 @@ describe("V2 adapter", () => {
     expect(logText()).not.toContain("specialist general dispatched before tracker stage artifact exists (session: ses_nokey")
   })
 
-  test("the host-supplied agent binds the session, so an orchestrator dispatching a writer is reported", async () => {
-    seedKey("ses_orch", ODD)
-    await subagent("ses_orch", "systematic-implementer")
-    // agent defaults to "build": no orchestrator warning
-    expect(logCount("orchestrator dispatched writing specialist systematic-implementer")).toBe(0)
+  test("the host-supplied agent binds the session", async () => {
     seedKey("ses_orch2", ODD)
     await before("subagent", "ses_orch2", { agent: "systematic-implementer", description: "w", prompt: "w" }, "gentle-orchestrator")
-    expect(logCount("orchestrator dispatched writing specialist systematic-implementer")).toBe(1)
     expect(readFileSync(join(sessionDir("ses_orch2"), ".agent"), "utf8")).toContain("gentle-orchestrator")
   })
 

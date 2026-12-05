@@ -11,8 +11,6 @@ import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { makeV2 } from "./v2-harness"
 import {
-  isPmOnlyWriter,
-  PM_ONLY_WRITERS,
   READ_ONLY_SPECIALIST_PATTERNS,
   ROUTE_STAGES,
   setTaskWriteFileForTests,
@@ -225,31 +223,21 @@ describe("7. exported stage table", () => {
     expect(Array.isArray(READ_ONLY_SPECIALIST_PATTERNS)).toBe(true)
   })
 
-  test("PM_ONLY_WRITERS is exported with a closed membership predicate", () => {
-    expect(PM_ONLY_WRITERS).toEqual(["odd-apply", "gentle-ai-worker"])
-    expect(isPmOnlyWriter("odd-apply")).toBe(true)
-    expect(isPmOnlyWriter("gentle-ai-worker")).toBe(true)
-    expect(isPmOnlyWriter("gentle-ai-worker-local")).toBe(false)
-    expect(isPmOnlyWriter("general")).toBe(false)
-    expect(isPmOnlyWriter("pm-odd")).toBe(false)
-  })
-
   // ADAPTER_WORKFLOW_SKILLS is module-private, so membership is exercised through its
-  // observable consequence: the orchestrator-writer warning fires only when the session holds a
+  // observable consequence: a gated host tool reports a missing key unless the session holds a
   // valid key whose skill is in that set. A workflow-sdd-secure-only key must NOT satisfy it,
   // while an odd-secure key must, so the absence assertion cannot pass on an empty fixture.
   test("workflow-sdd-secure is not an adapter workflow skill (key detection control)", async () => {
     const exSdd = "ses_adapter_sdd_absent"
-    await message(exSdd, "gentle-orchestrator")
     seedKey(exSdd, "workflow-sdd-secure")
-    await dispatch(exSdd, "systematic-implementer")
-    expect(logCount("orchestrator dispatched writing specialist systematic-implementer")).toBe(0)
+    await before("host_git_commit", exSdd, {})
+    expect(logCount(`workflow key status: missing (no valid adapter workflow key exists)`)).toBe(1)
 
     const control = "ses_adapter_odd_present"
-    await message(control, "gentle-orchestrator")
     seedKey(control, ODD)
-    await dispatch(control, "systematic-implementer")
-    expect(logCount("orchestrator dispatched writing specialist systematic-implementer")).toBe(1)
+    await before("host_git_commit", control, {})
+    expect(logCount(control)).toBe(0)
+    expect(logCount("workflow key status: missing")).toBe(1)
   })
 })
 
@@ -272,26 +260,12 @@ describe("1. specialist rule: deny by default", () => {
     expect(logCount("specialist mystery-writer dispatched before tracker")).toBe(1)
   })
 
-  test("a PM coordinator dispatched by the orchestrator is not treated as a writer", async () => {
-    seedKey("ses_pm_orchestrator", ODD)
-    marker("ses_pm_orchestrator", `artifact-${ODD}-tracker`)
-    await dispatch("ses_pm_orchestrator", "pm-odd")
-    expect(logCount("specialist pm-odd")).toBe(0)
-    await probe()
-  })
-
-  test("unknown pm-* names remain coordinators, not writers", async () => {
-    seedKey("ses_pm_unknown", ODD)
-    await dispatch("ses_pm_unknown", "pm-not-registered")
-    expect(logCount("specialist pm-not-registered")).toBe(0)
-    await probe()
-  })
-
-  test("PM dispatch does not require writer-stage evidence", async () => {
-    seedKey("ses_pm_no_stage", ODD)
-    await dispatch("ses_pm_no_stage", "pm-odd")
-    expect(logCount("specialist pm-odd dispatched before tracker")).toBe(0)
-    await probe()
+  // Q182 U1a: the guard has no PM coordinator concept. A PM seat dispatch is an ordinary
+  // writer dispatch for the stage gates; it is warning-only and still resolves.
+  test("a PM seat dispatch is gated like any writer and still resolves", async () => {
+    seedKey("ses_pm_writer", ODD)
+    await expect(dispatch("ses_pm_writer", "pm-odd")).resolves.toBeUndefined()
+    expect(logCount(`${ODD} specialist pm-odd dispatched before tracker stage artifact exists`)).toBe(1)
   })
 
   test("odd-apply is admitted at the ODD tracker stage", async () => {
@@ -328,9 +302,6 @@ describe("1. specialist rule: deny by default", () => {
 
   test("every declared writer is allowed once the tracker exists", async () => {
     const sid = "ses_s5b"
-    // Bind a PM so the two PM-only writer names are dispatched by a sanctioned
-    // dispatcher; the local writer remains dispatchable regardless.
-    await message(sid, "pm-odd")
     seedKey(sid, ODD)
     marker(sid, `artifact-${ODD}-tracker`)
     markAdvice(sid)
@@ -341,7 +312,6 @@ describe("1. specialist rule: deny by default", () => {
       await dispatch(sid, name)
     }
     expect(logCount("specialist")).toBe(0)
-    expect(logCount("PM-only writer")).toBe(0)
     await probe()
   })
 
@@ -374,9 +344,6 @@ describe("1. specialist rule: deny by default", () => {
     await dispatch("ses_lean_readonly", "gentle-ai-verify-lean")
     expect(logCount("specialist gentle-ai-verify-lean")).toBe(0)
     expect(logCount("before tracker")).toBe(0)
-    expect(
-      logCount("orchestrator dispatched writing specialist gentle-ai-verify-lean"),
-    ).toBe(0)
     await probe()
   })
 
@@ -395,53 +362,29 @@ describe("1. specialist rule: deny by default", () => {
   })
 })
 
-describe("1b. orchestrator writer dispatch warning", () => {
-  test("warns when the orchestrator dispatches a writer despite completed route setup", async () => {
-    const sid = "ses_orchestrator_writer"
-    await message(sid, "gentle-orchestrator")
-    seedKey(sid, ODD)
-    marker(sid, `artifact-${ODD}-tracker`)
+// The generic-task block is the guard's one refusal. Q182 U1a keeps it; these are its controls.
+describe("1b. generic-task block", () => {
+  const blockingInstance = async () => {
+    process.env.SYSTEMATIC_ROUTING_GUARD_MODE = "block"
+    return setupInstance()
+  }
+  const genericTask = (on: ReturnType<typeof makeV2>, sid: string, description: string) =>
+    on.hooks["tool:execute.before"](v2Event("subagent", sid, { agent: "general", description, prompt: description }, "gentle-orchestrator"))
 
-    await expect(dispatch(sid, "systematic-implementer")).resolves.toBeUndefined()
-
-    expect(logCount("orchestrator dispatched writing specialist systematic-implementer")).toBe(1)
-    expect(logText()).toContain("orchestrator must delegate through the route coordinator")
+  test("a generic implementation task under an active ce:work workflow is refused", async () => {
+    const on = await blockingInstance()
+    await skill("ses_generic_block", "ce:work", on)
+    await expect(genericTask(on, "ses_generic_block", "implement the feature")).rejects.toThrow(
+      "blocked generic `general` delegation while `ce:work` is active",
+    )
   })
 
-  test("does not warn when the orchestrator dispatches a coordinator", async () => {
-    const sid = "ses_orchestrator_coordinator"
-    await message(sid, "gentle-orchestrator")
-    seedKey(sid, ODD)
-    await dispatch(sid, "pm-odd")
-    expect(logCount("orchestrator dispatched writing specialist")).toBe(0)
-    await probe()
-  })
-
-  test("does not warn when the orchestrator dispatches a read-only specialist", async () => {
-    const sid = "ses_orchestrator_readonly"
-    await message(sid, "gentle-orchestrator")
-    seedKey(sid, ODD)
-    await dispatch(sid, "advisor-design-pre")
-    expect(logCount("orchestrator dispatched writing specialist")).toBe(0)
-    await probe()
-  })
-
-  test("does not warn when a non-orchestrator worker dispatches a writer", async () => {
-    const sid = "ses_worker_writer"
-    await message(sid, "systematic-implementer")
-    seedKey(sid, ODD)
-    marker(sid, `artifact-${ODD}-tracker`)
-    await dispatch(sid, "frontend-apply")
-    expect(logCount("orchestrator dispatched writing specialist")).toBe(0)
-    await probe()
-  })
-
-  test("does not apply the orchestrator writer warning without a valid route key", async () => {
-    const sid = "ses_orchestrator_no_key"
-    await message(sid, "gentle-orchestrator")
-    await dispatch(sid, "systematic-implementer")
-    expect(logCount("orchestrator dispatched writing specialist")).toBe(0)
-    await probe()
+  test("a utility-only generic task under the same workflow still resolves", async () => {
+    const on = await blockingInstance()
+    await skill("ses_generic_utility", "ce:work", on)
+    await expect(genericTask(on, "ses_generic_utility", "run the test suite")).resolves.toBeUndefined()
+    // Positive control: the same instance refuses implementation work in that session.
+    await expect(genericTask(on, "ses_generic_utility", "implement the feature")).rejects.toThrow("blocked generic")
   })
 })
 
@@ -458,7 +401,6 @@ describe("1d. tiny-fix one-shot permit", () => {
 
     await expect(tinyDispatch(sid, "gentle-ai-worker")).resolves.toBeUndefined()
 
-    expect(logCount("orchestrator dispatched writing specialist gentle-ai-worker")).toBe(0)
     expect(logCount("dispatched before tracker")).toBe(0)
     expect(logCount("dispatched before advice record")).toBe(0)
     expect(logCount("tiny-fix permit consumed")).toBe(1)
@@ -471,7 +413,6 @@ describe("1d. tiny-fix one-shot permit", () => {
 
     await expect(dispatch(sid, "gentle-ai-worker", "tiny fix for the routing guard")).resolves.toBeUndefined()
 
-    expect(logCount("orchestrator dispatched writing specialist gentle-ai-worker")).toBe(1)
     expect(logCount(`${ODD} specialist gentle-ai-worker dispatched before tracker`)).toBe(1)
     expect(logCount("tiny-fix permit consumed")).toBe(0)
     await probe()
@@ -484,7 +425,7 @@ describe("1d. tiny-fix one-shot permit", () => {
 
     await dispatch(sid, "gentle-ai-worker", "please do this [tiny-fix]")
 
-    expect(logCount("orchestrator dispatched writing specialist gentle-ai-worker")).toBe(1)
+    expect(logCount(`${ODD} specialist gentle-ai-worker dispatched before tracker`)).toBe(1)
     expect(logCount("tiny-fix permit consumed")).toBe(0)
     await probe()
   })
@@ -519,7 +460,7 @@ describe("1d. tiny-fix one-shot permit", () => {
   test("the executable-file tripwire flags script paths and shebang content", async () => {
     const sid = "ses_tiny_executable_parent"
     const child = "ses_tiny_executable_child"
-    await message(sid, "pm-odd")
+    await message(sid, "gentle-orchestrator")
     seedKey(sid, ODD)
     await tinyDispatch(sid, "gentle-ai-worker-astra")
     await sessionCreated(child, sid)
@@ -550,7 +491,7 @@ describe("1d. tiny-fix one-shot permit", () => {
 
     // No standing session exemption: a later writer dispatch without the flag still warns.
     await dispatch(sid, "gentle-ai-worker")
-    expect(logCount("orchestrator dispatched writing specialist gentle-ai-worker")).toBe(1)
+    expect(logCount(`${ODD} specialist gentle-ai-worker dispatched before tracker`)).toBe(1)
   })
 
   test("a tiny-fix child's own sandbox_write is exempt from the bootstrap gate", async () => {
@@ -569,49 +510,6 @@ describe("1d. tiny-fix one-shot permit", () => {
     seedKey("ses_tiny_child_control", ODD)
     await before("sandbox_write", "ses_tiny_child_control", { path: "src/y.ts", content: "y" })
     expect(logCount("bootstrap: write to src/y.ts")).toBe(1)
-  })
-})
-
-// PM-only writers (`odd-apply`, `gentle-ai-worker`) are refused by the permission
-// layer; this guard emits warning-only guidance naming the PM-only rule.
-describe("1e. PM-only writer dispatch warning", () => {
-  test("orchestrator dispatching a PM-only writer warns exactly once", async () => {
-    const sid = "ses_pm_only_orchestrator"
-    await message(sid, "gentle-orchestrator")
-    seedKey(sid, ODD)
-    await dispatch(sid, "odd-apply")
-    expect(logCount("non-PM dispatcher gentle-orchestrator dispatched PM-only writer odd-apply")).toBe(1)
-    expect(consoleCount("PM-only writer odd-apply")).toBe(1)
-  })
-
-  test("an unbound dispatcher of a PM-only writer warns exactly once", async () => {
-    const sid = "ses_pm_only_unbound"
-    seedKey(sid, ODD)
-    await dispatch(sid, "gentle-ai-worker")
-    expect(logCount("non-PM dispatcher unbound dispatched PM-only writer gentle-ai-worker")).toBe(1)
-    expect(consoleCount("PM-only writer gentle-ai-worker")).toBe(1)
-  })
-
-  test("a PM dispatcher of a PM-only writer does not warn", async () => {
-    for (const [sid, pm, writer] of [
-      ["ses_pm_only_pm_odd", "pm-odd", "odd-apply"],
-      ["ses_pm_only_pm_sys", "pm-systematic", "gentle-ai-worker"],
-    ] as const) {
-      await message(sid, pm)
-      seedKey(sid, ODD)
-      await dispatch(sid, writer)
-      expect(logCount(`PM-only writer ${writer}`)).toBe(0)
-    }
-    await probe()
-  })
-
-  test("the local writer under the orchestrator is not PM-only", async () => {
-    const sid = "ses_pm_only_local"
-    await message(sid, "gentle-orchestrator")
-    seedKey(sid, ODD)
-    await dispatch(sid, "gentle-ai-worker-local")
-    expect(logCount("PM-only writer gentle-ai-worker-local")).toBe(0)
-    await probe()
   })
 })
 
@@ -719,17 +617,6 @@ describe("1c. pre-code advice stage", () => {
     await dispatch(sid, "systematic-implementer")
 
     expect(logCount(`${ODD} specialist systematic-implementer dispatched before advice record`)).toBe(0)
-    await probe()
-  })
-
-  test("a coordinator dispatch does not warn for missing advice", async () => {
-    const sid = "ses_advice_coordinator"
-    seedKey(sid, ODD)
-    marker(sid, `artifact-${ODD}-tracker`)
-
-    await dispatch(sid, "pm-odd")
-
-    expect(logCount("dispatched before advice record")).toBe(0)
     await probe()
   })
 

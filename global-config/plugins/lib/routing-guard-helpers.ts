@@ -22,27 +22,6 @@ const ODD_SPECIALIST_WRITERS: readonly string[] = [...SPECIALIST_WRITERS, "odd-a
 export const hasTinyFixDispatchMarker = (description: unknown): boolean =>
   typeof description === "string" && /^\[tiny-fix\](?:\s|$)/.test(description)
 
-/** PM coordinators are dispatch routers, never route-stage implementation writers. */
-export const COORDINATOR_PATTERNS: readonly RegExp[] = [/^pm-[a-z0-9-]+$/]
-
-export const isCoordinator = (name: string): boolean =>
-  COORDINATOR_PATTERNS.some((pattern) => pattern.test(name))
-
-/**
- * Writers reserved for PM coordinators. `odd-apply` and `gentle-ai-worker` may be
- * dispatched only by `pm-odd` or `pm-systematic`; every other agent, including the
- * orchestrator and `planner`, must deny them. `gentle-ai-worker-local` is NOT
- * PM-only and stays dispatchable on the orchestrator route.
- *
- * This table is guard input for warning-only stage guidance. The authoritative
- * refusal is the permission layer in `global-config/opencode.json`; a routing
- * warning never substitutes for that deny.
- */
-export const PM_ONLY_WRITERS: readonly string[] = ["odd-apply", "gentle-ai-worker"]
-
-/** True when a writer is reserved for PM-coordinator dispatch. */
-export const isPmOnlyWriter = (name: string): boolean => PM_ONLY_WRITERS.includes(name)
-
 // Anchored on purpose: under deny-by-default a loose match would let a writer through.
 export const READ_ONLY_SPECIALIST_PATTERNS: readonly RegExp[] = [
   /^(?:explore|gentle-ai-explore|gentle-ai-verify|gentle-ai-verify-routine|gentle-ai-verify-lean|vision|architecture-strategist|spec-flow-analyzer|git-history-analyzer|issue-intelligence-analyst|pattern-recognition-specialist|deployment-verification-agent|repo-research-analyst|best-practices-researcher|framework-docs-researcher|learnings-researcher)$/,
@@ -68,9 +47,8 @@ export function stageMarkerNames(
 
 /**
  * Stage tables produce WARNING-only routing guidance (bootstrap/ordering). They
- * are not an authorization boundary: the authoritative refusal for PM-only
- * writers is the permission layer in `global-config/opencode.json`, which denies
- * `odd-apply` and `gentle-ai-worker` to every non-PM dispatcher.
+ * are not an authorization boundary: the authoritative refusal for a writer
+ * dispatch is the permission layer in `global-config/opencode.json`.
  */
 export const ROUTE_STAGES: Record<string, readonly RouteStage[]> = {
   "workflow-odd-secure": [
