@@ -1053,6 +1053,13 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   masters launched outside a dispatch until a broker restart.
 - **Threat model:** to be set at plan time (D41). Route: lean.
 
+### Q188. Pace-aware routing and Antigravity as an implementer (owner, 05/12/26)
+
+Owner 05/12/26: consider the time since the reset and the time to the next reset before choosing a pool; Antigravity
+should implement in equivalence to the Claude implementer. Owner approved before Q182 U3. Plan r1
+`docs/briefs/q188-plan.md` (route task `implement`, pace term, Tier 3 implementer mode with a `bwrap` test wrapper).
+Status 05/12/26: PLANNING (Opus check, Tier 3 independent draft ctx_159be7d040a9). Blocks Q182 U3.
+
 ### Q182. Make the lean route the deployed default (owner, 28/11/26)
 
 **Status 05/12/26: IN PROGRESS.** Plan r4 `docs/briefs/q182-plan.md`. Claude implementer (owner approved). Branch `feat/q182-lean-default`: U1a, U1b (Codex APPROVE r2), U2 (Codex r2 items fixed by Tier 2 rule, D43) at `d63780a`, 13 commits. Awaiting owner Deploy 1 (ff-merge, derive --apply, restart), then a smoke-test lean unit, then U3-U7. Deferred: WORKFLOW.md `ce:work` rows 140-142, 344 (U3).
