@@ -170,6 +170,14 @@ else
         else
           sed 's/^/   info: /' "$TMP_DIR/v2-runtime-config-notes"
         fi
+        # Q182 U1b: the writer-dispatcher allowlist, family pairs and retired-agent
+        # sweep run on V2 from the shared checker functions.
+        if "${JS_RUNTIME:-node}" "$VERIFY_MODULE_DIR/checkers/check-q182-v2.cjs" "$RUNTIME_CONFIG_FILE" \
+        "$FALLBACK_POLICY_SOURCE" "$VERIFY_MODULE_DIR/checkers/check-runtime-agents.cjs" "$DEBUG_AGENT_DIR"; then
+          :
+        else
+          fail "Q182_V2_POLICY_CHECK_FAILED"
+        fi
         skip "SECTION_9_RUNTIME_AGENT_CHECKER_NOT_RUN; the V1 checker is not V2-identity-safe (it rejects the -astra aliases and Systematic access mirrors derive-v2-config.py materialises, and entry erasure would hide identity-keyed grants); model/tool/GGA fallback coverage deferred to Q130"
       else
         if SYSTEMATIC_NODE_MODULES="$SYSTEMATIC_NODE_MODULES" "$JS_RUNTIME" "$RUNTIME_AGENT_CHECKER" \

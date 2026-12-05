@@ -1,0 +1,121 @@
+"""Q182 U1b: the V2 entry runs the writer, family and retired-name checks.
+
+``verify/checkers/check-q182-v2.cjs`` reads the shared functions from
+``check-runtime-agents.cjs`` and runs them on a V2 runtime config. Section 9
+calls it in the V2 branch. These tests run it on the source config with the
+shapes derive adds (an ``-astra`` alias and a Systematic access mirror) and
+prove that a planted writer leak, a late wildcard, a family clash and a retired
+name each fail with a stable code.
+
+Run: python3 -m unittest tests/test_q182_v2_policy_entry.py -v
+"""
+
+import copy
+import json
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+ENTRY = REPO / "verify" / "checkers" / "check-q182-v2.cjs"
+CHECKER = REPO / "verify" / "checkers" / "check-runtime-agents.cjs"
+CONFIG = REPO / "global-config" / "opencode.json"
+FALLBACK = REPO / "global-config" / "rate-limit-fallback.json"
+SECTION_9 = REPO / "verify" / "59-section-8-9-config-runtime.sh"
+
+
+def derived_shape():
+    """Return the source config with the agents derive adds on V2."""
+    config = json.loads(CONFIG.read_text(encoding="utf-8"))
+    agents = config["agent"]
+    agents["frontend-dev-premium-astra"] = copy.deepcopy(agents["frontend-dev-premium"])
+    agents["systematic-implementer"] = {"permission": {"sandbox_apply": "ask"}, "tools": {"sandbox_apply": True}}
+    return config
+
+
+class V2PolicyEntry(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.runtime = shutil.which("node") or shutil.which("bun")
+        if cls.runtime is None:
+            raise unittest.SkipTest("no JavaScript runtime found (node or bun)")
+
+    def run_entry(self, config, checker=CHECKER):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "opencode.json"
+            path.write_text(json.dumps(config), encoding="utf-8")
+            result = subprocess.run(
+                [self.runtime, str(ENTRY), str(path), str(FALLBACK), str(checker)],
+                capture_output=True, text=True, check=False,
+            )
+        failures = [line.strip()[3:].strip() for line in result.stderr.splitlines() if line.strip().startswith("!!")]
+        return result.returncode, failures
+
+    def test_derived_shape_passes(self):
+        code, failures = self.run_entry(derived_shape())
+        self.assertEqual((code, failures), (0, []))
+
+    def test_planted_glob_leak_fails(self):
+        config = derived_shape()
+        config["agent"]["vision"]["permission"]["task"]["gentle-*"] = "allow"
+        self.assertEqual(
+            self.run_entry(config),
+            (1, ["WRITER_DISPATCH_GLOB_GRANT_OUTSIDE_ALLOWLIST: vision.gentle-ai-worker"]),
+        )
+
+    def test_late_wildcard_on_the_astra_alias_fails(self):
+        config = derived_shape()
+        task = config["agent"]["frontend-dev-premium-astra"]["permission"]["task"]
+        task["*"] = task.pop("*")
+        self.assertEqual(
+            self.run_entry(config),
+            (1, [
+                "WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: frontend-dev-premium-astra.odd-apply",
+                "WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: frontend-dev-premium-astra.gentle-ai-worker",
+            ]),
+        )
+
+    def test_planted_family_clash_fails(self):
+        config = derived_shape()
+        config["agent"]["gentle-ai-verify-lean"]["model"] = config["agent"]["gentle-ai-worker"]["model"]
+        code, failures = self.run_entry(config)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(failures), 1)
+        self.assertTrue(failures[0].startswith("PRIMARY_REVIEW_SAME_FAMILY: configured gentle-ai-worker and gentle-ai-verify-lean"))
+
+    def test_planted_retired_name_fails(self):
+        source = CHECKER.read_text(encoding="utf-8")
+        self.assertEqual(source.count("\nconst RETIRED_AGENT_NAMES=[]\n"), 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            checker = Path(tmp) / "check-runtime-agents.cjs"
+            checker.write_text(
+                source.replace("\nconst RETIRED_AGENT_NAMES=[]\n", '\nconst RETIRED_AGENT_NAMES=["vision"]\n'),
+                encoding="utf-8",
+            )
+            self.assertEqual(self.run_entry(derived_shape(), checker), (1, [
+                "RETIRED_AGENT_PRESENT: config: vision",
+                "RETIRED_AGENT_PRESENT: fallback: vision",
+            ]))
+
+    def test_missing_shared_function_is_an_input_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checker = Path(tmp) / "check-runtime-agents.cjs"
+            checker.write_text(
+                CHECKER.read_text(encoding="utf-8").replace("function lastTaskRule(", "function renamedRule("),
+                encoding="utf-8",
+            )
+            code, failures = self.run_entry(derived_shape(), checker)
+        self.assertEqual(code, 2)
+        self.assertTrue(failures[0].startswith("Q182_V2_INPUT_INVALID"), failures)
+
+    def test_section_9_calls_the_entry_in_the_v2_branch(self):
+        text = SECTION_9.read_text(encoding="utf-8")
+        v2_branch = text[text.index('if [ "${OC_MAJOR:-0}" = "2" ]; then'):text.index("SECTION_9_RUNTIME_AGENT_CHECKER_NOT_RUN")]
+        self.assertIn('"$VERIFY_MODULE_DIR/checkers/check-q182-v2.cjs"', v2_branch)
+        self.assertIn('fail "Q182_V2_POLICY_CHECK_FAILED"', v2_branch)
+
+
+if __name__ == "__main__":
+    unittest.main()
