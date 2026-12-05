@@ -23,7 +23,7 @@ Out of scope: a hostile same-user process, enterprise adversaries, model prompt-
 2. The master dispatches one writer (`gentle-ai-worker`; `frontend-apply` for frontend work) directly. Fix cycles go to the same writer.
 3. The master dispatches `gentle-ai-verify-lean`.
 4. Tier 2 runs the host suite; Codex reviews the diff.
-5. Native review where the route requires it (unchanged). Owner commits, derives and restarts.
+5. Native review where the route requires it (unchanged). The orchestrator commits in the feature worktree through the ask-gated host_git_commit (owner approval); the owner merges to main, derives and restarts.
 
 ## What goes
 

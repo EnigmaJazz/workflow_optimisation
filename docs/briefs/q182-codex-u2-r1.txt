@@ -1,0 +1,8 @@
+Codex U2 r1 msg_fe55cc9cab60 (seq 1327): CHANGES REQUIRED, 5 blockers.
+B1 workflow-route still sends systematic work to workflow-systematic (Planner, ce:work, systematic-implementer). Accept.
+B2 ce:review listed as an alternative to gentle-ai-verify-lean; WORKFLOW.md 579-581 calls old verifier the default. Accept: lean mandatory, ce:review additive, old tiers PM-only.
+B3 correction resumes the original writer session; AGENTS.md 289-296 needs a fresh session after apply. Accept: same role, fresh Task session on the installed base.
+B4 frontend premium design lane delegates mutation itself. Accept: design result returns to the master, which dispatches frontend-apply and keeps the lean verify gate.
+B5 skill tells the orchestrator to commit. Reject (Tier 2): the ask-gated host_git_commit in the feature worktree is the existing contract; "owner commit" in the plan means the owner approves that commit and does the merge to main. Codex states it is not an approval bypass. Plan wording clarified.
+NB route-skill retired-name coverage in the prompt-source test: include, cheap.
+Fix after the U1b fix lands (same worktree). Then Codex U2 r2 (last round).
