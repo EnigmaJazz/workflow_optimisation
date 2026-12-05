@@ -33,7 +33,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "355ea9f7d56c0fbf4f9b8d8ef0f5c1d3e5b50be5e195e861f45b10730f087447"
+CURRENT_PROMPT_SHA256 = "f9f57ae5d46c1768f38f8646837efb9525df39c0cba07026fb9ecd9039de99cb"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -85,7 +85,7 @@ ALLOWED_RESIDUE = ()
 VALID_CLASSIFICATIONS = ("kept", "moved", "split", "superseded-by-base", "removed-by-design")
 STATIC_DIAGNOSTIC_SENTENCE = (
     "The FIRST verification pass runs on the SAME INITIAL candidate and includes the "
-    "required tests, `gentle-ai-verify-lean` or `ce:review`, the Tier 4 Codex diff review where "
+    "required tests, `gentle-ai-verify-lean` (plus `ce:review` when the route selects it), the Tier 4 Codex diff review where "
     "the unit's budget owes it, and `aft_inspect` or applicable static diagnostics for every "
     "changed path. All findings join the first correction batch. Running diagnostics for the "
     "first time only after correction is a process defect."
@@ -95,7 +95,9 @@ ADVISORY_BUDGET_TERMS = (
     "Finite verification budget",
     "six existing route classes",
     "zero `gentle-ai-verify-lean` Tasks",
-    "one `gentle-ai-verify-lean` pass on the installed candidate",
+    "one mandatory `gentle-ai-verify-lean` pass on the installed candidate",
+    "never replaces `gentle-ai-verify-lean`",
+    "fresh Task session of that same writer role on the installed base",
     "Tier 2 host suite",
     "Tier 4 Codex",
     "Generated inherits source",
@@ -358,6 +360,12 @@ def coordinator_rule_errors(text, surface):
 RETIRED_DISPATCH_RE = re.compile(
     r"pm-odd|pm-systematic|\bplanner\b|planner-evidence|advisor-|gentle-ai-verify(?!-lean)"
     r"|host_git_head|host_git_branch|host_task_mark|host_gate_verdict|pm-unit-brief"
+)
+
+
+ROUTE_SKILL_PATHS = tuple(
+    sorted((ROOT / "global-config" / "skills" / "workflow-route").rglob("*.md"))
+    + sorted((ROOT / "global-config" / "skills" / "workflow-odd-secure").rglob("*.md"))
 )
 
 
@@ -1084,6 +1092,22 @@ class CoordinatorSelectionRuleTests(unittest.TestCase):
                 self.assertEqual(retired_dispatch_errors(text, surface), [])
         planted = "intro\n" + RETIRED_COORDINATOR_RULE_PREFIX + " and more\n"
         self.assertTrue(retired_dispatch_errors(planted, "planted"), "positive control: planted rule must fail")
+
+    def test_route_skills_the_master_loads_send_no_work_to_retired_seats(self):
+        # Codex Q182 U2 r1 NB: the master also loads these route skills and references.
+        surfaces = {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8") for path in ROUTE_SKILL_PATHS}
+        self.assertGreaterEqual(len(surfaces), 4)
+        for surface, text in surfaces.items():
+            with self.subTest(surface=surface):
+                self.assertEqual(retired_dispatch_errors(text, surface), [])
+                self.assertNotIn("load `workflow-systematic`", text)
+                self.assertNotIn("`gentle-ai-verify-lean` or `ce:review`", text)
+                self.assertNotIn("resuming its Task session", text)
+        route = surfaces["global-config/skills/workflow-route/SKILL.md"]
+        for planted in ("dispatch `pm-systematic`", "use `planner-evidence`", "`advisor-spec-pre`", "`gentle-ai-verify-routine`"):
+            with self.subTest(planted=planted):
+                self.assertTrue(retired_dispatch_errors(route + "\n" + planted, "planted"),
+                                "positive control: %r must be detected" % planted)
 
     def test_assembled_prompt_sends_no_work_to_retired_seats_or_tools(self):
         assembled = run_assembler()

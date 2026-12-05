@@ -606,7 +606,7 @@ class VerificationBudgetContractTest(unittest.TestCase):
         # Q182 U2: the lean ODD skill states the lean first-pass sentence instead.
         lean = STATIC_DIAGNOSTIC_SENTENCE.replace("FIRST post-code verification", "FIRST verification").replace(
             "the post-code advisor or `ce:review`, the verifier where the budget owes one, ",
-            "`gentle-ai-verify-lean` or `ce:review`, ",
+            "`gentle-ai-verify-lean` (plus `ce:review` when the route selects it), ",
         ).replace("Tier 4 Codex spec/result review", "Tier 4 Codex diff review")
         self.assertIn(lean, self.odd_skill)
         self.assertNotIn(lean, self.odd_skill.replace("SAME INITIAL candidate", "later candidate"))
