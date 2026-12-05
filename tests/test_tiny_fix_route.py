@@ -88,7 +88,7 @@ def tiny_fix_writer_contract_gaps(workflow, config):
     """Return route/model-independence gaps for each tiny-fix dispatcher."""
     agents = config.get("agent", {})
     dispatchers = (
-        ("orchestrator", "gentle-orchestrator", "general"),
+        ("orchestrator", "gentle-orchestrator", "gentle-ai-worker"),  # Q182 U2: direct lean writer
         ("PM", "pm-odd", "odd-apply"),
     )
     gaps = []
