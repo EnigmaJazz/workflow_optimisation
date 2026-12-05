@@ -1097,6 +1097,7 @@ Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q1
 
 ### Q174. Q108 S0: staged START consent binding on the verified review-clone identity
 
+- **Owner 05/12/26:** start Q174 now, in parallel with Q178 (native review and merge still wait for Q178). Request sent to sandbox Tier 2 (orca-7f) with the S0 spec path, D41 threat model line and the verbatim consent line.
 - **Reconciled 28/11/26 (git-checked):** READY, NOT STARTED: Q167 and Q173 merged. Next: sandbox Tier 2.
 - **Status:** QUEUED (2026-11-21, workflow Tier 2 session, spec locked `01960c0`). Prerequisites: Q167 and Q173 merged and their commits recorded (spec "Ordering and delivery" 1). Runs before Q175 (shared files).
 - **Spec:** tracker `docs/specs/q108-daily-review-consent.md` section "S0" (binding). Summary: at `096549b`, `reserveConsentForReviewStart` accepts only canonical approved roots (`sdd-service.ts:497-520`), so a review on a review clone never reaches the morning consent. START, bound STATUS/capture and lineage use the verified `reviewClonePathFor` identity, prefix-committed, with no fallback to an ordinary root; CONSUMED records N.M, the ref and the commit; a failed binding returns no reservation and the post-Q173 caller emits its typed CONSENT_* refusal, never the interactive path. Budget ~375 authored lines.
