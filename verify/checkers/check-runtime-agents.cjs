@@ -679,27 +679,34 @@ for (const failure of pmSeatFailures(deployedAgents)) fail(failure)
 // A Go Luna fallback for OpenAI Luna does not create an independent reviewer.
 // Q182 (A7): the lean flow pairs are the writer against the lean verifier and
 // the orchestrator against the writer it dispatches directly.
-for (const [writer,reviewer] of [["gentle-ai-worker","gentle-ai-verify-lean"],["gentle-orchestrator","gentle-ai-worker"]]) {
-  for (const [surface,writerModel,reviewerModel] of [
-    ["configured",deployedAgents[writer]?.model,deployedAgents[reviewer]?.model],
-    ["runtime",readDebug(writer)?.model,readDebug(reviewer)?.model],
-  ]) {
-    if (!writerModel || !reviewerModel) {
-      // A configured pair agent that is missing fails instead of passing
-      // silently; a missing runtime model has its own probe error.
-      if (surface==="configured") fail(`PRIMARY_REVIEW_PAIR_AGENT_MISSING: ${writer} and ${reviewer}`)
-      continue
-    }
-    const writerFamily=modelFamily(writerModel), reviewerFamily=modelFamily(reviewerModel)
-    if (!writerFamily || !reviewerFamily) {
-      fail(`PRIMARY_REVIEW_FAMILY_UNKNOWN: ${surface} ${writer}=${show(normalizeModel(writerModel))}, ${reviewer}=${show(normalizeModel(reviewerModel))}`)
-    } else if (writerFamily===reviewerFamily) {
-      fail(`PRIMARY_REVIEW_SAME_FAMILY: ${surface} ${writer} and ${reviewer} both use ${writerFamily}`)
-    } else {
-      console.log(`   ok: ${surface} ${writer} (${writerFamily}) is reviewed by ${reviewer} (${reviewerFamily})`)
+// Shared with the V2 entry verify/checkers/check-q182-v2.cjs.
+function primaryReviewFamilyFailures(deployedAgents,readDebug) {
+  const failures=[]
+  const fail=(message)=>failures.push(message)
+  for (const [writer,reviewer] of [["gentle-ai-worker","gentle-ai-verify-lean"],["gentle-orchestrator","gentle-ai-worker"]]) {
+    for (const [surface,writerModel,reviewerModel] of [
+      ["configured",deployedAgents[writer]?.model,deployedAgents[reviewer]?.model],
+      ["runtime",readDebug(writer)?.model,readDebug(reviewer)?.model],
+    ]) {
+      if (!writerModel || !reviewerModel) {
+        // A configured pair agent that is missing fails instead of passing
+        // silently; a missing runtime model has its own probe error.
+        if (surface==="configured") fail(`PRIMARY_REVIEW_PAIR_AGENT_MISSING: ${writer} and ${reviewer}`)
+        continue
+      }
+      const writerFamily=modelFamily(writerModel), reviewerFamily=modelFamily(reviewerModel)
+      if (!writerFamily || !reviewerFamily) {
+        fail(`PRIMARY_REVIEW_FAMILY_UNKNOWN: ${surface} ${writer}=${show(normalizeModel(writerModel))}, ${reviewer}=${show(normalizeModel(reviewerModel))}`)
+      } else if (writerFamily===reviewerFamily) {
+        fail(`PRIMARY_REVIEW_SAME_FAMILY: ${surface} ${writer} and ${reviewer} both use ${writerFamily}`)
+      } else {
+        console.log(`   ok: ${surface} ${writer} (${writerFamily}) is reviewed by ${reviewer} (${reviewerFamily})`)
+      }
     }
   }
+  return failures
 }
+primaryReviewFamilyFailures(deployedAgents,readDebug).forEach(fail)
 
 for (const [lane,names,configuredModel] of [
   ["Gentle AI 4R",gga,(name)=>deployedAgents[name]?.model],
@@ -1487,6 +1494,16 @@ const WRITER_DISPATCH_ALLOWLIST={"odd-apply":WRITER_DISPATCHERS,"gentle-ai-worke
 // Grants that must stay: the orchestrator dispatches the writers directly (A5);
 // the PM grants stay until U3.
 const WRITER_REQUIRED_GRANTS={"gentle-orchestrator":["gentle-ai-worker","frontend-apply","frontend-apply-local"],"pm-odd":["odd-apply","gentle-ai-worker"],"pm-systematic":["gentle-ai-worker"]}
+// V2 permission rules: the last matching rule wins, "*" and globs included
+// (docs/upgrades/opencode-v2-operations.md, "Permission rules"). JSON key order
+// is rule order, so a "*" after an exact deny re-opens the target.
+function lastTaskRule(task,target) {
+  let rule
+  for (const [key,value] of Object.entries(task)) {
+    if (key===target || (key.includes("*") && wildcardMatch(target,key))) rule={key,value}
+  }
+  return rule
+}
 function writerDispatcherFailures(agents) {
   const failures=[]
   for (const [dispatcher,required] of Object.entries(WRITER_REQUIRED_GRANTS)) {
@@ -1496,7 +1513,7 @@ function writerDispatcherFailures(agents) {
       continue
     }
     for (const writer of required) {
-      if (task[writer]!=="allow") failures.push(`WRITER_DISPATCHER_GRANT_MISSING: ${dispatcher}.${writer}`)
+      if (lastTaskRule(task,writer)?.value!=="allow") failures.push(`WRITER_DISPATCHER_GRANT_MISSING: ${dispatcher}.${writer}`)
     }
   }
   for (const [name,agent] of Object.entries(agents??{})) {
@@ -1509,7 +1526,8 @@ function writerDispatcherFailures(agents) {
     const writers=Object.keys(WRITER_DISPATCH_ALLOWLIST).filter((writer)=>!WRITER_DISPATCH_ALLOWLIST[writer].includes(name))
     if (!writers.length) continue
     const task=agent.permission?.task
-    // An absent task map grants nothing, so it remains a legitimate pass.
+    // An absent task map passes: the source denies the task tool on those
+    // agents, and the Systematic access mirrors derive creates carry no task map.
     if (task===undefined) continue
     // SEC-1: null, arrays and non-string primitives are not task maps. A string
     // "allow"/"ask" is a wildcard grant; only the bare "deny" string passes.
@@ -1526,22 +1544,12 @@ function writerDispatcherFailures(agents) {
       continue
     }
     for (const writer of writers) {
-      const value=task[writer]
-      if (value!=="deny" && value!==false) {
-        if (value==="allow" || value==="ask") failures.push(`WRITER_DISPATCH_GRANTED_OUTSIDE_ALLOWLIST: ${name}.${writer}`)
-        else {
-          const wildcard=task["*"]
-          if (wildcard==="allow" || wildcard==="ask") failures.push(`WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: ${name}.${writer}`)
-        }
-      }
-      // SEC-2 / A1: a partial glob (for example "gentle-*") that matches the
-      // writer and grants allow/ask leaks, whatever the exact key says.
-      for (const key of Object.keys(task)) {
-        if (key==="*" || key===writer || !key.includes("*")) continue
-        if (!wildcardMatch(writer,key)) continue
-        const globValue=task[key]
-        if (globValue==="allow" || globValue==="ask") failures.push(`WRITER_DISPATCH_GLOB_GRANT_OUTSIDE_ALLOWLIST: ${name}.${writer}`)
-      }
+      // The effective rule is the last match: exact key, "*" or a glob such
+      // as "gentle-*" (A1). Only allow/ask on that rule is a grant.
+      const rule=lastTaskRule(task,writer)
+      if (!rule || (rule.value!=="allow" && rule.value!=="ask")) continue
+      const kind=rule.key===writer?"GRANTED":rule.key==="*"?"WILDCARD_GRANT":"GLOB_GRANT"
+      failures.push(`WRITER_DISPATCH_${kind}_OUTSIDE_ALLOWLIST: ${name}.${writer}`)
     }
   }
   return failures
@@ -1573,6 +1581,12 @@ function writerDispatcherFailures(agents) {
   expectPass({"synthetic-glob-deny":{permission:{task:{"*":"deny","gentle-*":"deny"}}}},"GLOB_DENY")
   expectPass({"synthetic-string-deny":{permission:{task:"deny"}},"synthetic-task-absent":{permission:{}}},"ABSENT_OR_DENY")
   expectPass({"synthetic-local":{permission:{task:{"gentle-ai-worker-local":"allow"}}}},"LOCAL_NON_MATCH")
+  // Rule order (V2 last match wins): "*" after the writer deny re-opens it.
+  expectFailure({"synthetic-late-wildcard":{permission:{task:{"odd-apply":"deny","gentle-ai-worker":"deny","*":"ask"}}}},"WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: synthetic-late-wildcard.gentle-ai-worker","LATE_WILDCARD")
+  expectFailure({"synthetic-late-allow":{permission:{task:{"gentle-ai-worker":"deny","*":"allow"}}}},"WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: synthetic-late-allow.gentle-ai-worker","LATE_ALLOW")
+  expectPass({"synthetic-early-wildcard":{permission:{task:{"*":"ask","odd-apply":"deny","gentle-ai-worker":"deny","frontend-apply":"deny","frontend-apply-local":"deny"}}}},"EARLY_WILDCARD")
+  expectPass({"synthetic-late-glob-deny":{permission:{task:{"gentle-*":"allow","gentle-ai-worker":"deny"}}}},"LATE_EXACT_DENY")
+  expectFailure({"gentle-orchestrator":{permission:{task:{"*":"ask","gentle-ai-worker":"allow","frontend-apply":"allow","frontend-apply-local":"allow","gentle-*":"deny"}}}},"WRITER_DISPATCHER_GRANT_MISSING: gentle-orchestrator.gentle-ai-worker","LATE_DENY_ON_REQUIRED")
 }
 // Q182 retired-agent sweep. Each Q182 unit adds the agent names it removes;
 // U7 runs the final all-name check. A name matches only as a whole agent name:

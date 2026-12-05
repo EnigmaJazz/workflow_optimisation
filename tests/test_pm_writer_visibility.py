@@ -12,6 +12,7 @@ Run: python3 -m unittest tests/test_pm_writer_visibility.py -v
 
 import copy
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -84,7 +85,12 @@ def effective_task(agent, target):
     task = (agent.get("permission") or {}).get("task")
     if not isinstance(task, dict):
         return "allow"
-    return task.get(target, task.get("*", "allow"))
+    # V2 rule order: the last matching rule wins, "*" and globs included.
+    effect = "allow"
+    for key, value in task.items():
+        if key == target or ("*" in key and re.fullmatch(".*".join(map(re.escape, key.split("*"))), target)):
+            effect = value
+    return effect
 
 
 def pm_writer_dispatch_failures(agents, writers=PM_ONLY_WRITERS, pms=WRITER_DISPATCHERS):
@@ -208,6 +214,16 @@ class PositiveControl(unittest.TestCase):
         agents["frontend-dev"]["permission"]["task"]["gentle-ai-worker"] = "allow"
         self.assertIn(
             "frontend-dev -> gentle-ai-worker: allow (no deny rule)",
+            pm_writer_dispatch_failures(agents),
+        )
+
+    def test_a_wildcard_after_the_writer_deny_is_reported(self):
+        agents = copy.deepcopy(load_agents())
+        self.assertEqual(effective_task(agents["frontend-dev-premium"], "gentle-ai-worker"), "deny")
+        task = agents["frontend-dev-premium"]["permission"]["task"]
+        task["*"] = task.pop("*")
+        self.assertIn(
+            "frontend-dev-premium -> gentle-ai-worker: ask (no deny rule)",
             pm_writer_dispatch_failures(agents),
         )
 

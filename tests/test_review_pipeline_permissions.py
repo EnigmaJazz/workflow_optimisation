@@ -438,6 +438,19 @@ control(3,()=>{
   const expected="WRITER_DISPATCH_GRANTED_OUTSIDE_ALLOWLIST: frontend-dev.gentle-ai-worker";
   assert(failures.length===1&&failures[0]===expected,`frontend lane scope control not isolated: ${JSON.stringify(failures)}`);
 });
+// V2 rule order: the last matching rule wins, so a "*" ask moved after the
+// writer denies re-opens both writers on frontend-dev-premium.
+control(3,()=>{
+  const mutated=cloneAgents();
+  const task=mutated["frontend-dev-premium"].permission.task;
+  const wildcard=task["*"];
+  assert(wildcard==="ask",`frontend-dev-premium wildcard changed: ${JSON.stringify(wildcard)}`);
+  delete task["*"];
+  task["*"]=wildcard;
+  const failures=writerDispatcherFailures(mutated);
+  const expected=["WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: frontend-dev-premium.odd-apply","WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: frontend-dev-premium.gentle-ai-worker"];
+  assert(JSON.stringify(failures)===JSON.stringify(expected),`late wildcard control not isolated: ${JSON.stringify(failures)}`);
+});
 control(3,()=>{
   const mutated=cloneAgents();
   mutated["pm-systematic"].permission.task["odd-apply"]="allow";
@@ -759,6 +772,7 @@ class ReviewPipelinePermissionTests(unittest.TestCase):
             "orchestratorBriefContractFailures",
             "coordinatorTaskGraphFailures",
             "writerDispatcherFailures",
+            "lastTaskRule",
             "wildcardMatch",
             "normalizeModel",
             "modelFamily",
@@ -915,10 +929,10 @@ console.log("extracted verifier assertions and positive controls passed");
         for marker in (
             "coverage-group-1-identity: 27 controls passed",
             "coverage-group-2-handoff: 8 controls passed",
-            "coverage-group-3-taskgraph: 79 controls passed",
+            "coverage-group-3-taskgraph: 80 controls passed",
             "coverage-group-4-family: 20 controls passed",
             "coverage-group-5-pmgeneral: 10 controls passed",
-            "coverage-total: 144 controls passed",
+            "coverage-total: 145 controls passed",
         ):
             self.assertIn(marker, result.stdout)
 

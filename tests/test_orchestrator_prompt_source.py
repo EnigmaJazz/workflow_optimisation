@@ -44,7 +44,8 @@ CURRENT_PROMPT_SHA256 = "355ea9f7d56c0fbf4f9b8d8ef0f5c1d3e5b50be5e195e861f45b107
 # Q181 (D41) added the threat-model line to the pm-odd and pm-systematic prompts.
 # Q180 added the lean-route verifier seat, its two dispatcher grants, and the frontend-dev-premium deny.
 # Q182 U1b (A5) granted the orchestrator gentle-ai-worker, frontend-apply and frontend-apply-local.
-NONPROMPT_CONFIG_SHA256 = "4494307631fff5f2d1248260ac6bb92d0aabed9bc58f29f98c8eb333486c6e38"
+# Q182 U1b r1 (Codex): the digest keeps key order, so a task-map reorder moves the pin.
+NONPROMPT_CONFIG_SHA256 = "2211d0b48e3a9fadc1fdbf01ff35661e9b040c9558d76aa74b45b01031388c92"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",
@@ -1106,20 +1107,30 @@ class CoordinatorSelectionRuleTests(unittest.TestCase):
     def test_nonprompt_config_tree_matches_the_pinned_digest(self):
         tree = json.loads(CONFIG.read_text(encoding="utf-8"))
         del tree["agent"]["gentle-orchestrator"]["prompt"]
-        serialised = json.dumps(tree, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-        digest = hashlib.sha256(serialised.encode("utf-8")).hexdigest()
+        # Key order is kept: V2 permission rules are ordered (last match wins),
+        # so a reorder of a task map is a policy change and must move the pin.
+        def tree_digest(value):
+            serialised = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+            return hashlib.sha256(serialised.encode("utf-8")).hexdigest()
+
+        digest = tree_digest(tree)
         self.assertEqual(digest, NONPROMPT_CONFIG_SHA256,
                          "nonprompt config tree must match its pinned sha256: observed %s" % digest)
 
         mutated_tree = copy.deepcopy(tree)
         mutated_tree["agent"]["explore"]["permission"]["edit"] = "allow"
-        mutated_serialised = json.dumps(
-            mutated_tree, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-        )
-        mutated_digest = hashlib.sha256(mutated_serialised.encode("utf-8")).hexdigest()
         self.assertNotEqual(
-            mutated_digest, digest,
+            tree_digest(mutated_tree), digest,
             "positive control: changing a nested deny permission must change the digest",
+        )
+
+        reordered_tree = copy.deepcopy(tree)
+        task = reordered_tree["agent"]["frontend-dev-premium"]["permission"]["task"]
+        task["*"] = task.pop("*")
+        self.assertEqual(reordered_tree, tree, "reorder control must keep the same rules")
+        self.assertNotEqual(
+            tree_digest(reordered_tree), digest,
+            "positive control: moving a task-map wildcard after the writer denies must change the digest",
         )
 
 

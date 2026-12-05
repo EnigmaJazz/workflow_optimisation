@@ -127,11 +127,10 @@ def forbidden_task_allows(data, pms=PM_NAMES):
 
 
 def pm_only_writer_denials(data, dispatchers=PM_ONLY_DENIED_NON_PMS):
-    """Return (dispatcher, writer, reason) for each missing deny or wildcard leak.
+    """Return (dispatcher, writer, reason) for each writer the dispatcher does not deny.
 
-    An explicit ``deny`` passes even when the task map has a permissive
-    wildcard. A permissive explicit value fails, and an absent writer key fails
-    when ``*`` is ``allow``/``ask``; otherwise the deny is simply missing.
+    V2 rule order applies: the last matching rule (exact key, ``*`` or glob)
+    decides. A deny that a later ``*`` ``allow``/``ask`` follows is a leak.
     """
     failures = []
     for name in dispatchers:
@@ -145,14 +144,13 @@ def pm_only_writer_denials(data, dispatchers=PM_ONLY_DENIED_NON_PMS):
             failures.append((name, "*", "permission.task block is absent or not an object"))
             continue
         for writer in PM_ONLY_WRITERS:
-            value = task.get(writer)
-            if value == "deny":
+            rule = last_task_rule(task, writer)
+            if rule is None or rule[1] not in (ALLOW, "ask"):
                 continue
-            wildcard = task.get("*")
-            if value in (ALLOW, "ask"):
-                failures.append((name, writer, f"explicit {value!r} must be denied"))
-            elif wildcard in (ALLOW, "ask"):
-                failures.append((name, writer, f"wildcard {wildcard!r} leaks the PM-only writer"))
+            if rule[0] == writer:
+                failures.append((name, writer, f"explicit {rule[1]!r} must be denied"))
+            else:
+                failures.append((name, writer, f"wildcard {rule[0]!r} {rule[1]!r} leaks the PM-only writer"))
     return failures
 
 
@@ -199,12 +197,24 @@ def writer_allowed_dispatchers(writer):
     return WRITER_DISPATCHERS
 
 
+def last_task_rule(task, target):
+    """Return the (key, value) of the last rule matching TARGET, or None.
+
+    V2 permission rules: the last matching rule wins, ``*`` and globs included,
+    and JSON key order is rule order.
+    """
+    rule = None
+    for key, value in task.items():
+        if key == target or ("*" in key and _glob_matches(target, key)):
+            rule = (key, value)
+    return rule
+
+
 def writer_dispatch_leaks(data):
     """Return (agent, writer, reason) for every writer grant outside the allowlist.
 
-    An exact ``allow``/``ask`` leaks. A ``*`` ``allow``/``ask`` leaks unless the
-    exact key denies. Any other glob that matches the writer leaks on
-    ``allow``/``ask``, whatever the exact key says.
+    The effective rule for each writer is the last matching rule; ``allow`` or
+    ``ask`` on it leaks, whether it is the exact key, ``*`` or a glob.
     """
     leaks = []
     for name, agent in data.get("agent", {}).items():
@@ -215,16 +225,11 @@ def writer_dispatch_leaks(data):
         for writer in PM_ONLY_WRITERS + FRONTEND_WRITERS:
             if name in writer_allowed_dispatchers(writer):
                 continue
-            value = task.get(writer)
-            if value in (ALLOW, "ask"):
-                leaks.append((name, writer, f"explicit {value!r}"))
-            elif value != "deny" and task.get("*") in (ALLOW, "ask"):
-                leaks.append((name, writer, f"wildcard {task.get('*')!r}"))
-            for key, glob_value in task.items():
-                if key in ("*", writer) or "*" not in key or not _glob_matches(writer, key):
-                    continue
-                if glob_value in (ALLOW, "ask"):
-                    leaks.append((name, writer, f"glob {key!r} {glob_value!r}"))
+            rule = last_task_rule(task, writer)
+            if rule is None or rule[1] not in (ALLOW, "ask"):
+                continue
+            kind = "explicit" if rule[0] == writer else "wildcard" if rule[0] == "*" else "glob"
+            leaks.append((name, writer, f"{kind} {rule[0]!r} {rule[1]!r}"))
     return leaks
 
 
@@ -234,9 +239,9 @@ def orchestrator_writer_gaps(data):
     if not isinstance(task, dict):
         return [("gentle-orchestrator", "*", "permission.task block is absent or not an object")]
     return [
-        ("gentle-orchestrator", writer, task.get(writer))
+        ("gentle-orchestrator", writer, (last_task_rule(task, writer) or (None, None))[1])
         for writer in ORCHESTRATOR_REQUIRED_WRITER_ALLOW
-        if task.get(writer) != ALLOW
+        if (last_task_rule(task, writer) or (None, None))[1] != ALLOW
     ]
 
 
@@ -415,6 +420,25 @@ class PositiveControl(unittest.TestCase):
             [(name, writer) for name, writer, _ in writer_dispatch_leaks(data)],
             [("frontend-dev", "gentle-ai-worker")],
         )
+
+    def test_wildcard_after_the_writer_deny_leaks(self):
+        # V2 last match wins: the current order passes, a late "*" ask or allow fails.
+        data = self._deny_map()
+        self.assertEqual(writer_dispatch_leaks(data), [])
+        for value in ("ask", ALLOW):
+            with self.subTest(value=value):
+                reordered = self._deny_map()
+                task = reordered["agent"]["frontend-dev-premium"]["permission"]["task"]
+                del task["*"]
+                task["*"] = value
+                self.assertEqual(
+                    [(name, writer) for name, writer, _ in writer_dispatch_leaks(reordered)],
+                    [("frontend-dev-premium", "odd-apply"), ("frontend-dev-premium", "gentle-ai-worker")],
+                )
+                self.assertEqual(
+                    [(name, writer) for name, writer, _ in pm_only_writer_denials(reordered, ("frontend-dev-premium",))],
+                    [("frontend-dev-premium", "odd-apply"), ("frontend-dev-premium", "gentle-ai-worker")],
+                )
 
     def test_orchestrator_writer_downgrade_is_reported(self):
         data = {"agent": {"gentle-orchestrator": {"permission": {"task": {
