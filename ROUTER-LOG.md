@@ -342,3 +342,4 @@ D40 direct-route rows (Tier 2 or Codex implementing on the host) write `<class> 
 | 05/12/26 | Q188 U2 Codex r2 + U3 Codex r1 | ctx_469b7c7adafe | U2 APPROVE; U3 CHANGES REQUIRED (3 blockers accepted: host test exception, U4 probe path, merge authority text) |
 | 05/12/26 | Q188 U3 Codex r2 | ctx_4ebf60406ec4 | APPROVE |
 | 05/12/26 | Q188 U5 Codex r1 (ctx_27be0dfec179, msg_3e50e82d6daf) | APPROVE; 2 non-blocking (db_swap help check skipped with class; timeout test draft mode only) |
+| 05/12/26 | Q182 U3 Codex r1 (ctx_63fc869f1576, msg_2e9cc4ebece6) | CHANGES REQUIRED: B1 da7a68f fails digest pin alone (squash); B2 guard still writes .agent and skill-* markers |
