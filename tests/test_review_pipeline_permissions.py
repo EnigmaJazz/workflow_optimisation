@@ -396,32 +396,50 @@ for(const leaf of leafAgents){
     assert(failures.length===1&&failures[0]===expected,`leaf dispatch control not isolated: ${leaf} => ${JSON.stringify(failures)}`);
   });
 }
-// PM-only writer dispatch: only pm-odd/pm-systematic may grant odd-apply and
-// gentle-ai-worker; a non-PM explicit allow or a permissive wildcard is a leak.
-control(3,()=>{assert(pmOnlyWriterDispatchFailures(agents).length===0,`real PM-only writer config rejected: ${JSON.stringify(pmOnlyWriterDispatchFailures(agents))}`);});
+// Q182 U1b writer-dispatcher allowlist: only the listed dispatchers may grant a
+// writer; an explicit allow, a permissive wildcard or a matching glob elsewhere leaks.
+control(3,()=>{assert(writerDispatcherFailures(agents).length===0,`real writer-dispatcher config rejected: ${JSON.stringify(writerDispatcherFailures(agents))}`);});
+for(const writer of ["odd-apply","gentle-ai-worker","frontend-apply","frontend-apply-local"]){
+  control(3,()=>{
+    const mutated=cloneAgents();
+    mutated["synthetic-dispatcher"]={permission:{task:{"*":"deny",[writer]:"allow"}}};
+    const failures=writerDispatcherFailures(mutated);
+    const expected=`WRITER_DISPATCH_GRANTED_OUTSIDE_ALLOWLIST: synthetic-dispatcher.${writer}`;
+    assert(failures.length===1&&failures[0]===expected,`explicit allow control not isolated: ${writer} => ${JSON.stringify(failures)}`);
+  });
+}
 for(const writer of ["odd-apply","gentle-ai-worker"]){
   control(3,()=>{
     const mutated=cloneAgents();
-    mutated["gentle-orchestrator"].permission.task[writer]="allow";
-    const failures=pmOnlyWriterDispatchFailures(mutated);
-    const expected=`PM_ONLY_WRITER_GRANTED_OUTSIDE_PM: gentle-orchestrator.${writer}`;
-    assert(failures.length===1&&failures[0]===expected,`non-PM explicit allow control not isolated: ${writer} => ${JSON.stringify(failures)}`);
-  });
-  control(3,()=>{
-    const mutated=cloneAgents();
-    delete mutated["gentle-orchestrator"].permission.task[writer];
-    const failures=pmOnlyWriterDispatchFailures(mutated);
-    const expected=`PM_ONLY_WRITER_WILDCARD_GRANT_OUTSIDE_PM: gentle-orchestrator.${writer}`;
+    mutated["synthetic-wildcard"]={permission:{task:{"*":"ask","frontend-apply":"deny","frontend-apply-local":"deny",[writer==="odd-apply"?"gentle-ai-worker":"odd-apply"]:"deny"}}};
+    const failures=writerDispatcherFailures(mutated);
+    const expected=`WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: synthetic-wildcard.${writer}`;
     assert(failures.length===1&&failures[0]===expected,`wildcard leak control not isolated: ${writer} => ${JSON.stringify(failures)}`);
   });
   control(3,()=>{
     const mutated=cloneAgents();
     mutated["pm-odd"].permission.task[writer]="deny";
-    const failures=pmOnlyWriterDispatchFailures(mutated);
-    const expected=`PM_ONLY_WRITER_PM_GRANT_MISSING: pm-odd.${writer}`;
+    const failures=writerDispatcherFailures(mutated);
+    const expected=`WRITER_DISPATCHER_GRANT_MISSING: pm-odd.${writer}`;
     assert(failures.length===1&&failures[0]===expected,`PM grant removal control not isolated: ${writer} => ${JSON.stringify(failures)}`);
   });
 }
+for(const writer of ["gentle-ai-worker","frontend-apply","frontend-apply-local"]){
+  control(3,()=>{
+    const mutated=cloneAgents();
+    mutated["gentle-orchestrator"].permission.task[writer]="deny";
+    const failures=writerDispatcherFailures(mutated);
+    const expected=`WRITER_DISPATCHER_GRANT_MISSING: gentle-orchestrator.${writer}`;
+    assert(failures.length===1&&failures[0]===expected,`orchestrator grant removal control not isolated: ${writer} => ${JSON.stringify(failures)}`);
+  });
+}
+control(3,()=>{
+  const mutated=cloneAgents();
+  mutated["frontend-dev"].permission.task["gentle-ai-worker"]="allow";
+  const failures=writerDispatcherFailures(mutated);
+  const expected="WRITER_DISPATCH_GRANTED_OUTSIDE_ALLOWLIST: frontend-dev.gentle-ai-worker";
+  assert(failures.length===1&&failures[0]===expected,`frontend lane scope control not isolated: ${JSON.stringify(failures)}`);
+});
 control(3,()=>{
   const mutated=cloneAgents();
   mutated["pm-systematic"].permission.task["odd-apply"]="allow";
@@ -429,7 +447,7 @@ control(3,()=>{
   const expected="PM_TASK_GRANT_UNDECLARED: pm-systematic.odd-apply";
   assert(failures.length===1&&failures[0]===expected,`pm-systematic odd-apply control not isolated: ${JSON.stringify(failures)}`);
 });
-// SEC-1: malformed non-PM entries and task maps fail closed instead of being
+// SEC-1: malformed entries and task maps fail closed instead of being
 // skipped; an absent map still passes because it grants nothing.
 for(const [label,entry] of [
   ["scalar","allow"],
@@ -439,8 +457,8 @@ for(const [label,entry] of [
   control(3,()=>{
     const mutated=cloneAgents();
     mutated["synthetic-malformed-agent"]=entry;
-    const failures=pmOnlyWriterDispatchFailures(mutated);
-    const expected="PM_ONLY_WRITER_AGENT_MALFORMED: synthetic-malformed-agent";
+    const failures=writerDispatcherFailures(mutated);
+    const expected="WRITER_DISPATCH_AGENT_MALFORMED: synthetic-malformed-agent";
     assert(failures.length===1&&failures[0]===expected,`malformed agent ${label} control not isolated: ${JSON.stringify(failures)}`);
   });
 }
@@ -453,71 +471,78 @@ for(const [label,task] of [
   control(3,()=>{
     const mutated=cloneAgents();
     mutated["synthetic-malformed-task"]={permission:{task}};
-    const failures=pmOnlyWriterDispatchFailures(mutated);
-    const expected="PM_ONLY_WRITER_TASK_MAP_MALFORMED: synthetic-malformed-task";
+    const failures=writerDispatcherFailures(mutated);
+    const expected="WRITER_DISPATCH_TASK_MAP_MALFORMED: synthetic-malformed-task";
     assert(failures.length===1&&failures[0]===expected,`malformed task ${label} control not isolated: ${JSON.stringify(failures)}`);
   });
 }
 control(3,()=>{
   const mutated=cloneAgents();
   mutated["synthetic-absent-task"]={permission:{}};
-  const failures=pmOnlyWriterDispatchFailures(mutated);
+  const failures=writerDispatcherFailures(mutated);
   assert(failures.length===0,`absent task map control rejected: ${JSON.stringify(failures)}`);
 });
-for(const writer of ["odd-apply","gentle-ai-worker"]){
+for(const writer of ["odd-apply","gentle-ai-worker","frontend-apply","frontend-apply-local"]){
   control(3,()=>{
     const mutated=cloneAgents();
     mutated["synthetic-string-allow"]={permission:{task:"allow"}};
-    const failures=pmOnlyWriterDispatchFailures(mutated);
-    const expected=`PM_ONLY_WRITER_WILDCARD_GRANT_OUTSIDE_PM: synthetic-string-allow.${writer}`;
+    const failures=writerDispatcherFailures(mutated);
+    const expected=`WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: synthetic-string-allow.${writer}`;
     assert(failures.includes(expected),`string allow control missed ${expected}: ${JSON.stringify(failures)}`);
   });
 }
 control(3,()=>{
   const mutated=cloneAgents();
   mutated["synthetic-string-deny"]={permission:{task:"deny"}};
-  const failures=pmOnlyWriterDispatchFailures(mutated);
+  const failures=writerDispatcherFailures(mutated);
   assert(failures.length===0,`string deny control rejected: ${JSON.stringify(failures)}`);
 });
 control(3,()=>{
   const mutated=cloneAgents();
   mutated["synthetic-string-bogus"]={permission:{task:"grant-everything"}};
-  const failures=pmOnlyWriterDispatchFailures(mutated);
-  const expected="PM_ONLY_WRITER_TASK_MAP_MALFORMED: synthetic-string-bogus";
+  const failures=writerDispatcherFailures(mutated);
+  const expected="WRITER_DISPATCH_TASK_MAP_MALFORMED: synthetic-string-bogus";
   assert(failures.length===1&&failures[0]===expected,`string bogus control not isolated: ${JSON.stringify(failures)}`);
 });
 // SEC-2: partial glob grants leak; exact and glob denies pass; the local worker
-// is not a PM-only writer.
+// is not a guarded writer. A1: "gentle-*" next to an exact deny still leaks.
 control(3,()=>{
   const mutated=cloneAgents();
   mutated["synthetic-glob-leak"]={permission:{task:{"*":"deny","odd-*":"allow"}}};
-  const failures=pmOnlyWriterDispatchFailures(mutated);
-  const expected="PM_ONLY_WRITER_GLOB_GRANT_OUTSIDE_PM: synthetic-glob-leak.odd-apply";
+  const failures=writerDispatcherFailures(mutated);
+  const expected="WRITER_DISPATCH_GLOB_GRANT_OUTSIDE_ALLOWLIST: synthetic-glob-leak.odd-apply";
   assert(failures.length===1&&failures[0]===expected,`glob leak control not isolated: ${JSON.stringify(failures)}`);
 });
 control(3,()=>{
   const mutated=cloneAgents();
   mutated["synthetic-glob-ask"]={permission:{task:{"gentle-ai-*":"ask"}}};
-  const failures=pmOnlyWriterDispatchFailures(mutated);
-  const expected="PM_ONLY_WRITER_GLOB_GRANT_OUTSIDE_PM: synthetic-glob-ask.gentle-ai-worker";
+  const failures=writerDispatcherFailures(mutated);
+  const expected="WRITER_DISPATCH_GLOB_GRANT_OUTSIDE_ALLOWLIST: synthetic-glob-ask.gentle-ai-worker";
   assert(failures.length===1&&failures[0]===expected,`glob ask control not isolated: ${JSON.stringify(failures)}`);
 });
 control(3,()=>{
   const mutated=cloneAgents();
+  mutated["synthetic-gentle-glob"]={permission:{task:{"*":"deny","gentle-ai-worker":"deny","gentle-*":"allow"}}};
+  const failures=writerDispatcherFailures(mutated);
+  const expected="WRITER_DISPATCH_GLOB_GRANT_OUTSIDE_ALLOWLIST: synthetic-gentle-glob.gentle-ai-worker";
+  assert(failures.length===1&&failures[0]===expected,`gentle glob leak control not isolated: ${JSON.stringify(failures)}`);
+});
+control(3,()=>{
+  const mutated=cloneAgents();
   mutated["synthetic-glob-deny"]={permission:{task:{"*":"deny","odd-*":"deny"}}};
-  const failures=pmOnlyWriterDispatchFailures(mutated);
+  const failures=writerDispatcherFailures(mutated);
   assert(failures.length===0,`glob deny control rejected: ${JSON.stringify(failures)}`);
 });
 control(3,()=>{
   const mutated=cloneAgents();
   mutated["synthetic-exact-deny"]={permission:{task:{"*":"deny","odd-apply":"deny"}}};
-  const failures=pmOnlyWriterDispatchFailures(mutated);
+  const failures=writerDispatcherFailures(mutated);
   assert(failures.length===0,`exact deny control rejected: ${JSON.stringify(failures)}`);
 });
 control(3,()=>{
   const mutated=cloneAgents();
   mutated["synthetic-local"]={permission:{task:{"gentle-ai-worker-local":"allow"}}};
-  const failures=pmOnlyWriterDispatchFailures(mutated);
+  const failures=writerDispatcherFailures(mutated);
   assert(failures.length===0&&!failures.some((failure)=>failure.includes("synthetic-local")),`local worker non-match control rejected: ${JSON.stringify(failures)}`);
 });
 console.log(`coverage-group-3-taskgraph: ${coverageCounts[3]} controls passed`);
@@ -726,7 +751,7 @@ class ReviewPipelinePermissionTests(unittest.TestCase):
             "pmGeneralDispatchFailures",
             "pmIdentityFailures",
             "coordinatorTaskGraphFailures",
-            "pmOnlyWriterDispatchFailures",
+            "writerDispatcherFailures",
             "wildcardMatch",
             "normalizeModel",
             "modelFamily",
@@ -749,7 +774,7 @@ class ReviewPipelinePermissionTests(unittest.TestCase):
                 self.fail(f"unterminated verifier function: {name}")
         declarations = "\n".join(
             extract_declaration(self.verifier, name)
-            for name in ("pmAgents", "coordinatorAgents", "PM_ONLY_WRITERS")
+            for name in ("pmAgents", "coordinatorAgents", "WRITER_DISPATCHERS", "FRONTEND_LANE", "WRITER_DISPATCH_ALLOWLIST", "WRITER_REQUIRED_GRANTS")
         )
         self.assertIn(
             'const coordinatorAgents=["gentle-orchestrator",...pmAgents]',
@@ -885,10 +910,10 @@ console.log("extracted verifier assertions and positive controls passed");
         for marker in (
             "coverage-group-1-identity: 27 controls passed",
             "coverage-group-2-handoff: 8 controls passed",
-            "coverage-group-3-taskgraph: 70 controls passed",
+            "coverage-group-3-taskgraph: 79 controls passed",
             "coverage-group-4-family: 18 controls passed",
             "coverage-group-5-pmgeneral: 10 controls passed",
-            "coverage-total: 133 controls passed",
+            "coverage-total: 142 controls passed",
         ):
             self.assertIn(marker, result.stdout)
 

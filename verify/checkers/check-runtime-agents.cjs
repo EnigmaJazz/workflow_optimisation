@@ -1462,136 +1462,108 @@ function pmIdentityFailures(agents,handoff) {
   if (typeof orchestratorPrompt!=="string" || !orchestratorPrompt.includes("pm-unit-brief/v1") || !orchestratorPrompt.includes("docs/specs/pm-handoff.md")) failures.push("ORCHESTRATOR_BRIEF_CONTRACT_POINTER_MISSING")
   return failures
 }
-// PM-only writer dispatch: `odd-apply` and `gentle-ai-worker` may be dispatched
-// only by the two PM coordinators. The permission layer is the refusal; the
-// routing guard only warns. Local-worker dispatch is never PM-only.
-const PM_ONLY_WRITERS=["odd-apply","gentle-ai-worker"]
-function pmOnlyWriterDispatchFailures(agents) {
+// Q182 U1b writer-dispatcher allowlist (replaces the PM-only writer check). A
+// writer may be granted (allow/ask by exact key, "*" or a matching glob) only by
+// an agent on its dispatcher list. The permission layer is the refusal; the
+// routing guard only warns; the sandbox broker gates still apply to the writer.
+// The PM entries are temporary (r3 B1): U3 removes them with the PM grants.
+// Local-worker dispatch is not covered. The list follows coordinatorAgents, so
+// U3 narrows it to the orchestrator when it narrows that set.
+const WRITER_DISPATCHERS=[...coordinatorAgents]
+// derive-v2-config.py adds the `frontend-dev-premium-astra` alias with its base
+// agent's task map, so the derived V2 config carries the lane under both names.
+const FRONTEND_LANE=["frontend-dev","frontend-dev-premium","frontend-dev-premium-astra"]
+const WRITER_DISPATCH_ALLOWLIST={"odd-apply":WRITER_DISPATCHERS,"gentle-ai-worker":WRITER_DISPATCHERS,"frontend-apply":[...WRITER_DISPATCHERS,...FRONTEND_LANE],"frontend-apply-local":[...WRITER_DISPATCHERS,...FRONTEND_LANE]}
+// Grants that must stay: the orchestrator dispatches the writers directly (A5);
+// the PM grants stay until U3.
+const WRITER_REQUIRED_GRANTS={"gentle-orchestrator":["gentle-ai-worker","frontend-apply","frontend-apply-local"],"pm-odd":["odd-apply","gentle-ai-worker"],"pm-systematic":["gentle-ai-worker"]}
+function writerDispatcherFailures(agents) {
   const failures=[]
-  const taskOf=(name)=>agents?.[name]?.permission?.task
-  const pmRequired={"pm-odd":["odd-apply","gentle-ai-worker"],"pm-systematic":["gentle-ai-worker"]}
-  for (const [pm,required] of Object.entries(pmRequired)) {
-    const task=taskOf(pm)
+  for (const [dispatcher,required] of Object.entries(WRITER_REQUIRED_GRANTS)) {
+    const task=agents?.[dispatcher]?.permission?.task
     if (!task || typeof task!=="object" || Array.isArray(task)) {
-      failures.push(`PM_ONLY_WRITER_PM_TASK_MAP_MISSING: ${pm}`)
+      failures.push(`WRITER_DISPATCHER_TASK_MAP_MISSING: ${dispatcher}`)
       continue
     }
     for (const writer of required) {
-      if (task[writer]!=="allow") failures.push(`PM_ONLY_WRITER_PM_GRANT_MISSING: ${pm}.${writer}`)
+      if (task[writer]!=="allow") failures.push(`WRITER_DISPATCHER_GRANT_MISSING: ${dispatcher}.${writer}`)
     }
   }
   for (const [name,agent] of Object.entries(agents??{})) {
-    if (pmAgents.includes(name)) continue
-    // SEC-1: a non-PM entry that is not a non-null object cannot carry a task
-    // map. Fail closed instead of letting optional chaining skip it silently.
+    // SEC-1: an entry that is not a non-null object cannot carry a task map.
+    // Fail closed instead of letting optional chaining skip it silently.
     if (!agent || typeof agent!=="object" || Array.isArray(agent)) {
-      failures.push(`PM_ONLY_WRITER_AGENT_MALFORMED: ${name}`)
+      failures.push(`WRITER_DISPATCH_AGENT_MALFORMED: ${name}`)
       continue
     }
+    const writers=Object.keys(WRITER_DISPATCH_ALLOWLIST).filter((writer)=>!WRITER_DISPATCH_ALLOWLIST[writer].includes(name))
+    if (!writers.length) continue
     const task=agent.permission?.task
     // An absent task map grants nothing, so it remains a legitimate pass.
     if (task===undefined) continue
     // SEC-1: null, arrays and non-string primitives are not task maps. A string
-    // keeps the historical allow/ask wildcard-leak detection. Only the bare
-    // "deny" string is a legitimate pass; every other string fails closed
-    // instead of being silently tolerated.
+    // "allow"/"ask" is a wildcard grant; only the bare "deny" string passes.
     if (task===null || typeof task!=="object" || Array.isArray(task)) {
       if (typeof task==="string") {
         if (task==="allow" || task==="ask") {
-          for (const writer of PM_ONLY_WRITERS) failures.push(`PM_ONLY_WRITER_WILDCARD_GRANT_OUTSIDE_PM: ${name}.${writer}`)
+          for (const writer of writers) failures.push(`WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: ${name}.${writer}`)
         } else if (task!=="deny") {
-          failures.push(`PM_ONLY_WRITER_TASK_MAP_MALFORMED: ${name}`)
+          failures.push(`WRITER_DISPATCH_TASK_MAP_MALFORMED: ${name}`)
         }
         continue
       }
-      failures.push(`PM_ONLY_WRITER_TASK_MAP_MALFORMED: ${name}`)
+      failures.push(`WRITER_DISPATCH_TASK_MAP_MALFORMED: ${name}`)
       continue
     }
-    for (const writer of PM_ONLY_WRITERS) {
+    for (const writer of writers) {
       const value=task[writer]
       if (value!=="deny" && value!==false) {
-        if (value==="allow" || value==="ask") failures.push(`PM_ONLY_WRITER_GRANTED_OUTSIDE_PM: ${name}.${writer}`)
+        if (value==="allow" || value==="ask") failures.push(`WRITER_DISPATCH_GRANTED_OUTSIDE_ALLOWLIST: ${name}.${writer}`)
         else {
           const wildcard=task["*"]
-          if (wildcard==="allow" || wildcard==="ask") failures.push(`PM_ONLY_WRITER_WILDCARD_GRANT_OUTSIDE_PM: ${name}.${writer}`)
+          if (wildcard==="allow" || wildcard==="ask") failures.push(`WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: ${name}.${writer}`)
         }
       }
-      // SEC-2: partial globs are a leak surface separate from the exact key and
-      // the "*" fallback above. Any other key containing "*" that glob-matches
-      // this writer and grants allow/ask fails. "*" itself stays covered by the
-      // existing wildcard check; this covers patterns like "odd-*".
+      // SEC-2 / A1: a partial glob (for example "gentle-*") that matches the
+      // writer and grants allow/ask leaks, whatever the exact key says.
       for (const key of Object.keys(task)) {
         if (key==="*" || key===writer || !key.includes("*")) continue
         if (!wildcardMatch(writer,key)) continue
         const globValue=task[key]
-        if (globValue==="allow" || globValue==="ask") failures.push(`PM_ONLY_WRITER_GLOB_GRANT_OUTSIDE_PM: ${name}.${writer}`)
+        if (globValue==="allow" || globValue==="ask") failures.push(`WRITER_DISPATCH_GLOB_GRANT_OUTSIDE_ALLOWLIST: ${name}.${writer}`)
       }
     }
   }
   return failures
 }
-const pmOnlyWriterAllowProbe=pmOnlyWriterDispatchFailures({
-  "pm-odd":{permission:{task:{"*":"deny","odd-apply":"allow","gentle-ai-worker":"allow"}}},
-  "pm-systematic":{permission:{task:{"*":"deny","gentle-ai-worker":"allow"}}},
-  "synthetic-allow":{permission:{task:{"odd-apply":"allow"}}},
-  "synthetic-wildcard":{permission:{task:{"*":"ask"}}},
-  "synthetic-deny":{permission:{task:{"*":"ask","odd-apply":"deny","gentle-ai-worker":"deny"}}},
-})
-if (!pmOnlyWriterAllowProbe.includes("PM_ONLY_WRITER_GRANTED_OUTSIDE_PM: synthetic-allow.odd-apply")) fail("PM_ONLY_WRITER_ALLOW_POSITIVE_CONTROL_FAILED")
-if (!pmOnlyWriterAllowProbe.includes("PM_ONLY_WRITER_WILDCARD_GRANT_OUTSIDE_PM: synthetic-wildcard.gentle-ai-worker")) fail("PM_ONLY_WRITER_WILDCARD_POSITIVE_CONTROL_FAILED")
-if (pmOnlyWriterAllowProbe.some((failure)=>failure.includes("synthetic-deny"))) fail("PM_ONLY_WRITER_DENY_POSITIVE_CONTROL_FAILED")
-const pmOnlyWriterMissingProbe=pmOnlyWriterDispatchFailures({
-  "pm-odd":{permission:{task:{"*":"deny","gentle-ai-worker":"allow"}}},
-  "pm-systematic":{permission:{task:{"*":"deny","gentle-ai-worker":"allow"}}},
-})
-if (!pmOnlyWriterMissingProbe.includes("PM_ONLY_WRITER_PM_GRANT_MISSING: pm-odd.odd-apply")) fail("PM_ONLY_WRITER_PM_GRANT_POSITIVE_CONTROL_FAILED")
-// SEC-1 positive controls: malformed non-PM shapes must fail closed, and an
-// absent task map must still pass because it grants nothing.
-const pmOnlyWriterMalformedProbe=pmOnlyWriterDispatchFailures({
-  "pm-odd":{permission:{task:{"*":"deny","odd-apply":"allow","gentle-ai-worker":"allow"}}},
-  "pm-systematic":{permission:{task:{"*":"deny","gentle-ai-worker":"allow"}}},
-  "synthetic-agent-scalar":"allow",
-  "synthetic-agent-array":[],
-  "synthetic-task-null":{permission:{task:null}},
-  "synthetic-task-array":{permission:{task:[]}},
-  "synthetic-task-number":{permission:{task:7}},
-  "synthetic-task-absent":{permission:{}},
-})
-for (const name of ["synthetic-agent-scalar","synthetic-agent-array"]) {
-  if (!pmOnlyWriterMalformedProbe.includes(`PM_ONLY_WRITER_AGENT_MALFORMED: ${name}`)) fail(`PM_ONLY_WRITER_AGENT_MALFORMED_POSITIVE_CONTROL_FAILED: ${name}`)
+{
+  // Positive controls: each planted leak must fail; legitimate shapes pass.
+  const base=()=>({
+    "gentle-orchestrator":{permission:{task:{"*":"ask","odd-apply":"deny","gentle-ai-worker":"allow","frontend-apply":"allow","frontend-apply-local":"allow"}}},
+    "pm-odd":{permission:{task:{"*":"deny","odd-apply":"allow","gentle-ai-worker":"allow"}}},
+    "pm-systematic":{permission:{task:{"*":"deny","gentle-ai-worker":"allow","frontend-apply":"allow"}}},
+    "frontend-dev":{permission:{task:{"*":"deny","frontend-apply":"allow","frontend-apply-local":"allow"}}},
+    "frontend-dev-premium-astra":{permission:{task:{"*":"ask","odd-apply":"deny","gentle-ai-worker":"deny","frontend-apply":"allow","frontend-apply-local":"allow"}}},
+  })
+  const probe=(extra)=>writerDispatcherFailures({...base(),...extra})
+  const expectFailure=(extra,expected,label)=>{ if (!probe(extra).includes(expected)) fail(`WRITER_DISPATCH_${label}_POSITIVE_CONTROL_FAILED`) }
+  const expectPass=(extra,label)=>{ const failures=probe(extra); if (failures.length) fail(`WRITER_DISPATCH_${label}_POSITIVE_CONTROL_FAILED: ${JSON.stringify(failures)}`) }
+  expectPass({},"BASELINE")
+  expectFailure({"synthetic-allow":{permission:{task:{"odd-apply":"allow"}}}},"WRITER_DISPATCH_GRANTED_OUTSIDE_ALLOWLIST: synthetic-allow.odd-apply","ALLOW")
+  expectFailure({"synthetic-wildcard":{permission:{task:{"*":"allow"}}}},"WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: synthetic-wildcard.gentle-ai-worker","WILDCARD")
+  expectFailure({"synthetic-glob":{permission:{task:{"*":"deny","gentle-ai-worker":"deny","gentle-*":"allow"}}}},"WRITER_DISPATCH_GLOB_GRANT_OUTSIDE_ALLOWLIST: synthetic-glob.gentle-ai-worker","GLOB_LEAK")
+  expectFailure({"synthetic-frontend-glob":{permission:{task:{"frontend-*":"ask"}}}},"WRITER_DISPATCH_GLOB_GRANT_OUTSIDE_ALLOWLIST: synthetic-frontend-glob.frontend-apply","GLOB_ASK")
+  expectFailure({"frontend-dev":{permission:{task:{"*":"deny","gentle-ai-worker":"allow"}}}},"WRITER_DISPATCH_GRANTED_OUTSIDE_ALLOWLIST: frontend-dev.gentle-ai-worker","FRONTEND_LANE_SCOPE")
+  expectFailure({"gentle-orchestrator":{permission:{task:{"*":"ask"}}}},"WRITER_DISPATCHER_GRANT_MISSING: gentle-orchestrator.gentle-ai-worker","ORCHESTRATOR_GRANT")
+  expectFailure({"pm-odd":{permission:{task:{"*":"deny","gentle-ai-worker":"allow"}}}},"WRITER_DISPATCHER_GRANT_MISSING: pm-odd.odd-apply","PM_GRANT")
+  expectFailure({"synthetic-agent-array":[]},"WRITER_DISPATCH_AGENT_MALFORMED: synthetic-agent-array","AGENT_MALFORMED")
+  expectFailure({"synthetic-task-null":{permission:{task:null}}},"WRITER_DISPATCH_TASK_MAP_MALFORMED: synthetic-task-null","TASK_MAP_MALFORMED")
+  expectFailure({"synthetic-string-allow":{permission:{task:"allow"}}},"WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: synthetic-string-allow.frontend-apply-local","STRING_ALLOW")
+  expectPass({"synthetic-deny":{permission:{task:{"*":"ask","odd-apply":"deny","gentle-ai-worker":"deny","frontend-apply":"deny","frontend-apply-local":"deny"}}}},"EXACT_DENY")
+  expectPass({"synthetic-glob-deny":{permission:{task:{"*":"deny","gentle-*":"deny"}}}},"GLOB_DENY")
+  expectPass({"synthetic-string-deny":{permission:{task:"deny"}},"synthetic-task-absent":{permission:{}}},"ABSENT_OR_DENY")
+  expectPass({"synthetic-local":{permission:{task:{"gentle-ai-worker-local":"allow"}}}},"LOCAL_NON_MATCH")
 }
-for (const name of ["synthetic-task-null","synthetic-task-array","synthetic-task-number"]) {
-  if (!pmOnlyWriterMalformedProbe.includes(`PM_ONLY_WRITER_TASK_MAP_MALFORMED: ${name}`)) fail(`PM_ONLY_WRITER_TASK_MAP_MALFORMED_POSITIVE_CONTROL_FAILED: ${name}`)
-}
-if (pmOnlyWriterMalformedProbe.some((failure)=>failure.includes("synthetic-task-absent"))) fail("PM_ONLY_WRITER_ABSENT_TASK_MAP_POSITIVE_CONTROL_FAILED")
-const pmOnlyWriterStringProbe=pmOnlyWriterDispatchFailures({
-  "pm-odd":{permission:{task:{"*":"deny","odd-apply":"allow","gentle-ai-worker":"allow"}}},
-  "pm-systematic":{permission:{task:{"*":"deny","gentle-ai-worker":"allow"}}},
-  "synthetic-string-allow":{permission:{task:"allow"}},
-  "synthetic-string-deny":{permission:{task:"deny"}},
-  "synthetic-string-bogus":{permission:{task:"grant-everything"}},
-})
-for (const writer of PM_ONLY_WRITERS) {
-  if (!pmOnlyWriterStringProbe.includes(`PM_ONLY_WRITER_WILDCARD_GRANT_OUTSIDE_PM: synthetic-string-allow.${writer}`)) fail(`PM_ONLY_WRITER_STRING_ALLOW_POSITIVE_CONTROL_FAILED: ${writer}`)
-}
-if (pmOnlyWriterStringProbe.some((failure)=>failure.includes("synthetic-string-deny"))) fail("PM_ONLY_WRITER_STRING_DENY_POSITIVE_CONTROL_FAILED")
-if (!pmOnlyWriterStringProbe.includes("PM_ONLY_WRITER_TASK_MAP_MALFORMED: synthetic-string-bogus")) fail("PM_ONLY_WRITER_STRING_BOGUS_POSITIVE_CONTROL_FAILED")
-// SEC-2 positive controls: exact and glob denies pass; a partial glob allow/ask
-// leaks; and the local worker is not a PM-only writer.
-const pmOnlyWriterGlobProbe=pmOnlyWriterDispatchFailures({
-  "pm-odd":{permission:{task:{"*":"deny","odd-apply":"allow","gentle-ai-worker":"allow"}}},
-  "pm-systematic":{permission:{task:{"*":"deny","gentle-ai-worker":"allow"}}},
-  "synthetic-exact-deny":{permission:{task:{"*":"deny","odd-apply":"deny"}}},
-  "synthetic-glob-deny":{permission:{task:{"*":"deny","odd-*":"deny"}}},
-  "synthetic-glob-leak":{permission:{task:{"*":"deny","odd-*":"allow"}}},
-  "synthetic-glob-ask":{permission:{task:{"gentle-ai-*":"ask"}}},
-  "synthetic-local":{permission:{task:{"gentle-ai-worker-local":"allow"}}},
-})
-if (!pmOnlyWriterGlobProbe.includes("PM_ONLY_WRITER_GLOB_GRANT_OUTSIDE_PM: synthetic-glob-leak.odd-apply")) fail("PM_ONLY_WRITER_GLOB_LEAK_POSITIVE_CONTROL_FAILED")
-if (!pmOnlyWriterGlobProbe.includes("PM_ONLY_WRITER_GLOB_GRANT_OUTSIDE_PM: synthetic-glob-ask.gentle-ai-worker")) fail("PM_ONLY_WRITER_GLOB_ASK_POSITIVE_CONTROL_FAILED")
-if (pmOnlyWriterGlobProbe.some((failure)=>failure.includes("synthetic-exact-deny"))) fail("PM_ONLY_WRITER_GLOB_EXACT_DENY_POSITIVE_CONTROL_FAILED")
-if (pmOnlyWriterGlobProbe.some((failure)=>failure.includes("synthetic-glob-deny"))) fail("PM_ONLY_WRITER_GLOB_DENY_POSITIVE_CONTROL_FAILED")
-if (pmOnlyWriterGlobProbe.some((failure)=>failure.includes("synthetic-local"))) fail("PM_ONLY_WRITER_LOCAL_NON_MATCH_POSITIVE_CONTROL_FAILED")
 {
   let handoffText=""
   if (!workspaceRootAvailable) fail("PM_HANDOFF_CONTRACT_UNREADABLE: workspace root unavailable")
@@ -1601,7 +1573,7 @@ if (pmOnlyWriterGlobProbe.some((failure)=>failure.includes("synthetic-local"))) 
   }
   for (const failure of pmIdentityFailures(deployedAgents,handoffText)) fail(failure)
   for (const failure of coordinatorTaskGraphFailures(deployedAgents)) fail(failure)
-  for (const failure of pmOnlyWriterDispatchFailures(deployedAgents)) fail(failure)
+  for (const failure of writerDispatcherFailures(deployedAgents)) fail(failure)
   for (const failure of promptBudgetFailures(deployedAgents)) fail(failure)
 }
 function coordinatorTaskGraphFailures(agents) {

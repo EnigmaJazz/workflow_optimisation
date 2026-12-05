@@ -3,8 +3,9 @@
 ``hidden: true`` keeps an agent out of the runtime delegation catalog, so a PM
 that holds ``permission.task.<name> = "allow"`` still cannot dispatch that agent.
 The visibility fix must not widen dispatch to anyone else: this module also pins
-that every non-PM task-capable agent resolves ``odd-apply`` and ``gentle-ai-worker``
-to ``deny``.
+that every task-capable agent outside the Q182 U1b writer-dispatcher allowlist
+resolves ``odd-apply`` and ``gentle-ai-worker`` to ``deny``, and that every agent
+outside the allowlist and the frontend lane resolves the frontend writers to ``deny``.
 
 Run: python3 -m unittest tests/test_pm_writer_visibility.py -v
 """
@@ -19,6 +20,12 @@ CONFIG_PATH = REPO / "global-config" / "opencode.json"
 
 PM_NAMES = ("pm-odd", "pm-systematic")
 PM_ONLY_WRITERS = ("odd-apply", "gentle-ai-worker")
+FRONTEND_WRITERS = ("frontend-apply", "frontend-apply-local")
+# Q182 U1b: the orchestrator dispatches the writers directly. The PM entries
+# are temporary (r3 B1) and leave with the PM grants in U3.
+WRITER_DISPATCHERS = ("gentle-orchestrator", *PM_NAMES)
+# The derived V2 config adds the `-astra` alias of the premium frontend lane.
+FRONTEND_LANE = ("frontend-dev", "frontend-dev-premium", "frontend-dev-premium-astra")
 
 # Task-map targets the runtime supplies outside this config (Systematic plugin
 # agents and the generated ``-astra`` alias), so they carry no ``hidden`` key here.
@@ -43,12 +50,14 @@ PM_WRITERS = {
     ),
 }
 
-# Pre-existing orchestrator task rules for the ODD writers. The visibility fix
-# must not move them; ``gentle-ai-worker-local`` is an existing allow, not a new grant.
+# Orchestrator task rules for the writers. Q182 U1b (A5) grants the direct
+# writers; ``odd-apply`` stays denied until U6 retires it.
 ORCHESTRATOR_TASK_RULES = {
     "odd-apply": "deny",
-    "gentle-ai-worker": "deny",
+    "gentle-ai-worker": "allow",
     "gentle-ai-worker-local": "allow",
+    "frontend-apply": "allow",
+    "frontend-apply-local": "allow",
 }
 
 # Unhiding a writer must not hand the orchestrator any mutation surface.
@@ -78,8 +87,8 @@ def effective_task(agent, target):
     return task.get(target, task.get("*", "allow"))
 
 
-def pm_writer_dispatch_failures(agents, writers=PM_ONLY_WRITERS, pms=PM_NAMES):
-    """Return ``"<agent> -> <writer>: <effect>"`` for every non-PM task-capable grant."""
+def pm_writer_dispatch_failures(agents, writers=PM_ONLY_WRITERS, pms=WRITER_DISPATCHERS):
+    """Return ``"<agent> -> <writer>: <effect>"`` for every grant outside ``pms``."""
     failures = []
     for name, agent in agents.items():
         if name in pms:
@@ -140,8 +149,12 @@ class RealConfig(unittest.TestCase):
         for tool in ORCHESTRATOR_MUTATION_DENIES:
             self.assertEqual(permission.get(tool), "deny", tool)
 
-    def test_no_non_pm_task_capable_agent_can_dispatch_a_pm_only_writer(self):
+    def test_no_task_capable_agent_outside_the_allowlist_can_dispatch_a_writer(self):
         self.assertEqual(pm_writer_dispatch_failures(self.agents), [])
+        self.assertEqual(
+            pm_writer_dispatch_failures(self.agents, FRONTEND_WRITERS, WRITER_DISPATCHERS + FRONTEND_LANE),
+            [],
+        )
 
 
 class PositiveControl(unittest.TestCase):
@@ -187,6 +200,14 @@ class PositiveControl(unittest.TestCase):
         del agents["frontend-dev"]["permission"]["task"]["*"]
         self.assertIn(
             "frontend-dev -> odd-apply: allow (no deny rule)",
+            pm_writer_dispatch_failures(agents),
+        )
+
+    def test_frontend_lane_cannot_dispatch_the_direct_writers(self):
+        agents = copy.deepcopy(load_agents())
+        agents["frontend-dev"]["permission"]["task"]["gentle-ai-worker"] = "allow"
+        self.assertIn(
+            "frontend-dev -> gentle-ai-worker: allow (no deny rule)",
             pm_writer_dispatch_failures(agents),
         )
 

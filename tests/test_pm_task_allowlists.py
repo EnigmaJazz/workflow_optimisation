@@ -15,6 +15,7 @@ Run: python3 -m unittest tests/test_pm_task_allowlists.py -v
 """
 
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -51,11 +52,17 @@ ALLOW = "allow"
 # the required-lane check above only looks for missing or downgraded keys.
 FORBIDDEN_TASK_ALLOW = ("general",)
 
-# PM-only writers: only the two PM coordinators may dispatch these. The
-# orchestrator and Planner must hold an explicit deny; a permissive task
-# wildcard does not substitute for it.
+# Q182 U1b writer-dispatcher allowlist: a writer may be granted only by an
+# agent on its dispatcher list. The PM entries are temporary (r3 B1) and leave
+# with the PM grants in U3. Frontend writers may also come from the frontend lane.
 PM_ONLY_WRITERS = ("odd-apply", "gentle-ai-worker")
-PM_ONLY_DENIED_NON_PMS = ("gentle-orchestrator", "planner")
+FRONTEND_WRITERS = ("frontend-apply", "frontend-apply-local")
+WRITER_DISPATCHERS = ("gentle-orchestrator", "pm-odd", "pm-systematic")
+# The derived V2 config adds the `-astra` alias of the premium frontend lane.
+FRONTEND_LANE = ("frontend-dev", "frontend-dev-premium", "frontend-dev-premium-astra")
+PM_ONLY_DENIED_NON_PMS = ("planner",)
+# A5: the orchestrator dispatches the writers directly, with no PM hop.
+ORCHESTRATOR_REQUIRED_WRITER_ALLOW = ("gentle-ai-worker", "frontend-apply", "frontend-apply-local")
 PM_REQUIRED_PM_ONLY_ALLOW = {
     "pm-odd": ("odd-apply", "gentle-ai-worker"),
     "pm-systematic": ("gentle-ai-worker",),
@@ -180,6 +187,59 @@ def pm_only_writer_forbidden_pm_grants(data, forbidden=None):
     return failures
 
 
+def _glob_matches(value, pattern):
+    """Return True when the task-map glob PATTERN matches VALUE (``*`` only)."""
+    return re.fullmatch(".*".join(re.escape(part) for part in pattern.split("*")), value) is not None
+
+
+def writer_allowed_dispatchers(writer):
+    """Return the agents that may grant WRITER under the allowlist."""
+    if writer in FRONTEND_WRITERS:
+        return WRITER_DISPATCHERS + FRONTEND_LANE
+    return WRITER_DISPATCHERS
+
+
+def writer_dispatch_leaks(data):
+    """Return (agent, writer, reason) for every writer grant outside the allowlist.
+
+    An exact ``allow``/``ask`` leaks. A ``*`` ``allow``/``ask`` leaks unless the
+    exact key denies. Any other glob that matches the writer leaks on
+    ``allow``/``ask``, whatever the exact key says.
+    """
+    leaks = []
+    for name, agent in data.get("agent", {}).items():
+        permission = agent.get("permission") if isinstance(agent, dict) else None
+        task = permission.get("task") if isinstance(permission, dict) else None
+        if not isinstance(task, dict):
+            continue
+        for writer in PM_ONLY_WRITERS + FRONTEND_WRITERS:
+            if name in writer_allowed_dispatchers(writer):
+                continue
+            value = task.get(writer)
+            if value in (ALLOW, "ask"):
+                leaks.append((name, writer, f"explicit {value!r}"))
+            elif value != "deny" and task.get("*") in (ALLOW, "ask"):
+                leaks.append((name, writer, f"wildcard {task.get('*')!r}"))
+            for key, glob_value in task.items():
+                if key in ("*", writer) or "*" not in key or not _glob_matches(writer, key):
+                    continue
+                if glob_value in (ALLOW, "ask"):
+                    leaks.append((name, writer, f"glob {key!r} {glob_value!r}"))
+    return leaks
+
+
+def orchestrator_writer_gaps(data):
+    """Return (orchestrator, writer, observed) for each writer it cannot dispatch."""
+    task = data.get("agent", {}).get("gentle-orchestrator", {}).get("permission", {}).get("task")
+    if not isinstance(task, dict):
+        return [("gentle-orchestrator", "*", "permission.task block is absent or not an object")]
+    return [
+        ("gentle-orchestrator", writer, task.get(writer))
+        for writer in ORCHESTRATOR_REQUIRED_WRITER_ALLOW
+        if task.get(writer) != ALLOW
+    ]
+
+
 def local_writer_missing_allows(data, dispatchers=LOCAL_WRITER_DISPATCHERS):
     """Return (dispatcher, local_writer, reason) when the local writer is not allowed."""
     gaps = []
@@ -219,9 +279,17 @@ class RealConfig(unittest.TestCase):
         forbidden = forbidden_task_allows(self.data)
         self.assertEqual(forbidden, [], f"PM forbidden task lanes: {forbidden}")
 
-    def test_orchestrator_and_planner_deny_pm_only_writers(self):
+    def test_planner_denies_pm_only_writers(self):
         failures = pm_only_writer_denials(self.data)
-        self.assertEqual(failures, [], f"non-PM dispatchers must deny PM-only writers: {failures}")
+        self.assertEqual(failures, [], f"non-dispatchers must deny the writers: {failures}")
+
+    def test_no_writer_grant_outside_the_dispatcher_allowlist(self):
+        leaks = writer_dispatch_leaks(self.data)
+        self.assertEqual(leaks, [], f"writer grant outside the allowlist: {leaks}")
+
+    def test_orchestrator_dispatches_the_writers_directly(self):
+        gaps = orchestrator_writer_gaps(self.data)
+        self.assertEqual(gaps, [], f"orchestrator writer grants missing: {gaps}")
 
     def test_pms_grant_their_required_pm_only_writers(self):
         gaps = pm_only_writer_pm_grants(self.data)
@@ -298,7 +366,7 @@ class PositiveControl(unittest.TestCase):
     def _deny_map():
         return {
             "agent": {
-                "gentle-orchestrator": {
+                "frontend-dev-premium": {
                     "permission": {"task": {"*": "ask", "odd-apply": "deny", "gentle-ai-worker": "deny"}}
                 },
                 "planner": {
@@ -309,14 +377,51 @@ class PositiveControl(unittest.TestCase):
 
     def test_deny_removed_wildcard_leak_is_reported(self):
         data = self._deny_map()
-        self.assertEqual(pm_only_writer_denials(data), [])
-        del data["agent"]["gentle-orchestrator"]["permission"]["task"]["odd-apply"]
-        failures = pm_only_writer_denials(data)
+        dispatchers = ("frontend-dev-premium", "planner")
+        self.assertEqual(pm_only_writer_denials(data, dispatchers), [])
+        del data["agent"]["frontend-dev-premium"]["permission"]["task"]["odd-apply"]
+        failures = pm_only_writer_denials(data, dispatchers)
         self.assertEqual(
             [(name, writer) for name, writer, _ in failures],
-            [("gentle-orchestrator", "odd-apply")],
+            [("frontend-dev-premium", "odd-apply")],
         )
         self.assertIn("wildcard", failures[0][2])
+
+    def test_planted_wildcard_on_non_allowlisted_agent_leaks(self):
+        # A1 glob-leak positive control: "*" allow on a non-allowlisted agent.
+        data = self._deny_map()
+        self.assertEqual(writer_dispatch_leaks(data), [])
+        data["agent"]["planner"]["permission"]["task"] = {"*": ALLOW}
+        leaks = writer_dispatch_leaks(data)
+        self.assertEqual(
+            sorted((name, writer) for name, writer, _ in leaks),
+            sorted(("planner", writer) for writer in PM_ONLY_WRITERS + FRONTEND_WRITERS),
+        )
+
+    def test_planted_partial_glob_on_non_allowlisted_agent_leaks(self):
+        # A1 glob-leak positive control: "gentle-*" allow, even next to an exact deny.
+        data = self._deny_map()
+        data["agent"]["planner"]["permission"]["task"]["gentle-*"] = ALLOW
+        leaks = writer_dispatch_leaks(data)
+        self.assertEqual([(name, writer) for name, writer, _ in leaks], [("planner", "gentle-ai-worker")])
+        self.assertIn("glob", leaks[0][2])
+
+    def test_frontend_lane_may_grant_only_frontend_writers(self):
+        data = {"agent": {"frontend-dev": {"permission": {"task": {
+            "*": "deny", "frontend-apply": ALLOW, "frontend-apply-local": ALLOW}}}}}
+        self.assertEqual(writer_dispatch_leaks(data), [])
+        data["agent"]["frontend-dev"]["permission"]["task"]["gentle-ai-worker"] = ALLOW
+        self.assertEqual(
+            [(name, writer) for name, writer, _ in writer_dispatch_leaks(data)],
+            [("frontend-dev", "gentle-ai-worker")],
+        )
+
+    def test_orchestrator_writer_downgrade_is_reported(self):
+        data = {"agent": {"gentle-orchestrator": {"permission": {"task": {
+            writer: ALLOW for writer in ORCHESTRATOR_REQUIRED_WRITER_ALLOW}}}}}
+        self.assertEqual(orchestrator_writer_gaps(data), [])
+        data["agent"]["gentle-orchestrator"]["permission"]["task"]["gentle-ai-worker"] = "deny"
+        self.assertEqual(orchestrator_writer_gaps(data), [("gentle-orchestrator", "gentle-ai-worker", "deny")])
 
     def test_non_pm_explicit_allow_is_reported(self):
         data = self._deny_map()
