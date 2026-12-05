@@ -19,6 +19,12 @@ Out of scope: a hostile same-user process; a deliberately malicious model; promp
 
 **Risk:** high (Tier 3 hook is a permission guard; routing changes which agent writes code).
 
+## Owner decision O1 (05/12/26)
+
+Owner approved Antigravity as an implementer: Tier 2 answers "Allow once" only for file edits inside its
+`tier3-impl-*` worktree and the pinned test wrapper; never "Always Allow"; Antigravity does not commit or push;
+no production implement dispatch until the U4 hook check passes and the owner confirms.
+
 ## r4 changes (Codex plan review r2, msg_b39745ca00a1, `docs/briefs/q188-plan-codex-r2.txt`; final, D43)
 
 Round 2 was the last Codex round (D43). Tier 2 accepts both blockers and closes them here, without a third round.
