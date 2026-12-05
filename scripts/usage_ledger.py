@@ -1631,8 +1631,8 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     home = os.path.expanduser
 
-    def cmd(name, fn, **defaults):
-        s = sub.add_parser(name)
+    def cmd(name, fn, aliases=(), **defaults):
+        s = sub.add_parser(name, aliases=aliases)
         s.set_defaults(fn=fn)
         for flag, default in defaults.items():
             s.add_argument("--" + flag.replace("_", "-"), default=default)
@@ -1664,7 +1664,7 @@ def main(argv=None):
     r.add_argument("--stage", default=None,
                    help="filter stage; proxy-only compatibility alias for agent")
     r.add_argument("--window-hours", type=float, default=5)
-    cmd("check", check, now=None).add_argument("--config", required=True)
+    cmd("check", check, aliases=("status",), now=None).add_argument("--config", required=True)
     s = cmd("route", route, now=None)
     s.add_argument("--config", required=True)
     s.add_argument("--task", default="question", help="question (default), plan or implement")

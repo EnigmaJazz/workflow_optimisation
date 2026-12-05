@@ -452,6 +452,29 @@ class Check(Case):
         example = SCRIPT.with_name("usage-ledger.example.json")
         self.run_cli("check", "--config", example, "--now", self.NOW)
 
+    def test_status_alias_matches_check(self):
+        cfg = self.config(**self.CFG, quota_thresholds={"claude": {"5h": QuotaCheck.T}})
+        for tokens, pct, expect in ((100, 20, 0), (700, 20, 1), (900, 95, 2)):
+            self.db.unlink(missing_ok=True)
+            self.record("claude", "2", "2026-11-04T10:00:00Z", input=str(tokens))
+            c = sqlite3.connect(self.db)
+            try:
+                c.execute("insert into quota values ('s','claude','5h','2026-11-04T11:00:00Z',?,null,null)", (pct,))
+                c.commit()
+            finally:
+                c.close()
+            want = self.run_proc("check", "--config", cfg, "--now", self.NOW)
+            got = self.run_proc("status", "--config", cfg, "--now", self.NOW)
+            self.assertEqual(want.returncode, expect, want.stdout + want.stderr)
+            self.assertEqual(got.returncode, want.returncode, got.stdout + got.stderr)
+            self.assertEqual(got.stdout, want.stdout)
+        bad_cfg = self.config(thresholds={"x": {"unit": "usd"}})
+        want_bad = self.run_proc("check", "--config", bad_cfg, "--now", self.NOW)
+        got_bad = self.run_proc("status", "--config", bad_cfg, "--now", self.NOW)
+        self.assertEqual((want_bad.returncode, got_bad.returncode), (3, 3))
+        unknown = self.run_proc("statuz", "--config", cfg, "--now", self.NOW)
+        self.assertEqual(unknown.returncode, 2, unknown.stdout + unknown.stderr)
+
 
 class QuotaCheck(Case):
     NOW = "2026-12-04T12:00:00Z"
