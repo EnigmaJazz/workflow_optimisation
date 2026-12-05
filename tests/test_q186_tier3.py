@@ -422,6 +422,19 @@ class HookTools(HookBase):
         # the summary is never interpreted: a forbidden command stays denied whatever it says
         self.deny(self.run_hook(self.payload("run_command", {"CommandLine": "rm -rf x", "toolSummary": "pwd"})))
 
+    def test_run_command_accepts_notification_timeout_only_as_non_negative_int(self):
+        # Q188 U5: Antigravity sends NotificationTimeoutSeconds on normal commands.
+        for ok in (0, 30):
+            with self.subTest(ok=ok):
+                self.allow(self.run_hook(self.payload("run_command", {
+                    "CommandLine": "pwd", "NotificationTimeoutSeconds": ok})))
+        for bad in (True, "30", -1, 1.5):
+            with self.subTest(bad=bad):
+                self.deny(self.run_hook(self.payload("run_command", {
+                    "CommandLine": "pwd", "NotificationTimeoutSeconds": bad})))
+        self.deny(self.run_hook(self.payload("run_command", {
+            "CommandLine": "rm -rf x", "NotificationTimeoutSeconds": 30})))
+
     def test_write_file_uses_path_and_only_the_exact_draft(self):
         self.allow(self.tool("write_file", {"Path": str(self.draft), "Content": "x"}))
         for target in (str(self.wt / "a.txt"), str(self.wt / "new.txt"), str(self.drafts / "sibling.md"),

@@ -1,6 +1,7 @@
 """scripts/opencode-v2-db-swap.sh: put the V1 history into the V2 database, dry run first (queue Q46, cutover step 4)."""
 import json
 import os
+import shutil
 import sqlite3
 import stat
 import subprocess
@@ -10,6 +11,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "scripts" / "opencode-v2-db-swap.sh"
+# The script needs the sqlite3 command-line tool. Some environments (for example the Tier 3 test sandbox,
+# whose PATH is /usr/local/bin:/usr/bin:/bin) do not have it; skip there instead of failing every test.
+NEEDS_SQLITE3 = unittest.skipUnless(shutil.which("sqlite3"), "the sqlite3 command-line tool is not on PATH")
 CRED = "CREATE TABLE credential (id text PRIMARY KEY, integration_id text, label text NOT NULL, value text NOT NULL, active integer, time_created integer NOT NULL)"
 
 
@@ -77,6 +81,7 @@ class Fixture:
             db.close()
 
 
+@NEEDS_SQLITE3
 class DryRun(unittest.TestCase):
     def test_it_changes_nothing_and_prints_the_plan(self):
         f = Fixture()
@@ -101,6 +106,7 @@ class DryRun(unittest.TestCase):
         self.assertEqual(Fixture().run("--nonsense")[0], 2)
 
 
+@NEEDS_SQLITE3
 class Refusals(unittest.TestCase):
     def refused(self, fixture, fragment, *args):
         before = fixture.v2db().read_bytes()
@@ -148,6 +154,7 @@ class Refusals(unittest.TestCase):
         self.assertIn("already exists", f.run("--apply")[1])
 
 
+@NEEDS_SQLITE3
 class Apply(unittest.TestCase):
     def test_apply_installs_the_v1_history_merges_the_v2_logins_and_keeps_the_old_files(self):
         f = Fixture()
@@ -262,6 +269,7 @@ exec REAL "$@"
         self.assertFalse((f.v2data / "opencode.db-shm").exists())
 
 
+@NEEDS_SQLITE3
 class ProxyKey(unittest.TestCase):
     """V2 sends the credential stored for opencode-go; V1's own key there makes the proxy answer 401 (found 2026-10-31)."""
 

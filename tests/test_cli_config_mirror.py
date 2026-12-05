@@ -88,6 +88,7 @@ class Wiring(unittest.TestCase):
 def load_prune():
     spec = importlib.util.spec_from_file_location("prune_mod", PRUNE)
     mod = importlib.util.module_from_spec(spec)
+    sys.modules["prune_mod"] = mod  # @dataclass on Python 3.14 needs the module registered
     spec.loader.exec_module(mod)
     return mod
 
