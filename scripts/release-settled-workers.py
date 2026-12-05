@@ -69,7 +69,11 @@ def read_slot():
     except (OSError, ValueError):
         return None
     ok = isinstance(slot, dict) and all(k in slot for k in SLOT_KEYS)
-    return slot if ok and all(isinstance(slot[k], str) for k in SLOT_KEYS if k != "dispatchId") else None
+    ok = ok and all(isinstance(slot[k], str) for k in SLOT_KEYS if k != "dispatchId")
+    if ok:  # Q188: an absent tier3Mode is draft; implement and draft each need their own worktree namespace
+        mode, impl_wt = slot.get("tier3Mode", "draft"), os.path.basename(slot["worktree"]).startswith("tier3-impl-")
+        ok = (mode == "draft" and not impl_wt) or (mode == "implement" and impl_wt)
+    return slot if ok else None
 
 
 def write_slot(slot):

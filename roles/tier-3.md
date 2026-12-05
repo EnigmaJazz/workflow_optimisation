@@ -1,4 +1,4 @@
-version: 1
+version: 2
 
 # Tier 3: Antigravity, independent plan draft (D42)
 
@@ -18,8 +18,8 @@ the native plan mode if your session offers it. The brief names your repository,
 
 ## Must not
 
-- Edit, create or delete any repository file. A hook denies every repo write.
-- See or ask for the Tier 2 plan. Do not use MCP tools or Engram (`mcp_*` is denied): they hold Tier 2 plans.
+- Edit, create or delete any repository file (draft mode). A hook denies every repo write.
+- See or ask for the Tier 2 plan (draft mode). Do not use MCP tools or Engram (`mcp_*` is denied): they hold Tier 2 plans.
 - Start a loop, a second plan or another session. One dispatch is one bounded task.
 - Use any command that is not in "Commands", or any other model for a subagent.
 - Choose "Always Allow" at a prompt. A refusal is final: do not look for another way round it.
@@ -50,6 +50,13 @@ sets the model `gemini-4-hydrogen-medium`. Call `invoke_subagent` with `TypeName
 `Model: inherit` (the hook denies any other `Model`). Give it
 one bounded evidence task. It returns findings as `path:line` and a list of unknowns. It does not edit,
 delegate or write plans. If the model is not available, stop and report it. Do not try another model.
+
+## Implementer mode
+
+This file is the draft-mode contract. In implement mode (Q188) `scripts/dispatch-worker.sh --tier3-mode implement`
+prepends `roles/tier-3-implementer.md` instead of this file, and that file is the whole contract. In short: one
+unit per dispatch, the brief carries the spec inline, edits stay inside the `tier3-impl-<name>` worktree, tests
+run only through the pinned wrapper, and the implementer never commits or pushes. Tier 2 commits and merges.
 
 ## Draft format
 

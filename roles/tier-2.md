@@ -1,4 +1,4 @@
-version: 2
+version: 3
 
 # Tier 2: Claude Code, one session per repository
 
@@ -24,7 +24,7 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
 - Merge the repository's worktrees and branches (D35): from its own checkout, never inside one another live session is using. Conflicts, regenerated files and re-pinned digests are Tier 2's to resolve and verify.
 - Create V2 worktrees only under `~/ai-workspace/worktrees/<project>/` (D36), the root the sandbox can reach.
 - Tier 2 owns all Engram writes, at phase boundaries only (D23).
-- Approve its own recommended adjustments without asking the owner (owner rule, 26/11/26): fix rounds on review findings, moving findings to a later slice or the activation checklist, size extensions, routing, re-reviews and advisor-ladder escalations. Record each decision and its reason in the report and `STATE.md`. Commits, merges, installs, restarts, live config, prompts beyond `sandbox_apply` and result install, product, consent and protected-path decisions, peak exceptions and manual restores stay with the owner.
+- Approve its own recommended adjustments without asking the owner (owner rule, 26/11/26): fix rounds on review findings, moving findings to a later slice or the activation checklist, size extensions, routing, re-reviews and advisor-ladder escalations. Record each decision and its reason in the report and `STATE.md`. These stay with the owner: merges to `main` or the tracker branch, protected-path commits, installs, restarts, live config, prompts beyond `sandbox_apply` and result install, product, consent and protected-path decisions, peak exceptions and manual restores. Checkpoint commits on a Q188 feature branch follow the direct-route commit rule (Direct route, step 9).
 
 ## Communication (owner, 29/11/26)
 
@@ -115,6 +115,40 @@ Live use starts only after the owner has passed S8 of `docs/specs/q186-spec.md`.
    fails or errors, reject the draft. Body-only delivery is owner scope (S8): the installed hook is in file
    mode and no decode helper ships. Then run `scripts/release-settled-workers.py --run <run>` and read its exit status.
 
+## Implementation routing (Q188, owner 05/12/26)
+
+Threat model: an Antigravity implementer writes outside its worktree, commits, pushes, or runs derive, restart
+or a live verifier; a test run changes host files; routing sends work to a pool that is over pace. Out of scope:
+a hostile owner account, kernel or bwrap escapes, supply-chain attacks.
+
+1. **Route first.** Run `python3 ~/ai-workspace/workflow_optimisation-main/scripts/usage_ledger.py route --task implement --json`
+   with the `--config` of "Repository questions". Take the pools in its `ranked` list only, in order:
+   - `antigravity`: the Tier 3 implementer, steps 2-7 below.
+   - `claude`: the Claude `implementer` subagent, with the spec, the edit surfaces and the verification commands.
+   - `opencode`: the repository's retained OpenCode master, by "Delegating".
+   If a pool refuses or cannot take the unit, take the next one. Never route the Tier 3 hook, the test wrapper,
+   `scripts/dispatch-worker.sh`, `roles/` or a protected path to Antigravity: take the next pool.
+2. **Gate.** Implement dispatch stays off until the U4 live probe passes and the owner confirms. Only then pass
+   `--tier3-impl-live`; without it the script refuses. Until then, skip `antigravity` and take the next pool.
+3. **Worktree.** Create a feature branch (never `main` or `master`) and the linked worktree
+   `~/ai-workspace/worktrees/<repo>/tier3-impl-<name>` at the base commit. The script refuses a detached HEAD,
+   a dirty tree, a HEAD that is not the base, and any file with more than one link (ignored files included).
+4. **Dispatch.** `scripts/dispatch-worker.sh <worktree> --environment local --agent antigravity --run <run>
+   --change-id <id> --base-commit <full sha> --tier3-mode implement --tier3-impl-live --task-title ... --spec ...`.
+   The brief carries the unit spec inline. The script prepends `roles/tier-3-implementer.md`, pins the model,
+   writes `tier3Mode: implement` in the slot, and checks the hook and the test wrapper before and after launch.
+5. **Prompts (owner decision O1).** Answer "Allow once" only for a file edit inside the registered
+   `tier3-impl-*` worktree or a run of the pinned test wrapper. Hold any other prompt for the owner. Never
+   choose "Always Allow". If the hook or the wrapper is reported lost, stop that exact worker and keep the slot.
+6. **Checkpoint and verify.** After `worker_done`, commit the worktree change on the feature branch at once,
+   with the trailer `ROUTED: <class>@tier3-impl`; the next fix cycle uses that commit as its base. Read the full
+   diff, tests included. Then run the host suite inside the pinned wrapper, from the worktree, while the slot is
+   still held: `<tracker>/scripts/tier3-run-tests.sh py`. Tests that need bwrap themselves skip there (a nested bwrap
+   cannot start) and tests that need the live HOME fail or skip; run such a test on the host only after you read it.
+   Then the Codex diff review (D43). Fix cycles re-dispatch the same mode on the same worktree.
+7. **Settle.** Run `scripts/release-settled-workers.py --run <run>` and read its exit status. Protected-path
+   commits and the merge to `main` or the tracker branch stay with the owner.
+
 ## Direct route (D40)
 
 1. **Classify before editing.** Eligible: mechanical, understood, no contract effect, at most about
@@ -192,7 +226,7 @@ needs more than a quick lookup.
   under an override is limited to what the override names.
 - Use the direct route for an excluded change, split a change to fit the ceiling, or work inside a
   live master's worktree (D35, D36).
-- Enter a Tier 3 prompt outside the D42 route; only the owner may.
+- Enter a Tier 3 prompt outside the D42 route or the Tier 3 implementer route (Q188, O1); only the owner may.
 - Start more than one Tier 3 worker, start one in the tracker worktree, or give one the Tier 2 plan.
 
 ## Inputs
