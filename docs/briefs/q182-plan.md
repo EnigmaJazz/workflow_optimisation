@@ -73,6 +73,7 @@ no prompt asks for them (Opus D5).
 
 - U1a is three commits (U1a-1 PM key gate, U1a-2 PM dispatch concepts, U1a-3 advice and workflow-systematic stages): the full change was 844 lines, 93% deletions.
 - Deferred to U3: `ADAPTER_WORKFLOW_SKILLS` keeps `workflow-systematic` until `pm-systematic` goes; the write-only `.agent` writer (`persistLatestMessageAgent`) and `skill-*` markers go with the PM labels in the guard tests. U5 or U6: `/^advisor-/` in `READ_ONLY_SPECIALIST_PATTERNS`. U6: `odd-apply` in `ODD_SPECIALIST_WRITERS`.
+- U6 also removes the frontend-apply grants from the design lanes (`frontend-dev`, `frontend-dev-premium`) and their place in the U1b writer allowlist; from U2 the design lane returns to the orchestrator (Codex U2 r2).
 - Between U1a and U3 a PM dispatch gets only the ordinary stage warnings (warnings, dispatch resolves). Accepted.
 
 ## r3 changes (Codex plan review r1, msg_a9b3c9855b86, `docs/briefs/q182-plan-codex-r1.txt`)
