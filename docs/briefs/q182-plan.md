@@ -122,3 +122,8 @@ Tests: `test_pm_*` (6 files), `test_q90_*`, `test_q138_pm_advisor_ownership`, `t
 `test_advisor_*` (3), `test_spec_advisor_seats`, `test_verify_lean`, `test_verify_routine`, `test_tiny_fix_route`,
 `test_review_pipeline_permissions`, `test_derive_v2_config` (name pins), `test_astra_review_actors`,
 `test_grok_seat_policy`, `tests/routing-guard/*.test.ts`.
+
+## Owner decision O2 (05/12/26): size of deletion-dominated units
+
+When deletions are more than 80% of a commit's changed lines, only the added lines count against the
+about-400-line unit limit. This applies to the Q182 removal units (U3, U4, U5, U6). Codex U4 r1 B1 is closed by this decision.
