@@ -10,6 +10,7 @@ increments it. Wording marked `pending owner review` is not in force until the o
 | `tier-2.md` | 2 | Claude Code, one session per repository |
 | `tier-2s.md` | 2s | Claude Code tech support |
 | `tier-3.md` | 3 | Antigravity (`agy`), one bounded planning draft; prepended to the brief by `scripts/dispatch-worker.sh` (D42) |
+| `tier-3-implementer.md` | 3 | Antigravity (`agy`) implement mode, one implementation unit; prepended by `scripts/dispatch-worker.sh --tier3-mode implement` instead of `tier-3.md` (Q188) |
 | `tier-4.md` | 4 | Codex, specification and result review |
 | `tier-5.md` | 5 | OpenCode 2, phase implementation end to end |
 

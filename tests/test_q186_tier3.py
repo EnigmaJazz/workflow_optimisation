@@ -545,6 +545,7 @@ class HookLog(HookBase):
 import copy
 import shutil
 import stat
+import time
 import threading
 
 RELEASE = ROOT / "scripts" / "release-settled-workers.py"
@@ -615,6 +616,8 @@ if a[:2] == ["orchestration", "worker-start"]:
     with open(cfg["log"] + ".slot", "a") as f:
         f.write(json.dumps(open(slot).read() if os.path.exists(slot) else None) + "\n")
     time.sleep(cfg.get("sleep", 0))
+    if cfg.get("drop_file"):
+        os.unlink(cfg["drop_file"])
     if cfg.get("drop_hook"):
         hp = os.path.expanduser("~/.gemini/config/hooks.json")
         h = json.load(open(hp)); h.pop("tier3-readonly", None); json.dump(h, open(hp, "w"))
@@ -1289,6 +1292,722 @@ class ChangeSet(unittest.TestCase):
         self.assertIn("drift", [r["outcome"] for r in rev["results"]])
         self.assertEqual(self.hooks.read_text(), changed)
         self.assertIn("tier3-readonly", self.hooks.read_text())
+
+
+# ---- Q188 U2: implement mode (slot tier3Mode "implement", worktree tier3-impl-*) ----
+
+WRAPPER = ("/home/james/orca/workspaces/workflow_optimisation/multi-tier-orchestration-spec/"
+           "scripts/tier3-run-tests.sh")
+STATUS_IMPL = "git --no-optional-locks --no-pager status --short"
+DIFF_IMPL = "git --no-optional-locks --no-pager -c 'diff.autoRefreshIndex=false' diff --no-ext-diff --no-textconv"
+AGENT_CONFIG = (".git", ".codegraph", ".gemini", ".agent", ".agents", ".claude", ".codex", ".opencode",
+                ".vscode", ".envrc")
+
+
+class ImplBase(HookBase):
+    """The HookBase HOME, plus a registered implement-mode worktree tier3-impl-a."""
+
+    def setUp(self):
+        super().setUp()
+        self.draft_wt = self.wt
+        self.wt = self.home / "ai-workspace/worktrees/repo/tier3-impl-a"
+        (self.wt / "sub").mkdir(parents=True)
+        (self.wt / "a.txt").write_text("alpha\n")
+        (self.wt / "sub/b.txt").write_text("beta\n")
+        (self.wt / ".git").write_text("gitdir: /nowhere\n")
+        os.symlink(self.home / "outside.txt", self.wt / "esc")
+        self.write_slot()
+
+    def write_slot(self, **over):
+        over.setdefault("tier3Mode", "implement")
+        over.setdefault("worktree", str(self.wt))
+        if over["tier3Mode"] is None:
+            del over["tier3Mode"]
+        super().write_slot(**over)
+
+    def tool(self, name, args, **kw):
+        return self.run_hook(self.payload(name, args, **kw))
+
+    def allow(self, d):
+        super().allow(d)
+        self.assertEqual(d["reason"], "tier3-impl: allowed")
+
+    def deny(self, d):
+        super().deny(d)
+        self.assertTrue(d["reason"].startswith("tier3-impl: "), d)
+
+    def control(self):
+        self.allow(self.tool("write_file", {"Path": str(self.wt / "a.txt"), "Content": "x"}))
+
+
+class ImplSlot(ImplBase):
+    def test_mode_key_selects_the_rules_and_invalid_values_deny(self):
+        self.control()
+        for bad in ("Implement", "body", "", 1, ["implement"]):
+            with self.subTest(bad=bad):
+                self.write_slot(tier3Mode=bad)
+                d = self.cmd("pwd")
+                HookBase.deny(self, d)
+                self.assertTrue(d["reason"].startswith("tier3-readonly: "), d)
+        self.write_slot()
+        self.control()
+
+    def test_implement_needs_a_tier3_impl_worktree_and_draft_refuses_one(self):
+        self.write_slot(tier3Mode="implement", worktree=str(self.draft_wt))
+        self.deny(self.cmd("pwd", cwd=str(self.draft_wt), paths=str(self.draft_wt)))
+        for mode in (None, "draft"):
+            with self.subTest(mode=mode):
+                self.write_slot(tier3Mode=mode)
+                d = self.cmd("pwd")
+                HookBase.deny(self, d)
+                self.assertTrue(d["reason"].startswith("tier3-readonly: "), d)
+                self.write_slot(tier3Mode=mode, worktree=str(self.draft_wt))  # control: draft in tier3-a
+                d = self.cmd("pwd", cwd=str(self.draft_wt), paths=str(self.draft_wt))
+                self.assertEqual(d, {"decision": "allow", "reason": "tier3-readonly: allowed"})
+        self.write_slot()
+        self.allow(self.cmd("pwd"))
+
+
+class ImplWrites(ImplBase):
+    def test_write_tools_allow_regular_and_new_files_inside_the_worktree(self):
+        for name, key in (("write_file", "Path"), ("write_to_file", "TargetFile"),
+                          ("replace_file_content", "TargetFile"), ("multi_replace_file_content", "TargetFile"),
+                          ("edit_file", "Path")):
+            for target in (str(self.wt / "a.txt"), "sub/b.txt", str(self.wt / "new.py"),
+                           str(self.wt / "newdir/deep/x.py"), str(self.wt / "sub/.gitignore")):
+                with self.subTest(name=name, target=target):
+                    self.allow(self.tool(name, {key: target}))
+
+    def test_each_denied_target_with_the_allowed_write_as_control(self):
+        elsewhere = self.home / "elsewhere"
+        elsewhere.mkdir()
+        os.symlink(elsewhere, self.wt / "linkdir")
+        os.symlink(self.wt / "sub", self.wt / "innerlink")
+        os.symlink(self.wt / "a.txt", self.wt / "filelink")
+        (self.wt / "hard.txt").write_text("h")
+        os.link(self.wt / "hard.txt", self.home / "hard-twin.txt")
+        os.mkfifo(self.wt / "fifo")
+        (self.wt / "plainfile").write_text("p")
+        targets = [str(self.home / "outside.txt"), str(self.home / "new-outside.txt"), "../tier3-a/a.txt",
+                   "sub/../a.txt", str(self.wt / "sub/../a.txt"), str(self.wt / "esc"), "filelink",
+                   "linkdir/new.py", "innerlink/new.py", "innerlink/b.txt", "hard.txt", "fifo", "sub",
+                   "plainfile/x.py", str(self.wt), str(self.draft), str(self.other / "x.py"),
+                   str(self.home / ".config/opencode/opencode.json"), "", "a\0b"]
+        for name in AGENT_CONFIG:
+            targets += [name, "%s/settings.json" % name, "sub/%s/x" % name, "newdir/%s/deep/x" % name]
+        for target in targets:
+            with self.subTest(target=target):
+                self.control()
+                self.deny(self.tool("write_file", {"Path": target}))
+                self.deny(self.tool("edit_file", {"Path": target}))
+        self.assertEqual((self.home / "outside.txt").read_text(), "secret\n")
+
+    def test_every_path_key_including_nested_edit_arguments_is_checked(self):
+        ok = str(self.wt / "a.txt")
+        bad = str(self.home / "outside.txt")
+        self.allow(self.tool("edit_file", {"Path": ok, "Edits": [{"Target": "a", "Replacement": "b"}]}))
+        self.allow(self.tool("edit_file", {"Edits": [{"Path": ok, "Target": "a", "Replacement": "b"}]}))
+        self.allow(self.tool("replace_file_content", {"TargetFile": ok, "ReplacementChunks": [
+            {"TargetContent": "a", "ReplacementContent": "b", "StartLine": 1, "EndLine": 1}]}))
+        for args in ({"Path": ok, "Edits": [{"Path": bad, "Target": "a", "Replacement": "b"}]},
+                     {"Path": ok, "Edits": [{"TargetFile": str(self.wt / ".git")}]},
+                     {"Path": ok, "Edits": [{"AbsolutePath": bad}]},
+                     {"Path": ok, "Edits": [{"FilePath": "newdir/.claude/x"}]},
+                     {"Path": ok, "TargetFile": bad},
+                     {"Path": ok, "Edits": [{"Unknown": "x"}]},
+                     {"Path": ok, "Edits": [[[[[[{"Target": "a"}]]]]]]},
+                     {"Path": ok, "Edits": [{"Path": 5}]},
+                     {"Path": ok, "Unknown": "x"}, {"Path": ok, "Cwd": str(self.wt)},
+                     {"Edits": [{"Target": "a", "Replacement": "b"}]}, {}):
+            with self.subTest(args=args):
+                self.deny(self.tool("edit_file", args))
+        self.deny(self.tool("write_file", {"TargetFile": ok}))  # write_file names its target Path
+        self.deny(self.tool("write_to_file", {"Path": ok}))  # the legacy tools name it TargetFile
+
+    def test_unknown_write_like_and_mcp_tools_are_denied(self):
+        for name in ("delete_file", "create_file", "move_file", "rename_file", "apply_patch", "write_notebook",
+                     "mcp_filesystem_write_file", "mcp_engram_mem_save", "mcp_anything", "browser_navigate",
+                     "invoke_subagent", ""):
+            with self.subTest(name=name):
+                self.control()
+                self.deny(self.tool(name, {"Path": str(self.wt / "a.txt")}))
+        self.allow(self.tool("exit_plan_mode", {}))
+
+    def test_read_file_is_allowed_inside_the_worktree_in_implement_mode_only(self):
+        self.allow(self.tool("read_file", {"Path": str(self.wt / "a.txt"), "StartLine": 1, "EndLine": 2}))
+        self.allow(self.tool("view_file", {"AbsolutePath": str(self.wt / "a.txt")}))
+        for args in ({"Path": str(self.home / "outside.txt")}, {"Path": str(self.wt / "esc")}, {},
+                     {"Path": str(self.wt / "a.txt"), "Unknown": 1}):
+            with self.subTest(args=args):
+                self.deny(self.tool("read_file", args))
+        self.write_slot(tier3Mode=None, worktree=str(self.draft_wt))  # draft mode is unchanged: no read_file
+        d = self.run_hook(self.payload("read_file", {"Path": str(self.draft_wt / "a.txt")},
+                                       cwd=str(self.draft_wt), paths=str(self.draft_wt)))
+        self.assertEqual(d["decision"], "deny")
+
+
+IMPL_ALLOWED = ["pwd", "date -u", "ls -la sub", "cat -- a.txt", "head -n 5 -- a.txt", "grep -nF -- alpha a.txt",
+                STATUS_IMPL, DIFF_IMPL, "git --no-pager rev-parse HEAD", "git --no-pager log -n 3 --oneline",
+                "git --no-pager show --no-ext-diff --no-textconv HEAD",
+                WRAPPER + " py", WRAPPER + " py:tests.test_x", WRAPPER + " py:test_x",
+                "orca orchestration ask --from term_1 --question 'q'", send_line()]
+IMPL_DENIED = ["git --no-pager status --short", "git status", "git status --short", "git --no-optional-locks status",
+               "git --no-pager ls-files", "git --no-pager diff --no-ext-diff --no-textconv",
+               "git --no-optional-locks --no-pager diff --no-ext-diff --no-textconv",
+               "git --no-pager -c 'diff.autoRefreshIndex=false' diff --no-ext-diff --no-textconv",
+               "git --no-optional-locks --no-pager -c 'diff.autoRefreshIndex=true' diff --no-ext-diff --no-textconv",
+               "git --no-optional-locks --no-pager status", "git commit -m x", "git add a.txt", "git push",
+               "git --no-pager commit -m x", "scripts/tier3-run-tests.sh py", "./scripts/tier3-run-tests.sh py",
+               "bash %s py" % WRAPPER, WRAPPER, WRAPPER + " bun", WRAPPER + " 'py;rm'", WRAPPER + " py extra",
+               WRAPPER + " py:", WRAPPER + " py:1x", WRAPPER + " py:a/b", WRAPPER + " py:a-b",
+               WRAPPER.replace("tier3-run-tests", "antigravity-tier3-hook").replace(".sh", ".py") + " py",
+               "python3 -m unittest", "bash verify-workflow.sh", "python3 scripts/derive-v2-config.py --apply",
+               "systemctl --user restart secure-opencode-v2.service", "rm a.txt", "cp a.txt b.txt", "ln a.txt x",
+               send_line(extra=" --report-path /tmp/x.md")]
+
+
+class ImplCommands(ImplBase):
+    def test_each_listed_form_is_allowed(self):
+        for line in IMPL_ALLOWED:
+            with self.subTest(line=line):
+                self.allow(self.cmd(line))
+
+    def test_each_unlisted_form_is_denied(self):
+        for line in IMPL_DENIED:
+            with self.subTest(line=line):
+                self.control()
+                self.deny(self.cmd(line))
+        for copy in (str(self.wt / "scripts/tier3-run-tests.sh"), WRAPPER.replace("/home/james", str(self.home))):
+            with self.subTest(copy=copy):  # a worktree copy, or the tracker path rebuilt under $HOME
+                self.deny(self.cmd(copy + " py"))
+
+    def test_draft_mode_keeps_its_status_form_and_has_no_wrapper(self):
+        self.write_slot(tier3Mode=None, worktree=str(self.draft_wt))
+        kw = {"cwd": str(self.draft_wt), "paths": str(self.draft_wt)}
+        self.assertEqual(self.cmd("git --no-pager status --short", **kw),
+                         {"decision": "allow", "reason": "tier3-readonly: allowed"})
+        for line in ("git --no-pager ls-files", "git --no-pager diff --no-ext-diff --no-textconv"):
+            with self.subTest(line=line):  # control: draft keeps its read forms
+                self.assertEqual(self.cmd(line, **kw), {"decision": "allow", "reason": "tier3-readonly: allowed"})
+        for line in (STATUS_IMPL, DIFF_IMPL, WRAPPER + " py"):
+            with self.subTest(line=line):
+                d = self.cmd(line, **kw)
+                self.assertEqual(d["decision"], "deny")
+                self.assertTrue(d["reason"].startswith("tier3-readonly: "))
+
+
+class ImplGitStatusIndex(unittest.TestCase):
+    """No git form allowed in implement mode writes a git directory; plain status and plain diff do."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(os.path.realpath(tmp.name))
+        self.env = {"PATH": os.environ["PATH"], "HOME": str(root), "GIT_CONFIG_NOSYSTEM": "1",
+                    "LANG": "C.UTF-8"}
+        self.main, self.wt = root / "main", root / "wt"
+        self.git(root, "init", "-q", "-b", "main", str(self.main))
+        (self.main / "t.txt").write_text("t\n")
+        self.git(self.main, "add", "t.txt")
+        self.git(self.main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init")
+        self.git(self.main, "worktree", "add", "-q", "-b", "feat", str(self.wt))
+        self.tokenize = load(HOOK, "tier3_hook_git").tokenize
+
+    def git(self, cwd, *args):
+        return subprocess.run(["git", *args], cwd=cwd, env=self.env, check=True, capture_output=True,
+                              text=True).stdout
+
+    def changed(self, line):
+        """Make t.txt stat-dirty but not racy (an old recorded mtime, another old file mtime, same content), then
+        run the form and list the files in the git dirs whose mtime changed."""
+        now = time.time()
+        os.utime(self.wt / "t.txt", (now - 100, now - 100))
+        self.git(self.wt, "update-index", "--refresh")
+        os.utime(self.wt / "t.txt", (now - 50, now - 50))
+        files = [p for p in (self.main / ".git").rglob("*") if p.is_file()]
+        before = {p: p.stat().st_mtime_ns for p in files}
+        self.git(self.wt, *self.tokenize(line)[1:])
+        after = {p: p.stat().st_mtime_ns for p in (self.main / ".git").rglob("*") if p.is_file()}
+        return sorted(str(p.relative_to(self.main)) for p in after if before.get(p) != after[p])
+
+    def test_plain_status_and_diff_write_the_linked_index(self):  # controls: the probe sees a write
+        for line in ("git --no-pager status --short", "git --no-pager diff --no-ext-diff --no-textconv"):
+            with self.subTest(line=line):
+                self.assertIn(".git/worktrees/wt/index", self.changed(line))
+
+    def test_every_allowed_git_form_leaves_the_git_dirs_unchanged(self):
+        forms = [line for line in IMPL_ALLOWED if line.startswith("git ")]
+        self.assertIn(STATUS_IMPL, forms)
+        self.assertIn(DIFF_IMPL, forms)
+        for line in forms:
+            with self.subTest(line=line):
+                self.assertEqual(self.changed(line), [])
+
+
+# ---- Q188 U2b: the pinned test wrapper (bwrap) ----
+
+RUN_TESTS = ROOT / "scripts" / "tier3-run-tests.sh"
+FAKE_BWRAP = r'''#!/usr/bin/env python3
+import os, sys
+open(os.environ["FAKE_BWRAP_MARK"], "a").write("called\n")
+argv = sys.argv[1:]
+os.execvp(argv[argv.index("--") + 1], argv[argv.index("--") + 1:])  # runs the payload with no namespaces
+'''
+PLANTED = r'''import os, socket, unittest
+CFG = %r
+class Planted(unittest.TestCase):
+    def test_probe(self):
+        open("ran.txt", "w").write("ran")
+        for name, path in CFG["writes"].items():
+            try:  # "written" only when the test reads its own write back
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w") as f:
+                    f.write("pwned")
+                with open(path) as f:
+                    print("RESULT %%s=%%s" %% (name, "written" if f.read() == "pwned" else "lost"))
+            except OSError:
+                print("RESULT %%s=denied" %% name)
+        for name, addr in CFG["connects"].items():
+            s = socket.socket(socket.AF_UNIX if isinstance(addr, str) else socket.AF_INET)
+            s.settimeout(2)
+            try:
+                s.connect(addr if isinstance(addr, str) else tuple(addr))
+                print("RESULT %%s=connected" %% name)
+            except OSError:
+                print("RESULT %%s=refused" %% name)
+            finally:
+                s.close()
+'''
+
+
+def bwrap_works():
+    try:
+        done = subprocess.run(["bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "--proc", "/proc",
+                               "--", "/bin/true"], capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0
+
+
+BWRAP_OK = bwrap_works()
+
+
+class WrapperBase(unittest.TestCase):
+    """A temporary HOME with a git repo, a linked tier3-impl worktree, an implement slot and a planted test."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(os.path.realpath(tmp.name))
+        self.home = self.root / "home"
+        main = self.home / "src/repo"
+        self.wt = self.home / "ai-workspace/worktrees/repo/tier3-impl-a"
+        main.mkdir(parents=True)
+        (main / ".gitignore").write_text("build/\n")
+        genv = {"PATH": os.environ["PATH"], "HOME": str(self.home), "GIT_CONFIG_NOSYSTEM": "1"}
+        for args in (["init", "-q", "-b", "main"], ["add", "-A"],
+                     ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "i"],
+                     ["worktree", "add", "-q", "-b", "feat", str(self.wt)]):
+            subprocess.run(["git", *args], cwd=main, env=genv, check=True)
+        self.gitdir = main / ".git/worktrees/tier3-impl-a"
+        self.slot = self.home / ".local/state/orca/tier3-worker.json"
+        self.slot.parent.mkdir(parents=True)
+        self.put_slot()
+        self.host = self.home / "host.txt"
+        self.host.write_text("orig")
+        self.mark = self.root / "bwrap-called"
+        self.fake = self.root / "fakebin/bwrap"
+        self.fake.parent.mkdir()
+        self.fake.write_text(FAKE_BWRAP)
+        self.fake.chmod(0o755)
+        self.plant()
+
+    def put_slot(self, **over):
+        slot = {"worktree": str(self.wt), "runId": "run_1", "dispatchId": DISPATCH_ID, "repo": "repo",
+                "changeId": "chg-1", "tier3Mode": "implement"}
+        slot.update(over)
+        self.slot.write_text(json.dumps({k: v for k, v in slot.items() if v is not None}))
+
+    def plant(self, writes=None, connects=None):
+        (self.wt / "tests").mkdir(exist_ok=True)
+        cfg = {"writes": writes or {}, "connects": connects or {}}
+        (self.wt / "tests/test_planted.py").write_text(PLANTED % (cfg,))
+
+    def run_wrapper(self, *argv, cwd=None, bwrap=None):
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "FAKE_BWRAP_MARK": str(self.mark)}
+        if bwrap:
+            env["TIER3_RUN_TESTS_BWRAP"] = str(bwrap)
+        done = subprocess.run([str(RUN_TESTS), *argv], cwd=cwd or self.wt, env=env, capture_output=True, text=True,
+                              timeout=300)
+        return done.returncode, done.stdout + done.stderr
+
+    def results(self, output):
+        return dict(line.split(" ", 1)[1].split("=", 1) for line in output.splitlines() if line.startswith("RESULT "))
+
+    def reached_bwrap(self, *argv, cwd=None):
+        """Run with the fake bwrap (no namespaces); True when the wrapper got as far as calling it."""
+        if self.mark.exists():
+            self.mark.unlink()
+        code, out = self.run_wrapper(*argv, cwd=cwd, bwrap=self.fake)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("fail closed", out)
+        self.assertFalse((self.wt / "ran.txt").exists(), out)
+        return self.mark.exists()
+
+
+class WrapperFailsClosed(WrapperBase):
+    """These need no real bwrap: the fake one shows how far the wrapper got."""
+
+    def test_fake_bwrap_without_namespaces_fails_closed_and_runs_no_test(self):
+        self.assertTrue(self.reached_bwrap("py"))
+        code, out = self.run_wrapper("py", bwrap=self.fake)
+        self.assertEqual(code, 3, out)
+        self.assertIn("namespace", out)
+
+    def test_a_failed_bwrap_mount_fails_closed_with_exit_3(self):
+        self.assertTrue(self.reached_bwrap("py"))  # control: the fake bwrap is called
+        broken = self.root / "fakebin/bwrap-mount-fails"
+        broken.write_text("#!/bin/sh\necho 'bwrap: Can\'t mount overlay on /x: Invalid argument' >&2\nexit 1\n")
+        broken.chmod(0o755)
+        code, out = self.run_wrapper("py", bwrap=broken)
+        self.assertEqual(code, 3, out)
+        self.assertIn("fail closed", out)
+        self.assertFalse((self.wt / "ran.txt").exists())
+
+    def test_missing_bwrap_fails_closed(self):
+        self.assertTrue(self.reached_bwrap("py"))  # control: a present binary is called
+        code, out = self.run_wrapper("py", bwrap=self.root / "no-such-bwrap")
+        self.assertEqual(code, 3, out)
+        self.assertIn("bwrap is not available", out)
+        self.assertFalse((self.wt / "ran.txt").exists())
+
+    def test_bad_suites_slots_and_cwd_are_refused_before_bwrap(self):
+        self.assertTrue(self.reached_bwrap("py"))
+        self.assertTrue(self.reached_bwrap("py:tests.test_planted"))
+        for argv in (["bun"], ["py;rm"], ["py:"], ["py:1x"], ["py:a/b"], ["py\n"], [""], ["py", "x"], []):
+            with self.subTest(argv=argv):
+                self.assertFalse(self.reached_bwrap(*argv))
+        self.assertFalse(self.reached_bwrap("py", cwd=self.wt / "tests"))
+        for over in ({"tier3Mode": "draft"}, {"tier3Mode": None}, {"worktree": str(self.home)},
+                     {"worktree": str(self.home / "ai-workspace/worktrees/repo/tier3-a")}):
+            with self.subTest(over=over):
+                self.put_slot(**over)
+                self.assertFalse(self.reached_bwrap("py"))
+        self.slot.unlink()
+        self.assertFalse(self.reached_bwrap("py"))
+        self.put_slot()
+        self.assertTrue(self.reached_bwrap("py"))
+
+    def test_planted_hard_linked_ignored_file_blocks_the_wrapper(self):
+        (self.wt / "build").mkdir()
+        (self.wt / "build/blob.bin").write_text("b")
+        self.assertTrue(self.reached_bwrap("py"))  # control: a clean tree gets to bwrap
+        os.link(self.wt / "build/blob.bin", self.home / "twin.bin")
+        self.assertFalse(self.reached_bwrap("py"))
+        (self.home / "twin.bin").unlink()
+        self.assertTrue(self.reached_bwrap("py"))
+
+    def test_worktree_git_pointer_must_resolve(self):
+        self.assertTrue(self.reached_bwrap("py"))
+        good = (self.wt / ".git").read_text()
+        (self.wt / ".git").write_text("gitdir: %s\n" % (self.root / "missing"))
+        self.assertFalse(self.reached_bwrap("py"))
+        (self.wt / ".git").write_text(good)
+        self.assertTrue(self.reached_bwrap("py"))
+
+
+@unittest.skipUnless(BWRAP_OK, "bwrap cannot create an unprivileged sandbox on this host; the wrapper fails closed")
+class WrapperSandbox(WrapperBase):
+    def test_clean_tree_runs_and_its_worktree_writes_stay_off_the_host(self):
+        self.plant(writes={"own": str(self.wt / "own.txt")})
+        for suite in ("py", "py:tests.test_planted"):
+            with self.subTest(suite=suite):
+                code, out = self.run_wrapper(suite)
+                self.assertEqual(code, 0, out)
+                self.assertEqual(self.results(out), {"own": "written"})  # control: the test sees its own write
+                self.assertFalse((self.wt / "ran.txt").exists())
+                self.assertFalse((self.wt / "own.txt").exists())
+
+    def test_agent_config_and_tracked_files_in_the_worktree_stay_unchanged_on_the_host(self):
+        (self.wt / ".envrc").write_text("orig")
+        tracked = (self.wt / ".gitignore").read_text()
+        self.plant(writes={"envrc": str(self.wt / ".envrc"), "gemini": str(self.wt / ".gemini/settings.json"),
+                           "tracked": str(self.wt / ".gitignore")})
+        code, out = self.run_wrapper("py")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.results(out), {"envrc": "written", "gemini": "written", "tracked": "written"})
+        self.assertEqual((self.wt / ".envrc").read_text(), "orig")
+        self.assertFalse((self.wt / ".gemini").exists())
+        self.assertEqual((self.wt / ".gitignore").read_text(), tracked)
+
+    def test_write_under_the_real_home_fails_and_the_host_file_is_unchanged(self):
+        self.plant(writes={"host": str(self.host), "hostnew": str(self.home / "new.txt"),
+                           "outside": str(self.root / "outside.txt"), "scratch": "/tmp/home/probe",
+                           "worktree": str(self.wt / "probe.txt"), "gitptr": str(self.wt / ".git"),
+                           "index": str(self.gitdir / "index")})
+        index = (self.gitdir / "index").read_bytes()
+        code, out = self.run_wrapper("py")
+        self.assertEqual(code, 0, out)
+        res = self.results(out)
+        # outside HOME: a read-only root, or the throwaway /tmp when the test root is under it; never the host
+        self.assertIn(res.pop("outside"), ("written", "denied"))
+        self.assertEqual(res, {"host": "denied", "hostnew": "denied", "scratch": "written", "worktree": "written",
+                               "gitptr": "denied", "index": "denied"})
+        self.assertEqual(self.host.read_text(), "orig")
+        self.assertFalse((self.home / "new.txt").exists())
+        self.assertFalse((self.root / "outside.txt").exists())
+        self.assertFalse((self.wt / "probe.txt").exists())  # the worktree is an overlay: writes stay inside
+        self.assertEqual((self.gitdir / "index").read_bytes(), index)
+
+    def test_orca_socket_and_network_are_unreachable_inside(self):
+        import socket
+        sock_path = self.home / ".config/orca/o-1.sock"
+        sock_path.parent.mkdir(parents=True)
+        unix, tcp = socket.socket(socket.AF_UNIX), socket.socket()
+        self.addCleanup(unix.close)
+        self.addCleanup(tcp.close)
+        unix.bind(str(sock_path))
+        unix.listen(4)
+        tcp.bind(("127.0.0.1", 0))
+        tcp.listen(4)
+        port = tcp.getsockname()[1]
+        for fam, addr in ((socket.AF_UNIX, str(sock_path)), (socket.AF_INET, ("127.0.0.1", port))):
+            with socket.socket(fam) as c:  # control: both listeners answer on the host
+                c.connect(addr)
+        self.plant(connects={"orca": str(sock_path), "tcp": ["127.0.0.1", port]})
+        code, out = self.run_wrapper("py")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.results(out), {"orca": "refused", "tcp": "refused"})
+
+
+# ---- Q188 U3: implement-mode dispatch, slot mode and release validation ----
+
+IMPL_ROLE = ROOT / "roles" / "tier-3-implementer.md"
+
+
+class ReleaseSlotMode(FakeOrcaBase):
+    def test_slot_mode_is_validated_before_the_slot_is_cleared(self):
+        cases = (({}, True), ({"tier3Mode": "draft"}, True),
+                 ({"tier3Mode": "implement", "worktree": "/x/tier3-impl-a"}, True),
+                 ({"tier3Mode": "implement", "worktree": "/x/tier3-impl-u4probe-a", "tier3Probe": True}, True),
+                 ({"tier3Mode": "implement", "worktree": "/x/tier3-impl-a", "tier3Probe": True}, False),
+                 ({"tier3Mode": "implement", "worktree": "/x/tier3-impl-u4probe-a", "tier3Probe": "yes"}, False),
+                 ({"tier3Probe": True}, False),
+                 ({"tier3Mode": "bogus"}, False), ({"tier3Mode": 1}, False),
+                 ({"tier3Mode": "implement"}, False), ({"tier3Mode": "draft", "worktree": "/x/tier3-impl-a"}, False))
+        for over, cleared in cases:
+            with self.subTest(over=over):
+                self.cfg.update(pages=[[row("ctx_e1")]], release={"ctx_e1": "released"})
+                self.save()
+                self.put_slot()
+                slot = dict(json.loads(self.slot_path.read_text()), **over)
+                self.slot_path.write_text(json.dumps(slot))
+                done = subprocess.run([sys.executable, str(RELEASE), "--run", "run_1"], env=self.env(),
+                                      capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(self.slot() is None, cleared)
+
+
+class DispatchImpl(DispatchBase):
+    def setUp(self):
+        self.wrapper = None
+        super().setUp()
+        self.main = self.home / "src/repo"
+        self.main.mkdir(parents=True)
+        (self.main / ".gitignore").write_text("build/\n")
+        (self.main / "f.txt").write_text("x\n")
+        self.g(self.main, "init", "-q", "-b", "main")
+        self.g(self.main, "add", "-A")
+        self.g(self.main, "commit", "-qm", "base")
+        self.base = self.g(self.main, "rev-parse", "HEAD")
+        self.iwt = self.add_wt("tier3-impl-a", "feat/q-a")
+        self.wrapper = self.home / "tracker/scripts/tier3-run-tests.sh"
+        self.wrapper.parent.mkdir(parents=True)
+        self.wrapper.write_text("#!/bin/sh\nexit 0\n")
+        self.wrapper.chmod(0o755)
+        self.IARGS = ["--environment", "local", "--agent", "antigravity", "--run", "run_x", "--change-id", "chg-1",
+                      "--task-title", "T", "--spec", "DO IT", "--base-commit", self.base, "--tier3-mode", "implement",
+                      "--tier3-impl-live"]
+
+    def g(self, cwd, *a):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=cwd, check=True,
+                              capture_output=True, text=True, env=self.env()).stdout.strip()
+
+    def add_wt(self, name, branch):
+        wt = self.home / "ai-workspace/worktrees/repo" / name
+        self.g(self.main, "worktree", "add", "-q", "-b", branch, str(wt))
+        return wt
+
+    def env(self):
+        return dict(super().env(), WORKFLOW_TIER3_WRAPPER=str(self.wrapper or "/nonexistent"))
+
+    def ok(self, *args, wt=None):
+        self.slot_path.unlink(missing_ok=True)
+        done = self.dispatch(*args, wt=wt or self.iwt)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.slot_path.unlink()
+        return done
+
+    def test_launch_writes_the_mode_prepends_the_implementer_role_and_forwards_no_tier3_flag(self):
+        done = self.dispatch(*self.IARGS, wt=self.iwt)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        (argv,) = self.starts()
+        for flag in ("--tier3-mode", "--tier3-impl-live", "--change-id", "--base-commit"):
+            self.assertNotIn(flag, argv)
+        self.assertEqual(argv[argv.index("--model") + 1], "gemini-pro-orchestrator-neon")
+        spec = argv[argv.index("--spec") + 1]
+        self.assertTrue(spec.startswith(IMPL_ROLE.read_text()))
+        self.assertNotIn((ROOT / "roles/tier-3.md").read_text(), spec)
+        self.assertIn("Base commit: %s" % self.base, spec)
+        self.assertIn("Test command: %s py" % self.wrapper, spec)
+        self.assertTrue(spec.endswith("## Task\nDO IT"))
+        seen = json.loads(json.loads((self.home / "orca.log.slot").read_text().splitlines()[0]))
+        self.assertEqual(seen, {"worktree": str(self.iwt), "runId": "run_x", "dispatchId": None, "repo": "repo",
+                                "changeId": "chg-1", "tier3Mode": "implement"})
+        self.assertEqual(self.slot(), dict(seen, dispatchId="ctx_new1"))
+
+    def test_implement_dispatch_is_off_until_the_live_flag_is_given(self):
+        args = [a for a in self.IARGS if a != "--tier3-impl-live"]
+        done = self.refused(*args, wt=self.iwt, why="no live flag")
+        self.assertIn("U4", done.stderr)
+        self.refused(*self.ARGS, "--tier3-impl-live", why="live flag without implement mode")
+        self.assertIsNone(self.slot())
+        self.ok(*self.IARGS)
+
+    def test_mode_flag_values_and_agents(self):
+        bad = list(self.IARGS)
+        bad[bad.index("implement")] = "Implement"
+        self.refused(*bad, wt=self.iwt, why="bad mode")
+        self.refused(*self.IARGS, "--tier3-mode", "implement", wt=self.iwt, why="repeated mode")
+        plain = self.home / "plain"
+        plain.mkdir()
+        subprocess.run(["git", "init", "-q", str(plain)], check=True)
+        for extra in (["--tier3-mode", "implement"], ["--tier3-impl-live"]):
+            with self.subTest(extra=extra):
+                self.refused("--agent", "codex", "--spec", "X", "--run", "run_x", *extra, wt=plain)
+        self.ok(*self.ARGS, "--tier3-mode", "draft", wt=self.wt)  # control: explicit draft is the draft launch
+        self.ok(*self.IARGS)
+
+    def test_checkout_refusals_each_paired_with_a_launch(self):
+        self.refused(*self.IARGS, wt=self.wt, why="implement needs a tier3-impl worktree")
+        draft_args = list(self.ARGS)
+        draft_args[draft_args.index("--base-commit") + 1] = self.base
+        self.refused(*draft_args, wt=self.iwt, why="draft refuses a tier3-impl worktree")
+        self.ok(*self.IARGS)
+        self.g(self.iwt, "checkout", "-q", "--detach")
+        self.refused(*self.IARGS, wt=self.iwt, why="detached HEAD")
+        self.g(self.iwt, "checkout", "-q", "feat/q-a")
+        for name, branch in (("tier3-impl-m", "master"),):
+            other = self.add_wt(name, branch)
+            self.refused(*self.IARGS, wt=other, why="branch " + branch)
+        (self.iwt / "new.txt").write_text("n")
+        self.refused(*self.IARGS, wt=self.iwt, why="dirty")
+        (self.iwt / "new.txt").unlink()
+        moved = list(self.IARGS)
+        moved[moved.index(self.base)] = "0" * 40
+        self.refused(*moved, wt=self.iwt, why="not at base")
+        plain = self.make_worktree("tier3-impl-p")
+        bad = list(self.IARGS)
+        bad[bad.index(self.base)] = self.head
+        self.refused(*bad, wt=plain, why="not a linked worktree")
+        self.ok(*self.IARGS)
+
+    def test_hard_linked_ignored_file_blocks_launch(self):
+        (self.iwt / "build").mkdir()
+        (self.iwt / "build/blob.bin").write_text("b")
+        self.ok(*self.IARGS)  # control: an ignored file with one link
+        os.link(self.iwt / "build/blob.bin", self.home / "twin.bin")
+        done = self.refused(*self.IARGS, wt=self.iwt, why="hard link")
+        self.assertIn("link", done.stderr)
+        (self.home / "twin.bin").unlink()
+        self.ok(*self.IARGS)
+
+    def test_u4_probe_flag_takes_only_a_u4probe_worktree_and_records_it(self):
+        probe = self.add_wt("tier3-impl-u4probe-a", "feat/q-probe")
+        pargs = [a for a in self.IARGS if a != "--tier3-impl-live"] + ["--tier3-impl-probe"]
+        done = self.dispatch(*pargs, wt=probe)  # control: the probe path passes the gate
+        self.assertEqual(done.returncode, 0, done.stderr)
+        seen = json.loads(json.loads((self.home / "orca.log.slot").read_text().splitlines()[0]))
+        self.assertEqual(seen["tier3Probe"], True)
+        self.assertEqual(seen["tier3Mode"], "implement")
+        self.assertEqual(self.slot()["tier3Probe"], True)
+        self.slot_path.unlink()
+        self.refused(*pargs, wt=self.iwt, why="probe flag on a production worktree")
+        self.refused(*self.IARGS, wt=probe, why="live flag on a u4probe worktree")
+        self.refused(*self.IARGS, "--tier3-impl-probe", wt=probe, why="both flags")
+        self.refused(*self.IARGS, "--tier3-impl-probe", wt=self.iwt, why="both flags")
+        self.refused(*pargs, "--tier3-impl-probe", wt=probe, why="repeated probe flag")
+        draft = [a for a in self.ARGS] + ["--tier3-impl-probe"]
+        self.refused(*draft, why="probe flag without implement mode")
+        plain = self.home / "plain"
+        plain.mkdir()
+        subprocess.run(["git", "init", "-q", str(plain)], check=True)
+        self.refused("--agent", "codex", "--spec", "X", "--run", "run_x", "--tier3-impl-probe", wt=plain)
+        self.ok(*self.IARGS)  # control: production launch with the live flag
+        self.ok(*pargs, wt=probe)
+
+    def test_split_index_worktree_is_refused(self):
+        # A split index makes every index read touch sharedindex.* in the gitdir (Codex U2 r1 B1).
+        self.ok(*self.IARGS)  # control
+        other = self.add_wt("tier3-impl-s", "feat/q-s")
+        self.g(other, "update-index", "--split-index")
+        done = self.refused(*self.IARGS, wt=other, why="split index")
+        self.assertIn("split index", done.stderr)
+        other2 = self.add_wt("tier3-impl-c", "feat/q-c")
+        self.g(self.main, "config", "core.splitIndex", "true")
+        self.refused(*self.IARGS, wt=other2, why="core.splitIndex")
+        self.g(self.main, "config", "core.splitIndex", "false")
+        self.ok(*self.IARGS, wt=other2)
+
+    def test_wrapper_must_be_present_before_and_after_launch(self):
+        self.wrapper.chmod(0o644)
+        self.refused(*self.IARGS, wt=self.iwt, why="wrapper not executable")
+        self.wrapper.chmod(0o755)
+        self.ok(*self.IARGS)
+        self.cfg["drop_file"] = str(self.wrapper)
+        self.save()
+        done = self.dispatch(*self.IARGS, wt=self.iwt)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(done.stdout, "")
+        self.assertIn("unguarded", done.stderr.lower())
+        self.assertEqual(self.slot()["dispatchId"], "ctx_new1")
+        self.slot_path.unlink()
+        self.cfg["drop_file"] = None
+        self.save()
+        self.refused(*self.IARGS, wt=self.iwt, why="wrapper missing")
+        self.wrapper.write_text("#!/bin/sh\nexit 0\n")
+        self.wrapper.chmod(0o755)
+        self.ok(*self.IARGS)
+
+    def test_hook_lost_after_an_implement_launch_is_reported_unguarded(self):
+        self.ok(*self.IARGS)
+        self.cfg["drop_hook"] = True
+        self.save()
+        done = self.dispatch(*self.IARGS, wt=self.iwt)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("unguarded", done.stderr.lower())
+
+
+class ImplementerRole(unittest.TestCase):
+    def test_role_file_is_versioned_and_states_the_limits(self):
+        text = IMPL_ROLE.read_text()
+        self.assertRegex(text.splitlines()[0], r"^version: [1-9][0-9]*$")
+        for needle in (STATUS_IMPL, "tier3-run-tests.sh", "worker_done", "Always Allow", "commit", "push"):
+            self.assertIn(needle, text)
+        self.assertIn("tier-3-implementer.md", (ROOT / "roles/README.md").read_text())
+        self.assertIn("## Implementer mode", (ROOT / "roles/tier-3.md").read_text())
+        t2 = (ROOT / "roles/tier-2.md").read_text()
+        for needle in ("route --task implement", "merges to `main` or the tracker branch", "--tier3-impl-live",
+                       "nested bwrap", "--tier3-impl-probe", "tier3-impl-u4probe-", "only inside the wrapper"):
+            self.assertIn(needle, t2)
+        self.assertNotIn("on the host only after you read it", t2)  # no host run of a candidate test
+        for path, header in ((IMPL_ROLE, "## Purpose"), (ROOT / "roles/tier-3.md", "## Implementer mode")):
+            body = text if path == IMPL_ROLE else path.read_text()
+            part = body[body.index(header):].split("\n## ", 1)[0]
+            with self.subTest(path=path.name):
+                self.assertIn("the owner merges", part)
+                self.assertNotIn("Tier 2 commits and merges", body)
+                self.assertNotIn("reviews and merges", body)
 
 
 if __name__ == "__main__":

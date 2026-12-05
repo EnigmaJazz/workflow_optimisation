@@ -11,6 +11,13 @@
 # (and optional `--base-commit <sha>`) that is not forwarded to Orca. roles/tier-3.md is prepended to the
 # spec, the model is pinned, one machine-local slot (~/.local/state/orca/tier3-worker.json) is reserved
 # before worker-start, and the installed `tier3-readonly` hook is checked before and after the launch.
+# Q188: `--tier3-mode implement` (default `draft`) launches the Tier 3 implementer in a linked
+# ~/ai-workspace/worktrees/<repo>/tier3-impl-<name> worktree on a feature branch. It needs `--tier3-impl-live`,
+# which Tier 2 passes only after the U4 probe passed and the owner confirmed (roles/tier-2.md). It prepends
+# roles/tier-3-implementer.md, writes `tier3Mode: implement` in the slot, refuses a multiply linked file and
+# checks the pinned test wrapper with the hook, before and after the launch. `--tier3-impl-probe` (exclusive with
+# `--tier3-impl-live`) is the owner-authorized U4 probe path: it takes only a tier3-impl-u4probe-<name> worktree and
+# records `tier3Probe: true` in the slot; it never enables production.
 set -eu
 dir=${1:?usage: dispatch-worker.sh <worktree-dir> <worker-start args...>}
 shift
@@ -23,26 +30,32 @@ terminal=""
 run=""
 is_codex=0
 change_id_flag=0
+tier3_mode=draft
 prev=""
 for a in "$@"; do
   [ "$prev" = "--agent" ] && { agent=$a; [ "$a" = "codex" ] && is_codex=1; }
   [ "$prev" = "--terminal" ] && terminal=$a
   [ "$prev" = "--run" ] && run=$a
   [ "$a" = "--change-id" ] && [ "$prev" != "--spec" ] && change_id_flag=1
+  case $a in --tier3-mode|--tier3-impl-live|--tier3-impl-probe) [ "$prev" != "--spec" ] && change_id_flag=1 ;; esac
+  [ "$prev" = "--tier3-mode" ] && tier3_mode=$a
   prev=$a
 done
 if [ "$agent" != "antigravity" ] && [ "$change_id_flag" = 1 ]; then
-  echo "dispatch-worker: --change-id is only for --agent antigravity" >&2
+  echo "dispatch-worker: --change-id, --tier3-mode, --tier3-impl-live and --tier3-impl-probe are only for --agent antigravity" >&2
   exit 2
 fi
 
 # Tier 3 helper (Python): validates the launch, reserves the slot, and later binds or drops it.
 read -r -d '' TIER3_PY <<'PY' || true
-import importlib.util, json, os, re, subprocess, sys
+import importlib.util, json, os, re, stat, subprocess, sys
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\Z")  # \Z, not $: a final newline is not part of an id
 MODEL = "gemini-pro-orchestrator-neon"
 TRACKER_HOOK = ("/home/james/orca/workspaces/workflow_optimisation/multi-tier-orchestration-spec/"
                 "scripts/antigravity-tier3-hook.py")
+TRACKER_WRAPPER = ("/home/james/orca/workspaces/workflow_optimisation/multi-tier-orchestration-spec/"
+                   "scripts/tier3-run-tests.sh")
+STATUS_IMPL = "git --no-optional-locks --no-pager status --short"
 HOME = os.path.expanduser("~")
 here = sys.argv[2]
 spec = importlib.util.spec_from_file_location("rsw", os.path.join(here, "release-settled-workers.py"))
@@ -72,6 +85,30 @@ def hooks_ok():
         pass
     return False
 
+def wrapper():
+    """The pinned test wrapper path; WORKFLOW_TIER3_WRAPPER is a test-only override."""
+    return os.environ.get("WORKFLOW_TIER3_WRAPPER") or TRACKER_WRAPPER
+
+def wrapper_ok():
+    w = wrapper()
+    return os.path.isabs(w) and not os.path.islink(w) and os.path.isfile(w) and os.access(w, os.X_OK)
+
+def guards_ok(mode):
+    return hooks_ok() and (mode != "implement" or wrapper_ok())
+
+def hard_linked(d):
+    """The first regular file under d (not .git, same file system, ignored files too) with more than one link."""
+    def fail(e):
+        raise e
+    dev = os.lstat(d).st_dev
+    for root, dirs, files in os.walk(d, onerror=fail):
+        dirs[:] = [x for x in dirs if not (root == d and x == ".git") and os.lstat(os.path.join(root, x)).st_dev == dev]
+        for f in files:
+            st = os.lstat(os.path.join(root, f))
+            if stat.S_ISREG(st.st_mode) and st.st_nlink > 1:
+                return os.path.join(root, f)
+    return None
+
 def git(d, *a):
     """Stdout of a git command, or None when it fails."""
     p = subprocess.run(["git", "-C", d, *a], capture_output=True, text=True)
@@ -79,13 +116,20 @@ def git(d, *a):
 
 def prepare(d, outfile, argv):
     keep, brief, cid, base, model, seen = [], None, None, None, False, set()
+    mode, live, probe = "draft", False, False
     i = 0
     while i < len(argv):
         a = argv[i]
+        if a in ("--tier3-impl-live", "--tier3-impl-probe"):
+            if a in seen: refuse("repeated argument " + a)
+            seen.add(a)
+            live, probe = live or a == "--tier3-impl-live", probe or a == "--tier3-impl-probe"
+            i += 1
+            continue
         if "dangerously-skip-permissions" in a: refuse("--dangerously-skip-permissions is not allowed")
         if a == "--terminal": refuse("Tier 3 launches a fresh session; --terminal is not allowed")
         takes = a in ("--change-id", "--base-commit", "--spec", "--spec-file", "--model", "--run", "--environment",
-                      "--agent", "--task-title")
+                      "--agent", "--task-title", "--tier3-mode")
         if not takes: refuse("unsupported argument " + a)
         if a in seen or (a in ("--spec", "--spec-file") and seen & {"--spec", "--spec-file"}):
             refuse("repeated argument " + a)
@@ -95,6 +139,7 @@ def prepare(d, outfile, argv):
         v = argv[i + 1] if takes else None
         if a == "--change-id": cid = v
         elif a == "--base-commit": base = v
+        elif a == "--tier3-mode": mode = v
         elif a in ("--spec", "--spec-file"):
             if brief is not None: refuse("give exactly one brief (--spec or --spec-file)")
             if a == "--spec-file":
@@ -116,27 +161,66 @@ def prepare(d, outfile, argv):
     if "--environment" not in argv: refuse("--environment local is required")
     if not (cid and ID.match(cid)): refuse("--change-id must match [A-Za-z0-9][A-Za-z0-9._-]*")
     if not (brief and brief.strip()): refuse("a nonempty brief is required")
+    if mode not in ("draft", "implement"): refuse("--tier3-mode must be draft or implement")
+    if (live or probe) and mode != "implement":
+        refuse("--tier3-impl-live and --tier3-impl-probe are only for --tier3-mode implement")
+    if live and probe: refuse("--tier3-impl-live and --tier3-impl-probe are mutually exclusive")
+    if mode == "implement" and not (live or probe):
+        refuse("implement dispatch stays off until the U4 probe passes and the owner confirms; "
+               "only then does Tier 2 pass --tier3-impl-live (roles/tier-2.md)")
+    if probe:  # the owner-authorized U4 probe: only a tier3-impl-u4probe-<name> worktree
+        name_re = r"^tier3-impl-u4probe-[A-Za-z0-9._-]+\Z"
+    elif mode == "implement":  # production never takes a probe worktree
+        name_re = r"^tier3-impl-(?!u4probe-)[A-Za-z0-9._-]+\Z"
+    else:
+        name_re = r"^tier3-(?!impl-)[A-Za-z0-9._-]+\Z"
     home = os.path.realpath(HOME)
     parts = os.path.relpath(d, os.path.join(home, "ai-workspace", "worktrees")).split(os.sep) if d.startswith(home + os.sep) else []
     if (not os.path.isabs(d) or os.path.realpath(d) != d or len(parts) != 2 or not ID.match(parts[0])
-            or not re.match(r"^tier3-[A-Za-z0-9._-]+\Z", parts[1]) or parts[0] == ".."):
-        refuse("checkout must be the canonical ~/ai-workspace/worktrees/<repo>/tier3-<name>")
+            or not re.match(name_re, parts[1]) or parts[0] == ".."):
+        refuse("checkout must be the canonical ~/ai-workspace/worktrees/<repo>/%s<name>"
+               % ("tier3-impl-u4probe-" if probe else "tier3-impl-<not u4probe-> " if mode == "implement" else "tier3-"))
     repo = parts[0]
     if os.path.realpath(git(d, "rev-parse", "--show-toplevel") or "/nonexistent") != d: refuse("checkout is not a git root")
     if not (base and re.match(r"^[0-9a-f]{40}\Z", base)): refuse("--base-commit <full sha> is required")
     if git(d, "rev-parse", "HEAD") != base: refuse("checkout is not at the agreed base commit")
+    if mode == "implement":  # before any index read: with core.splitIndex set, git status would make the split
+        gitdir = git(d, "rev-parse", "--absolute-git-dir")
+        split = git(d, "config", "--bool", "core.splitIndex") == "true"
+        if not gitdir or split or any(n.startswith("sharedindex.") for n in os.listdir(gitdir)):
+            refuse("implement refuses a split index: every index read would touch sharedindex.* in the gitdir")
     status = git(d, "status", "--porcelain", "--untracked-files=all")
     if status is None: refuse("git status failed in the checkout")
     dirty = [l for l in status.splitlines() if l[3:] != ".codegraph" and not l[3:].startswith(".codegraph/")]
     if dirty: refuse("worktree is not clean: " + dirty[0])
+    branch = None
+    if mode == "implement":
+        ptr = os.path.join(d, ".git")
+        if os.path.islink(ptr) or not os.path.isfile(ptr): refuse("implement needs a linked worktree (.git file)")
+        ref = git(d, "symbolic-ref", "-q", "HEAD") or ""
+        branch = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ""
+        if not branch or branch in ("main", "master"): refuse("implement needs a feature branch, not detached, main or master")
+        try: linked = hard_linked(d)
+        except OSError: refuse("the hard-link scan failed")
+        if linked: refuse("the worktree holds a multiply linked file: " + linked)
+        if not wrapper_ok(): refuse("the pinned test wrapper is missing or not executable: " + wrapper())
     if not hooks_ok():
         refuse("tier3-readonly hook entry is missing or invalid in ~/.gemini/config/hooks.json "
                "(Orca may have rewritten hooks.json); refusing to start")
-    if not rsw.reserve({"worktree": d, "runId": run, "dispatchId": None, "repo": repo, "changeId": cid}):
+    slot = {"worktree": d, "runId": run, "dispatchId": None, "repo": repo, "changeId": cid}
+    if mode == "implement": slot["tier3Mode"] = "implement"
+    if probe: slot["tier3Probe"] = True
+    if not rsw.reserve(slot):
         refuse("a Tier 3 slot already exists; settle and release that worker first", 11)
-    role = open(os.path.join(here, "..", "roles", "tier-3.md"), encoding="utf-8").read()
-    draft = os.path.join(home, "orca", "plan-drafts", repo, cid + ".md")
-    text = "%s\n## Dispatch\nRepository: %s\nChange ID: %s\nDraft path: %s\n\n## Task\n%s" % (role, repo, cid, draft, brief)
+    if mode == "implement":
+        role = open(os.path.join(here, "..", "roles", "tier-3-implementer.md"), encoding="utf-8").read()
+        text = ("%s\n## Dispatch\nRepository: %s\nChange ID: %s\nWorktree: %s\nBranch: %s\nBase commit: %s\n"
+                "Test command: %s py\nStatus command: %s\n\n## Task\n%s"
+                % (role, repo, cid, d, branch, base, wrapper(), STATUS_IMPL, brief))
+    else:
+        role = open(os.path.join(here, "..", "roles", "tier-3.md"), encoding="utf-8").read()
+        draft = os.path.join(home, "orca", "plan-drafts", repo, cid + ".md")
+        text = "%s\n## Dispatch\nRepository: %s\nChange ID: %s\nDraft path: %s\n\n## Task\n%s" % (role, repo, cid, draft, brief)
     keep[keep.index(None)] = text
     if not model: keep += ["--model", MODEL]
     with open(outfile, "wb") as f:
@@ -160,8 +244,8 @@ elif cmd == "receipt":  # out: print the id at result.dispatchId or result.dispa
             print(did)
             sys.exit(0)
     sys.exit(1)
-elif cmd == "hooks":
-    sys.exit(0 if hooks_ok() else 1)
+elif cmd == "hooks":  # mode: the hook, plus the pinned test wrapper in implement mode
+    sys.exit(0 if guards_ok(sys.argv[3]) else 1)
 PY
 
 tier3_kept() {
@@ -253,8 +337,8 @@ if [ "$agent" = "antigravity" ]; then
     printf 'dispatch-worker: tier3: slot for dispatch %s could not be bound; reconcile it with Orca evidence\n' "$id" >&2
     exit 7
   }
-  if ! python3 -c "$TIER3_PY" hooks "$here"; then
-    printf 'dispatch-worker: tier3: UNGUARDED dispatch %s: tier3-readonly is gone from hooks.json after launch. Stop this exact worker and do not accept its draft; the slot is kept.\n' "$id" >&2
+  if ! python3 -c "$TIER3_PY" hooks "$here" "$tier3_mode"; then
+    printf 'dispatch-worker: tier3: UNGUARDED dispatch %s: tier3-readonly is gone from hooks.json (or the implement test wrapper is gone) after launch. Stop this exact worker and do not accept its work; the slot is kept.\n' "$id" >&2
     exit 6
   fi
 fi

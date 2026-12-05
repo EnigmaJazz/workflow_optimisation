@@ -9,10 +9,15 @@ Scope: a call whose cwd or workspace path lies in the reserved namespace
 so owner-driven Tier 1 sessions keep their normal prompts. Inside the namespace the call is allowed only if it
 matches the rules below and the cwd equals the worktree in the slot ~/.local/state/orca/tier3-worker.json.
 Everything else is denied, never `ask`, because a cached grant such as `command(orca)` would bypass `ask`.
+
+Implement mode (Q188): a slot with `tier3Mode: "implement"` and a `tier3-impl-*` worktree adds writes inside the
+worktree, `read_file`, the pinned test wrapper and a lock-free `git status`. Its reasons start with `tier3-impl:`.
+A slot without `tier3Mode`, or with `"draft"`, keeps the rules above, and draft mode refuses a `tier3-impl-*` worktree.
 """
 import json
 import os
 import re
+import stat
 import sys
 import time
 
@@ -42,6 +47,26 @@ ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 HANDLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]*\Z")
 DISPATCH_RE = re.compile(r"^ctx_[A-Za-z0-9]+\Z")
 N_RE = re.compile(r"^[1-9][0-9]{0,2}\Z")
+# Q188 implement mode. Edit-tool keys are assumed until the U4 live probe confirms them; unknown keys deny.
+IMPL_PREFIX = "tier3-impl-"
+TRACKER_WRAPPER = ("/home/james/orca/workspaces/workflow_optimisation/multi-tier-orchestration-spec/"
+                   "scripts/tier3-run-tests.sh")
+SUITE_RE = re.compile(r"^py(:[A-Za-z_][A-Za-z0-9_.]*)?\Z")
+# Implement mode: no git form may write a git directory (Codex U2 r1 B1). status needs --no-optional-locks; diff also
+# needs diff.autoRefreshIndex=false (typed as one single-quoted token); ls-files is denied. A split-index worktree,
+# where every index read touches sharedindex.*, is refused at dispatch.
+STATUS_IMPL = ["git", "--no-optional-locks", "--no-pager", "status", "--short"]
+DIFF_IMPL = ["git", "--no-optional-locks", "--no-pager", "-c", "diff.autoRefreshIndex=false", "diff", "--no-ext-diff",
+             "--no-textconv"]
+IMPL_GIT_DENIED = (["status", "--short"], ["ls-files"], ["diff", "--no-ext-diff", "--no-textconv"])
+IMPL_READ_ARGS = dict(READ_ARGS, read_file=("Path", {"StartLine", "EndLine", "ByteOffset"}))
+IMPL_WRITE_TOOLS = {"write_file": "Path", "edit_file": None, "write_to_file": "TargetFile",
+                    "replace_file_content": "TargetFile", "multi_replace_file_content": "TargetFile"}
+PATH_KEYS = {"Path", "TargetFile", "AbsolutePath", "FilePath"}
+IMPL_EDIT_KEYS = (WRITE_KEYS - PATH_KEYS) | {"Edits", "Target", "Replacement"}
+IMPL_MAX_DEPTH = 4
+PROTECTED = {".git", ".codegraph", ".gemini", ".agent", ".agents", ".claude", ".codex", ".opencode", ".vscode",
+             ".envrc"}
 PLAIN = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./:@%+,-")
 
 
@@ -152,7 +177,7 @@ def only_keys(args, allowed):
         raise Deny("unknown argument key: %s" % extra[0])
 
 
-def check_command(sc, args, mode):
+def check_command(sc, args, mode, impl=False):
     only_keys(args, COMMAND_KEYS)
     for k in CWD_KEYS:
         if args.get(k) not in (None, "") and os.path.realpath(str(args[k])) != sc.wt:
@@ -167,6 +192,8 @@ def check_command(sc, args, mode):
     t = tokenize(args.get("CommandLine"))
     head, rest = t[0], t[1:]
     if t == ["pwd"] or t == ["date", "-u"]:
+        return
+    if impl and (t in (STATUS_IMPL, DIFF_IMPL) or (t[0] == TRACKER_WRAPPER and n_suite(t))):
         return
     if head == "ls" and rest[:1] == ["-la"]:
         rest = rest[1:]
@@ -190,6 +217,8 @@ def check_command(sc, args, mode):
         return sc.regular(t[5])
     if head == "git" and t[1:2] == ["--no-pager"]:
         g = t[2:]
+        if impl and g in IMPL_GIT_DENIED:
+            raise Deny("implement mode allows only git forms that cannot write the git directory")
         if g in (["status", "--short"], ["rev-parse", "HEAD"], ["ls-files"],
                  ["diff", "--no-ext-diff", "--no-textconv"],
                  ["show", "--no-ext-diff", "--no-textconv", "HEAD"]):
@@ -200,6 +229,10 @@ def check_command(sc, args, mode):
     if t[:2] == ["orca", "orchestration"]:
         return check_orca(sc, t[2:], mode)
     raise Deny("command is not on the Tier 3 allow list")
+
+
+def n_suite(t):
+    return len(t) == 2 and SUITE_RE.match(t[1]) is not None
 
 
 def check_orca(sc, a, mode):
@@ -242,6 +275,82 @@ def check_write(sc, name, args, mode):
         raise Deny("draft target is a symlink, a multiply linked file or not a regular file")
 
 
+def impl_target(sc, p):
+    """A write target inside the worktree: no `..`, no protected or linked component, an existing final file is
+    regular and singly linked. Every component is checked, so a new file under a linked directory is denied."""
+    if not isinstance(p, str) or not p or "\0" in p:
+        raise Deny("bad path")
+    full = p if os.path.isabs(p) else os.path.join(sc.wt, p)
+    if ".." in full.split(os.sep):
+        raise Deny("path has a '..' component")
+    full = os.path.normpath(full)
+    if full == sc.wt or not inside(full, sc.wt):
+        raise Deny("path is outside the registered worktree")
+    parts = os.path.relpath(full, sc.wt).split(os.sep)
+    cur = sc.wt
+    for i, part in enumerate(parts):
+        if part in PROTECTED:
+            raise Deny("path component %s is protected" % part)
+        cur = os.path.join(cur, part)
+        try:
+            st = os.lstat(cur)
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(st.st_mode):
+            raise Deny("path component is a symlink")
+        if i < len(parts) - 1 and not stat.S_ISDIR(st.st_mode):
+            raise Deny("path component is not a directory")
+        if i == len(parts) - 1 and (not stat.S_ISREG(st.st_mode) or st.st_nlink > 1):
+            raise Deny("target is not a regular, singly linked file")
+    if not inside(os.path.realpath(full), sc.wt):
+        raise Deny("path is outside the registered worktree")
+
+
+def check_impl_write(sc, name, args):
+    targets = []
+
+    def walk(obj, depth):
+        if depth > IMPL_MAX_DEPTH:
+            raise Deny("edit arguments are nested too deep")
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                if k in PATH_KEYS:
+                    targets.append(v)
+                elif k in IMPL_EDIT_KEYS:
+                    walk(v, depth + 1)
+                else:
+                    raise Deny("unknown argument key: %s" % k)
+        elif isinstance(obj, list):
+            for v in obj:
+                walk(v, depth + 1)
+
+    walk(args, 0)
+    key = IMPL_WRITE_TOOLS[name]
+    if (key is not None and key not in args) or not targets:
+        raise Deny("%s needs %s" % (name, key or "a path"))
+    if key is not None and set(args) & PATH_KEYS != {key}:
+        raise Deny("%s names its target %s only" % (name, key))
+    for p in targets:
+        impl_target(sc, p)
+
+
+def check_impl_tool(sc, name, args):
+    if name == "run_command":
+        return check_command(sc, args, "impl", impl=True)
+    if name in IMPL_READ_ARGS:
+        path_key, others = IMPL_READ_ARGS[name]
+        only_keys(args, {path_key} | others)
+        if path_key not in args:
+            raise Deny("%s needs %s" % (name, path_key))
+        sc.resolve(args[path_key])
+        return
+    if name in IMPL_WRITE_TOOLS:
+        return check_impl_write(sc, name, args)
+    if name == "exit_plan_mode":
+        return
+    raise Deny("tool %r is not allowed for the Tier 3 implementer" % name)
+
+
 def check_tool(sc, name, args, mode):
     if name == "run_command":
         return check_command(sc, args, mode)
@@ -269,6 +378,7 @@ def _decide(payload, home=None, mode=None):
     mode = mode or MODE
     if not isinstance(payload, dict):
         return {}
+    tag = "tier3-readonly"
     try:
         # Scope first, from whatever well-formed candidates there are: outside the namespace the answer is `{}`
         # whatever else is malformed.
@@ -281,7 +391,18 @@ def _decide(payload, home=None, mode=None):
         if paths is not None and not (isinstance(paths, list) and all(isinstance(p, str) for p in paths)):
             raise Deny("workspacePaths is not a list of strings")
         paths = paths or []
-        sc = Scope(home, load_slot(home))
+        slot = load_slot(home)
+        tier3_mode = slot.get("tier3Mode", "draft")
+        if tier3_mode not in ("draft", "implement"):
+            raise Deny("Tier 3 slot is malformed")
+        is_impl_wt = os.path.basename(slot["worktree"]).startswith(IMPL_PREFIX)
+        if tier3_mode == "draft" and is_impl_wt:
+            raise Deny("draft mode refuses a %s* worktree" % IMPL_PREFIX)
+        if tier3_mode == "implement":
+            tag = "tier3-impl"
+            if not is_impl_wt:
+                raise Deny("implement mode needs a %s* worktree" % IMPL_PREFIX)
+        sc = Scope(home, slot)
         if not cwd or os.path.realpath(cwd) != sc.wt:
             raise Deny("cwd is missing or is not the registered worktree")
         for p in paths:
@@ -295,12 +416,15 @@ def _decide(payload, home=None, mode=None):
             args = {}
         if not isinstance(args, dict):
             raise Deny("tool arguments are not an object")
-        check_tool(sc, call["name"], args, mode)
+        if tag == "tier3-impl":
+            check_impl_tool(sc, call["name"], args)
+        else:
+            check_tool(sc, call["name"], args, mode)
     except Deny as e:
-        return {"decision": "deny", "reason": "tier3-readonly: %s" % e}
+        return {"decision": "deny", "reason": "%s: %s" % (tag, e)}
     except Exception as e:  # fail closed inside the reserved namespace
-        return {"decision": "deny", "reason": "tier3-readonly: internal error (%s)" % type(e).__name__}
-    return {"decision": "allow", "reason": "tier3-readonly: allowed"}
+        return {"decision": "deny", "reason": "%s: internal error (%s)" % (tag, type(e).__name__)}
+    return {"decision": "allow", "reason": "%s: allowed" % tag}
 
 
 def log_call(home, payload, decision):
