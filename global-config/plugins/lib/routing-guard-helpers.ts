@@ -43,30 +43,6 @@ export const PM_ONLY_WRITERS: readonly string[] = ["odd-apply", "gentle-ai-worke
 /** True when a writer is reserved for PM-coordinator dispatch. */
 export const isPmOnlyWriter = (name: string): boolean => PM_ONLY_WRITERS.includes(name)
 
-/**
- * PM sessions must hold their own route's adapter key before gated host mutations and the
- * native review lifecycle. Declarative agent → adapter-skill map; a guardrail input, not an
- * authentication boundary or an identity source.
- */
-export const PM_ROUTE_ADAPTER_SKILLS: Readonly<Record<string, string>> = {
-  "pm-odd": "workflow-odd-secure",
-  "pm-systematic": "workflow-systematic",
-}
-
-/**
- * Astra aliases are `<agent>-astra` (created at runtime by astra-sol-upgrade.ts), so a PM's
- * Astra variant must bind to the SAME base adapter skill as the base PM identity.
- */
-const ASTRA_SUFFIX = "-astra"
-
-/** The adapter skill a PM session must own, or null for any non-PM agent name. */
-export const pmRequiredRouteSkill = (agent: string): string | null => {
-  const base = agent.endsWith(ASTRA_SUFFIX) ? agent.slice(0, -ASTRA_SUFFIX.length) : agent
-  return Object.prototype.hasOwnProperty.call(PM_ROUTE_ADAPTER_SKILLS, base)
-    ? (PM_ROUTE_ADAPTER_SKILLS[base] ?? null)
-    : null
-}
-
 // Anchored on purpose: under deny-by-default a loose match would let a writer through.
 export const READ_ONLY_SPECIALIST_PATTERNS: readonly RegExp[] = [
   /^(?:explore|gentle-ai-explore|gentle-ai-verify|gentle-ai-verify-routine|gentle-ai-verify-lean|vision|architecture-strategist|spec-flow-analyzer|git-history-analyzer|issue-intelligence-analyst|pattern-recognition-specialist|deployment-verification-agent|repo-research-analyst|best-practices-researcher|framework-docs-researcher|learnings-researcher)$/,

@@ -48,7 +48,6 @@ import {
   hasTinyFixDispatchMarker,
   isCoordinator,
   isPmOnlyWriter,
-  pmRequiredRouteSkill,
   stageMarkerNames,
   taskWriteFile,
   type RouteStage,
@@ -224,10 +223,6 @@ const ROUTING_GATE_TOOLS = new Set([
   "host_sandbox_result_install",
 ])
 
-/** Host mutations additionally require a PM's own route adapter key. */
-const HOST_MUTATION_GATE_TOOLS = new Set(
-  [...ROUTING_GATE_TOOLS].filter((tool) => tool.startsWith("host_")),
-)
 // State root is read at each use (never fixed at import) so tests can redirect it.
 const stateRoot = (): string => process.env.SYSTEMATIC_ROUTING_GUARD_STATE_ROOT ?? homedir()
 const reportedFileLogFailures = new Set<string>()
@@ -466,19 +461,6 @@ async function mintWorkflowKey(
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") return
     }
     if (hasParentMarker) {
-      const boundAgent = await readLatestMessageAgent(sessionID)
-      const requiredSkill = boundAgent ? pmRequiredRouteSkill(boundAgent) : null
-      if (requiredSkill === skillName) {
-        // A bound PM must own its adapter key even when a .parent marker exists, otherwise its
-        // own-session key requirement is unsatisfiable after a resume. The binding is the latest
-        // observed message agent, not a session identity.
-        await writeFile(
-          file,
-          JSON.stringify({ skill: skillName, minted_at: mintedAt, last_active: mintedAt, specialists }),
-          "utf8",
-        )
-        return
-      }
       await writeFile(
         join(directory, "inherited.key"),
         JSON.stringify({ inherited_from: parentSessionID, minted_at: mintedAt, last_active: mintedAt }),
@@ -561,27 +543,6 @@ async function getWorkflowKeyStatus(
   requiredSkill?: string,
 ): Promise<WorkflowKeyStatus> {
   return (await walkWorkflowKeys(sessionID, requiredSkill)).status
-}
-
-/**
- * Own-directory key status only: unlike `walkWorkflowKeys`, no ancestor is consulted, so an
- * inherited or unrelated adapter key can never satisfy a PM's own-route requirement. An
- * expired key is reported as expired and is never revived by the refresh pass.
- */
-async function getOwnWorkflowKeyStatus(
-  sessionID: string,
-  requiredSkill: string,
-): Promise<WorkflowKeyStatus> {
-  const file = routingKeyFile(sessionID, requiredSkill)
-  if (!file) return "missing"
-  try {
-    const key = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>
-    if (key.skill !== requiredSkill || typeof key.minted_at !== "number") return "missing"
-    const lastActive = typeof key.last_active === "number" ? key.last_active : key.minted_at
-    return Date.now() - lastActive <= ACTIVE_TTL_MS ? "valid" : "expired"
-  } catch {
-    return "missing"
-  }
 }
 
 function isRoutingGateTool(tool: string): boolean {
@@ -1008,26 +969,6 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
           ]
           await warn(tool, sessionID, failures.join("; "))
           // Future block behavior could throw here; this rollout is warning-only.
-        }
-
-        // A PM must hold its own route adapter key before gated host mutations and every
-        // host_review_* call. The binding is the persisted latest observed message agent, never
-        // input.agent/output.agent. Own-directory validation only: an inherited or unrelated
-        // adapter key does not satisfy it. Warning-only, exactly like the key gate above.
-        const boundAgent = await readLatestMessageAgent(sessionID)
-        const requiredPmSkill = boundAgent ? pmRequiredRouteSkill(boundAgent) : null
-        if (
-          requiredPmSkill &&
-          (HOST_MUTATION_GATE_TOOLS.has(tool) || tool.startsWith("host_review_"))
-        ) {
-          const ownStatus = await getOwnWorkflowKeyStatus(sessionID, requiredPmSkill)
-          if (ownStatus !== "valid") {
-            await warn(
-              tool,
-              sessionID,
-              `${boundAgent} requires its own ${requiredPmSkill} route key before ${tool} (PM session key status: ${ownStatus})`,
-            )
-          }
         }
 
         if (tool === "host_review_start") {
