@@ -545,6 +545,7 @@ class HookLog(HookBase):
 import copy
 import shutil
 import stat
+import time
 import threading
 
 RELEASE = ROOT / "scripts" / "release-settled-workers.py"
@@ -1298,6 +1299,7 @@ class ChangeSet(unittest.TestCase):
 WRAPPER = ("/home/james/orca/workspaces/workflow_optimisation/multi-tier-orchestration-spec/"
            "scripts/tier3-run-tests.sh")
 STATUS_IMPL = "git --no-optional-locks --no-pager status --short"
+DIFF_IMPL = "git --no-optional-locks --no-pager -c 'diff.autoRefreshIndex=false' diff --no-ext-diff --no-textconv"
 AGENT_CONFIG = (".git", ".codegraph", ".gemini", ".agent", ".agents", ".claude", ".codex", ".opencode",
                 ".vscode", ".envrc")
 
@@ -1445,10 +1447,15 @@ class ImplWrites(ImplBase):
 
 
 IMPL_ALLOWED = ["pwd", "date -u", "ls -la sub", "cat -- a.txt", "head -n 5 -- a.txt", "grep -nF -- alpha a.txt",
-                STATUS_IMPL, "git --no-pager rev-parse HEAD", "git --no-pager diff --no-ext-diff --no-textconv",
+                STATUS_IMPL, DIFF_IMPL, "git --no-pager rev-parse HEAD", "git --no-pager log -n 3 --oneline",
+                "git --no-pager show --no-ext-diff --no-textconv HEAD",
                 WRAPPER + " py", WRAPPER + " py:tests.test_x", WRAPPER + " py:test_x",
                 "orca orchestration ask --from term_1 --question 'q'", send_line()]
 IMPL_DENIED = ["git --no-pager status --short", "git status", "git status --short", "git --no-optional-locks status",
+               "git --no-pager ls-files", "git --no-pager diff --no-ext-diff --no-textconv",
+               "git --no-optional-locks --no-pager diff --no-ext-diff --no-textconv",
+               "git --no-pager -c 'diff.autoRefreshIndex=false' diff --no-ext-diff --no-textconv",
+               "git --no-optional-locks --no-pager -c 'diff.autoRefreshIndex=true' diff --no-ext-diff --no-textconv",
                "git --no-optional-locks --no-pager status", "git commit -m x", "git add a.txt", "git push",
                "git --no-pager commit -m x", "scripts/tier3-run-tests.sh py", "./scripts/tier3-run-tests.sh py",
                "bash %s py" % WRAPPER, WRAPPER, WRAPPER + " bun", WRAPPER + " 'py;rm'", WRAPPER + " py extra",
@@ -1479,7 +1486,10 @@ class ImplCommands(ImplBase):
         kw = {"cwd": str(self.draft_wt), "paths": str(self.draft_wt)}
         self.assertEqual(self.cmd("git --no-pager status --short", **kw),
                          {"decision": "allow", "reason": "tier3-readonly: allowed"})
-        for line in (STATUS_IMPL, WRAPPER + " py"):
+        for line in ("git --no-pager ls-files", "git --no-pager diff --no-ext-diff --no-textconv"):
+            with self.subTest(line=line):  # control: draft keeps its read forms
+                self.assertEqual(self.cmd(line, **kw), {"decision": "allow", "reason": "tier3-readonly: allowed"})
+        for line in (STATUS_IMPL, DIFF_IMPL, WRAPPER + " py"):
             with self.subTest(line=line):
                 d = self.cmd(line, **kw)
                 self.assertEqual(d["decision"], "deny")
@@ -1487,7 +1497,7 @@ class ImplCommands(ImplBase):
 
 
 class ImplGitStatusIndex(unittest.TestCase):
-    """The implement-mode status form never writes the index in the linked gitdir; plain status does."""
+    """No git form allowed in implement mode writes a git directory; plain status and plain diff do."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -1495,31 +1505,43 @@ class ImplGitStatusIndex(unittest.TestCase):
         root = Path(os.path.realpath(tmp.name))
         self.env = {"PATH": os.environ["PATH"], "HOME": str(root), "GIT_CONFIG_NOSYSTEM": "1",
                     "LANG": "C.UTF-8"}
-        main, self.wt = root / "main", root / "wt"
-        self.git(main.parent, "init", "-q", "-b", "main", str(main))
-        (main / "t.txt").write_text("t\n")
-        self.git(main, "add", "t.txt")
-        self.git(main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init")
-        self.git(main, "worktree", "add", "-q", "-b", "feat", str(self.wt))
-        self.index = Path(self.git(self.wt, "rev-parse", "--git-dir").strip()) / "index"
-        self.assertTrue(str(self.index).startswith(str(main / ".git/worktrees")), self.index)
+        self.main, self.wt = root / "main", root / "wt"
+        self.git(root, "init", "-q", "-b", "main", str(self.main))
+        (self.main / "t.txt").write_text("t\n")
+        self.git(self.main, "add", "t.txt")
+        self.git(self.main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init")
+        self.git(self.main, "worktree", "add", "-q", "-b", "feat", str(self.wt))
+        self.tokenize = load(HOOK, "tier3_hook_git").tokenize
 
     def git(self, cwd, *args):
         return subprocess.run(["git", *args], cwd=cwd, env=self.env, check=True, capture_output=True,
                               text=True).stdout
 
-    def touched_status(self, line):
-        os.utime(self.index, (1_000_000_000, 1_000_000_000))
-        os.utime(self.wt / "t.txt")
-        before = self.index.stat().st_mtime_ns
-        self.git(self.wt, *line.split()[1:])
-        return before, self.index.stat().st_mtime_ns
+    def changed(self, line):
+        """Make t.txt stat-dirty but not racy (an old recorded mtime, another old file mtime, same content), then
+        run the form and list the files in the git dirs whose mtime changed."""
+        now = time.time()
+        os.utime(self.wt / "t.txt", (now - 100, now - 100))
+        self.git(self.wt, "update-index", "--refresh")
+        os.utime(self.wt / "t.txt", (now - 50, now - 50))
+        files = [p for p in (self.main / ".git").rglob("*") if p.is_file()]
+        before = {p: p.stat().st_mtime_ns for p in files}
+        self.git(self.wt, *self.tokenize(line)[1:])
+        after = {p: p.stat().st_mtime_ns for p in (self.main / ".git").rglob("*") if p.is_file()}
+        return sorted(str(p.relative_to(self.main)) for p in after if before.get(p) != after[p])
 
-    def test_status_forms(self):
-        before, after = self.touched_status("git --no-pager status --short")  # control: plain status writes
-        self.assertNotEqual(before, after)
-        before, after = self.touched_status(STATUS_IMPL)
-        self.assertEqual(before, after)
+    def test_plain_status_and_diff_write_the_linked_index(self):  # controls: the probe sees a write
+        for line in ("git --no-pager status --short", "git --no-pager diff --no-ext-diff --no-textconv"):
+            with self.subTest(line=line):
+                self.assertIn(".git/worktrees/wt/index", self.changed(line))
+
+    def test_every_allowed_git_form_leaves_the_git_dirs_unchanged(self):
+        forms = [line for line in IMPL_ALLOWED if line.startswith("git ")]
+        self.assertIn(STATUS_IMPL, forms)
+        self.assertIn(DIFF_IMPL, forms)
+        for line in forms:
+            with self.subTest(line=line):
+                self.assertEqual(self.changed(line), [])
 
 
 # ---- Q188 U2b: the pinned test wrapper (bwrap) ----
@@ -1870,6 +1892,19 @@ class DispatchImpl(DispatchBase):
         self.assertIn("link", done.stderr)
         (self.home / "twin.bin").unlink()
         self.ok(*self.IARGS)
+
+    def test_split_index_worktree_is_refused(self):
+        # A split index makes every index read touch sharedindex.* in the gitdir (Codex U2 r1 B1).
+        self.ok(*self.IARGS)  # control
+        other = self.add_wt("tier3-impl-s", "feat/q-s")
+        self.g(other, "update-index", "--split-index")
+        done = self.refused(*self.IARGS, wt=other, why="split index")
+        self.assertIn("split index", done.stderr)
+        other2 = self.add_wt("tier3-impl-c", "feat/q-c")
+        self.g(self.main, "config", "core.splitIndex", "true")
+        self.refused(*self.IARGS, wt=other2, why="core.splitIndex")
+        self.g(self.main, "config", "core.splitIndex", "false")
+        self.ok(*self.IARGS, wt=other2)
 
     def test_wrapper_must_be_present_before_and_after_launch(self):
         self.wrapper.chmod(0o644)

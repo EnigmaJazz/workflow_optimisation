@@ -174,6 +174,11 @@ def prepare(d, outfile, argv):
     if os.path.realpath(git(d, "rev-parse", "--show-toplevel") or "/nonexistent") != d: refuse("checkout is not a git root")
     if not (base and re.match(r"^[0-9a-f]{40}\Z", base)): refuse("--base-commit <full sha> is required")
     if git(d, "rev-parse", "HEAD") != base: refuse("checkout is not at the agreed base commit")
+    if mode == "implement":  # before any index read: with core.splitIndex set, git status would make the split
+        gitdir = git(d, "rev-parse", "--absolute-git-dir")
+        split = git(d, "config", "--bool", "core.splitIndex") == "true"
+        if not gitdir or split or any(n.startswith("sharedindex.") for n in os.listdir(gitdir)):
+            refuse("implement refuses a split index: every index read would touch sharedindex.* in the gitdir")
     status = git(d, "status", "--porcelain", "--untracked-files=all")
     if status is None: refuse("git status failed in the checkout")
     dirty = [l for l in status.splitlines() if l[3:] != ".codegraph" and not l[3:].startswith(".codegraph/")]

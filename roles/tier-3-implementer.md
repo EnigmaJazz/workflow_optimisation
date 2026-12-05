@@ -1,4 +1,4 @@
-version: 1
+version: 2
 
 # Tier 3 implementer: Antigravity, one implementation unit (Q188)
 
@@ -36,9 +36,11 @@ shell expansion or wrappers.
 - `pwd`, `date -u`, `ls`, `ls -la` (with at most one `PATH`)
 - `cat -- PATH`, `head -n N -- PATH`, `tail -n N -- PATH` (`N` from 1 to 500)
 - `grep -nF -- PATTERN PATH`, `rg --no-config -nF -- PATTERN PATH`
-- `git --no-optional-locks --no-pager status --short` (plain `git status` is denied),
-  `git --no-pager rev-parse HEAD`, `git --no-pager ls-files`, `git --no-pager log -n N --oneline`,
-  `git --no-pager diff --no-ext-diff --no-textconv`, `git --no-pager show --no-ext-diff --no-textconv HEAD`
+- `git --no-optional-locks --no-pager status --short`,
+  `git --no-optional-locks --no-pager -c 'diff.autoRefreshIndex=false' diff --no-ext-diff --no-textconv`,
+  `git --no-pager rev-parse HEAD`, `git --no-pager log -n N --oneline`,
+  `git --no-pager show --no-ext-diff --no-textconv HEAD`. These forms do not write the git directory. Plain
+  `git status`, plain `git diff` and `git ls-files` are denied.
 - The test command from the brief's "Dispatch" block: the absolute tracker path of `tier3-run-tests.sh`,
   then `py` (the whole `tests/` suite) or `py:<module>` (one module). It runs the tests in a sandbox
   without network or HOME. A test that needs either fails or skips there; say so in the report.

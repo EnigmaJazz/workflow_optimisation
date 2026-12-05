@@ -52,7 +52,13 @@ IMPL_PREFIX = "tier3-impl-"
 TRACKER_WRAPPER = ("/home/james/orca/workspaces/workflow_optimisation/multi-tier-orchestration-spec/"
                    "scripts/tier3-run-tests.sh")
 SUITE_RE = re.compile(r"^py(:[A-Za-z_][A-Za-z0-9_.]*)?\Z")
+# Implement mode: no git form may write a git directory (Codex U2 r1 B1). status needs --no-optional-locks; diff also
+# needs diff.autoRefreshIndex=false (typed as one single-quoted token); ls-files is denied. A split-index worktree,
+# where every index read touches sharedindex.*, is refused at dispatch.
 STATUS_IMPL = ["git", "--no-optional-locks", "--no-pager", "status", "--short"]
+DIFF_IMPL = ["git", "--no-optional-locks", "--no-pager", "-c", "diff.autoRefreshIndex=false", "diff", "--no-ext-diff",
+             "--no-textconv"]
+IMPL_GIT_DENIED = (["status", "--short"], ["ls-files"], ["diff", "--no-ext-diff", "--no-textconv"])
 IMPL_READ_ARGS = dict(READ_ARGS, read_file=("Path", {"StartLine", "EndLine", "ByteOffset"}))
 IMPL_WRITE_TOOLS = {"write_file": "Path", "edit_file": None, "write_to_file": "TargetFile",
                     "replace_file_content": "TargetFile", "multi_replace_file_content": "TargetFile"}
@@ -187,7 +193,7 @@ def check_command(sc, args, mode, impl=False):
     head, rest = t[0], t[1:]
     if t == ["pwd"] or t == ["date", "-u"]:
         return
-    if impl and (t == STATUS_IMPL or (t[0] == TRACKER_WRAPPER and n_suite(t))):
+    if impl and (t in (STATUS_IMPL, DIFF_IMPL) or (t[0] == TRACKER_WRAPPER and n_suite(t))):
         return
     if head == "ls" and rest[:1] == ["-la"]:
         rest = rest[1:]
@@ -211,8 +217,8 @@ def check_command(sc, args, mode, impl=False):
         return sc.regular(t[5])
     if head == "git" and t[1:2] == ["--no-pager"]:
         g = t[2:]
-        if impl and g == ["status", "--short"]:
-            raise Deny("implement mode needs %s" % " ".join(STATUS_IMPL))
+        if impl and g in IMPL_GIT_DENIED:
+            raise Deny("implement mode allows only git forms that cannot write the git directory")
         if g in (["status", "--short"], ["rev-parse", "HEAD"], ["ls-files"],
                  ["diff", "--no-ext-diff", "--no-textconv"],
                  ["show", "--no-ext-diff", "--no-textconv", "HEAD"]):
