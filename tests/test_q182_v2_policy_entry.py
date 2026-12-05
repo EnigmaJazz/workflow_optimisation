@@ -72,8 +72,9 @@ class V2PolicyEntry(unittest.TestCase):
         self.assertEqual(
             self.run_entry(config),
             (1, [
-                "WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: frontend-dev-premium-astra.odd-apply",
                 "WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: frontend-dev-premium-astra.gentle-ai-worker",
+                "WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: frontend-dev-premium-astra.frontend-apply",
+                "WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: frontend-dev-premium-astra.frontend-apply-local",
             ]),
         )
 
@@ -96,7 +97,9 @@ class V2PolicyEntry(unittest.TestCase):
             '"advisor-security-pre","advisor-security-post",'
             '"advisor-spec-pre","advisor-spec-post",'
             '"advisor-testing-pre","advisor-testing-post",'
-            '"advisor-evidence"'
+            '"advisor-evidence",'
+            '"gentle-ai-verify","gentle-ai-verify-routine","odd-apply",'
+            '"gentle-ai-verify-astra","gentle-ai-verify-routine-astra","odd-apply-astra"'
             ']\n'
         )
         self.assertEqual(source.count(declaration), 1)

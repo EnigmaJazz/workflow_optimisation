@@ -49,11 +49,8 @@ REVIEW_CAPTURE_NON_GOALS = {
     },
 }
 LEAF_DISPATCH_AGENTS = [
-    "odd-apply",
     "gentle-ai-worker",
     "gentle-ai-worker-local",
-    "gentle-ai-verify",
-    "gentle-ai-verify-routine",
     "explore",
 ]
 HOST_TEST_RUN = "host_test_run"
@@ -214,10 +211,10 @@ for(const leaf of leafAgents){
     assert(failures.length===1&&failures[0]===expected,`leaf dispatch control not isolated: ${leaf} => ${JSON.stringify(failures)}`);
   });
 }
-// Q182 U1b writer-dispatcher allowlist: only the listed dispatchers may grant a
+// Q182 U6 writer-dispatcher allowlist: only gentle-orchestrator may grant a
 // writer; an explicit allow, a permissive wildcard or a matching glob elsewhere leaks.
 control(3,()=>{assert(writerDispatcherFailures(agents).length===0,`real writer-dispatcher config rejected: ${JSON.stringify(writerDispatcherFailures(agents))}`);});
-for(const writer of ["odd-apply","gentle-ai-worker","frontend-apply","frontend-apply-local"]){
+for(const writer of ["gentle-ai-worker","frontend-apply","frontend-apply-local"]){
   control(3,()=>{
     const mutated=cloneAgents();
     mutated["synthetic-dispatcher"]={permission:{task:{"*":"deny",[writer]:"allow"}}};
@@ -226,10 +223,14 @@ for(const writer of ["odd-apply","gentle-ai-worker","frontend-apply","frontend-a
     assert(failures.length===1&&failures[0]===expected,`explicit allow control not isolated: ${writer} => ${JSON.stringify(failures)}`);
   });
 }
-for(const writer of ["odd-apply","gentle-ai-worker"]){
+for(const writer of ["gentle-ai-worker","frontend-apply","frontend-apply-local"]){
   control(3,()=>{
     const mutated=cloneAgents();
-    mutated["synthetic-wildcard"]={permission:{task:{"*":"ask","frontend-apply":"deny","frontend-apply-local":"deny",[writer==="odd-apply"?"gentle-ai-worker":"odd-apply"]:"deny"}}};
+    const task={"*":"ask"};
+    for(const other of ["gentle-ai-worker","frontend-apply","frontend-apply-local"]){
+      if(other!==writer) task[other]="deny";
+    }
+    mutated["synthetic-wildcard"]={permission:{task}};
     const failures=writerDispatcherFailures(mutated);
     const expected=`WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: synthetic-wildcard.${writer}`;
     assert(failures.length===1&&failures[0]===expected,`wildcard leak control not isolated: ${writer} => ${JSON.stringify(failures)}`);
@@ -251,8 +252,15 @@ control(3,()=>{
   const expected="WRITER_DISPATCH_GRANTED_OUTSIDE_ALLOWLIST: frontend-dev.gentle-ai-worker";
   assert(failures.length===1&&failures[0]===expected,`frontend lane scope control not isolated: ${JSON.stringify(failures)}`);
 });
+control(3,()=>{
+  const mutated=cloneAgents();
+  mutated["frontend-dev"].permission.task["frontend-apply"]="allow";
+  const failures=writerDispatcherFailures(mutated);
+  const expected="WRITER_DISPATCH_GRANTED_OUTSIDE_ALLOWLIST: frontend-dev.frontend-apply";
+  assert(failures.length===1&&failures[0]===expected,`frontend lane frontend-apply scope control not isolated: ${JSON.stringify(failures)}`);
+});
 // V2 rule order: the last matching rule wins, so a "*" ask moved after the
-// writer denies re-opens both writers on frontend-dev-premium.
+// writer denies re-opens all three writers on frontend-dev-premium.
 control(3,()=>{
   const mutated=cloneAgents();
   const task=mutated["frontend-dev-premium"].permission.task;
@@ -261,7 +269,11 @@ control(3,()=>{
   delete task["*"];
   task["*"]=wildcard;
   const failures=writerDispatcherFailures(mutated);
-  const expected=["WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: frontend-dev-premium.odd-apply","WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: frontend-dev-premium.gentle-ai-worker"];
+  const expected=[
+    "WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: frontend-dev-premium.gentle-ai-worker",
+    "WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: frontend-dev-premium.frontend-apply",
+    "WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: frontend-dev-premium.frontend-apply-local",
+  ];
   assert(JSON.stringify(failures)===JSON.stringify(expected),`late wildcard control not isolated: ${JSON.stringify(failures)}`);
 });
 // SEC-1: malformed entries and task maps fail closed instead of being
@@ -299,7 +311,7 @@ control(3,()=>{
   const failures=writerDispatcherFailures(mutated);
   assert(failures.length===0,`absent task map control rejected: ${JSON.stringify(failures)}`);
 });
-for(const writer of ["odd-apply","gentle-ai-worker","frontend-apply","frontend-apply-local"]){
+for(const writer of ["gentle-ai-worker","frontend-apply","frontend-apply-local"]){
   control(3,()=>{
     const mutated=cloneAgents();
     mutated["synthetic-string-allow"]={permission:{task:"allow"}};
@@ -325,9 +337,9 @@ control(3,()=>{
 // is not a guarded writer. A1: "gentle-*" next to an exact deny still leaks.
 control(3,()=>{
   const mutated=cloneAgents();
-  mutated["synthetic-glob-leak"]={permission:{task:{"*":"deny","odd-*":"allow"}}};
+  mutated["synthetic-glob-leak"]={permission:{task:{"*":"deny","frontend-apply-l*":"allow"}}};
   const failures=writerDispatcherFailures(mutated);
-  const expected="WRITER_DISPATCH_GLOB_GRANT_OUTSIDE_ALLOWLIST: synthetic-glob-leak.odd-apply";
+  const expected="WRITER_DISPATCH_GLOB_GRANT_OUTSIDE_ALLOWLIST: synthetic-glob-leak.frontend-apply-local";
   assert(failures.length===1&&failures[0]===expected,`glob leak control not isolated: ${JSON.stringify(failures)}`);
 });
 control(3,()=>{
@@ -346,13 +358,13 @@ control(3,()=>{
 });
 control(3,()=>{
   const mutated=cloneAgents();
-  mutated["synthetic-glob-deny"]={permission:{task:{"*":"deny","odd-*":"deny"}}};
+  mutated["synthetic-glob-deny"]={permission:{task:{"*":"deny","frontend-*":"deny"}}};
   const failures=writerDispatcherFailures(mutated);
   assert(failures.length===0,`glob deny control rejected: ${JSON.stringify(failures)}`);
 });
 control(3,()=>{
   const mutated=cloneAgents();
-  mutated["synthetic-exact-deny"]={permission:{task:{"*":"deny","odd-apply":"deny"}}};
+  mutated["synthetic-exact-deny"]={permission:{task:{"*":"deny","frontend-apply":"deny"}}};
   const failures=writerDispatcherFailures(mutated);
   assert(failures.length===0,`exact deny control rejected: ${JSON.stringify(failures)}`);
 });
@@ -677,9 +689,9 @@ console.log("extracted verifier assertions and positive controls passed");
             self.assertIn(f"prompt-size: {name}={size}", result.stdout)
         for marker in (
             "coverage-group-2-handoff: 4 controls passed",
-            "coverage-group-3-taskgraph: 44 controls passed",
+            "coverage-group-3-taskgraph: 41 controls passed",
             "coverage-group-4-family: 20 controls passed",
-            "coverage-total: 68 controls passed",
+            "coverage-total: 65 controls passed",
         ):
             self.assertIn(marker, result.stdout)
 
@@ -1005,7 +1017,7 @@ console.log("orchestrator lanes: 6 relay + 12 plain controls passed");
         result = self.assert_script(
             r'''
 const partialGlobs=["asi-*","rev*","*risk","*-risk","*review*"];
-const patternAgents=["vision","odd-apply","gentle-ai-worker"];
+const patternAgents=["vision","frontend-apply","gentle-ai-worker"];
 for (const agentName of patternAgents) {
   for (const pattern of partialGlobs) {
     for (const value of ["allow","ask"]) {
@@ -1041,7 +1053,7 @@ console.log(`partial-glob review grants: ${partialGlobs.length*patternAgents.len
     def test_advisor_writer_and_wildcard_scalar_shapes_fail_closed(self):
         self.assert_script(
             r'''
-for (const agentName of ["vision","odd-apply","gentle-ai-worker","general"]) {
+for (const agentName of ["vision","frontend-apply","gentle-ai-worker","general"]) {
   for (const lane of relayReviewAgents) {
     const mutated=clone();
     if (!mutated[agentName].permission) mutated[agentName].permission={};
@@ -1052,7 +1064,7 @@ for (const agentName of ["vision","odd-apply","gentle-ai-worker","general"]) {
     assert(failures.length===1&&failures[0]===expected,`${agentName}.${lane} not isolated => ${JSON.stringify(failures)}`);
   }
 }
-for (const agentName of ["vision","odd-apply"]) {
+for (const agentName of ["vision","frontend-apply"]) {
   for (const value of ["allow","ask"]) {
     let mutated=clone();
     mutated[agentName].permission.task={"*":value};

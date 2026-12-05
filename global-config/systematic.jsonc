@@ -9,8 +9,8 @@
 // The aliases are selectable per project/session and never include code-writing
 // implementation routes.
 // Writer dispatch is enforced by the permission layer in opencode.json: only
-// gentle-orchestrator grants `odd-apply`/`gentle-ai-worker` (frontend writers
-// also from the frontend lane); every other dispatcher denies them, while
+// gentle-orchestrator grants `gentle-ai-worker`, `frontend-apply`, and
+// `frontend-apply-local`; every other dispatcher denies them, while
 // `gentle-ai-worker-local` stays allowed. This file intentionally carries no
 // `task` key: the Systematic schema has none for it.
 {

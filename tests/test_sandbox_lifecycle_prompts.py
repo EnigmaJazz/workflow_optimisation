@@ -2,7 +2,7 @@
 
 Parses the tracked ``global-config/opencode.json`` and asserts that each of the
 sandbox-writing agents carries the ordering rule that ``sandbox_finish`` must be
-called before ``sandbox_apply``. The rule is inlined in four agent prompts; a
+called before ``sandbox_apply``. The rule is inlined in three agent prompts; a
 future editor must not be able to "fix" a failure by deleting the assertion, so
 the stable NEEDLE is a module-level constant.
 
@@ -23,7 +23,7 @@ CONFIG_PATH = REPO / "global-config" / "opencode.json"
 # Stable part of the rule; an editor must not weaken this by editing the test.
 NEEDLE = "Sandbox lifecycle: always call `sandbox_finish` BEFORE `sandbox_apply`"
 
-AGENT_NAMES = ("general", "gentle-ai-worker", "gentle-ai-worker-local", "odd-apply")
+AGENT_NAMES = ("general", "gentle-ai-worker", "gentle-ai-worker-local")
 
 
 def load_config(path=CONFIG_PATH):
@@ -96,9 +96,9 @@ class PositiveControl(unittest.TestCase):
 
     def test_absent_agent_key_is_reported(self):
         data = self._synthetic({name: NEEDLE for name in AGENT_NAMES})
-        del data["agent"]["odd-apply"]
+        del data["agent"]["gentle-ai-worker-local"]
         missing = missing_needle_agents(data)
-        self.assertEqual([name for name, _ in missing], ["odd-apply"])
+        self.assertEqual([name for name, _ in missing], ["gentle-ai-worker-local"])
         self.assertIn("absent", missing[0][1])
 
     def test_non_string_prompt_is_reported(self):
@@ -110,5 +110,5 @@ class PositiveControl(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    print("presence probe (general, gentle-ai-worker, gentle-ai-worker-local, odd-apply):", probe())
+    print("presence probe (general, gentle-ai-worker, gentle-ai-worker-local):", probe())
     unittest.main()

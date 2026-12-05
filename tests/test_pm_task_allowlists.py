@@ -1,10 +1,10 @@
-"""Durable checks for the writer-dispatcher task allowlists (Q182 U4).
+"""Durable checks for the writer-dispatcher task allowlists (Q182 U6).
 
 Parses the tracked ``global-config/opencode.json`` and asserts that only the
-allowlisted dispatchers (``gentle-orchestrator``, plus ``frontend-dev*`` for
-frontend writers) can reach the writers via ``permission.task``, while
-non-dispatchers such as ``frontend-dev-premium`` deny ``odd-apply`` and ``gentle-ai-worker``, and ``gentle-orchestrator``
-grants its required writers directly including ``gentle-ai-worker-local``.
+allowlisted dispatcher (``gentle-orchestrator``) can reach the writers via
+``permission.task``, while non-dispatchers such as ``frontend-dev`` and
+``frontend-dev-premium`` deny all writers, and ``gentle-orchestrator`` grants
+its required writers directly including ``gentle-ai-worker-local``.
 
 Run: python3 -m unittest tests/test_pm_task_allowlists.py -v
 """
@@ -19,13 +19,11 @@ CONFIG_PATH = REPO / "global-config" / "opencode.json"
 
 ALLOW = "allow"
 
-# Q182 U3: only gentle-orchestrator dispatches general writers; frontend writers
-# may also come from the frontend lane.
-PM_ONLY_WRITERS = ("odd-apply", "gentle-ai-worker")
+# Q182 U6: only gentle-orchestrator dispatches writers (including frontend writers).
+PM_ONLY_WRITERS = ("gentle-ai-worker",)
 FRONTEND_WRITERS = ("frontend-apply", "frontend-apply-local")
 WRITER_DISPATCHERS = ("gentle-orchestrator",)
-# The derived V2 config adds the `-astra` alias of the premium frontend lane.
-FRONTEND_LANE = ("frontend-dev", "frontend-dev-premium", "frontend-dev-premium-astra")
+FRONTEND_LANE = ()
 PM_ONLY_DENIED_NON_PMS = ("frontend-dev-premium",)
 # A5: the orchestrator dispatches the writers directly, with no PM hop.
 ORCHESTRATOR_REQUIRED_WRITER_ALLOW = ("gentle-ai-worker", "frontend-apply", "frontend-apply-local")
@@ -56,14 +54,14 @@ def pm_only_writer_denials(data, dispatchers=PM_ONLY_DENIED_NON_PMS):
         if not isinstance(task, dict):
             failures.append((name, "*", "permission.task block is absent or not an object"))
             continue
-        for writer in PM_ONLY_WRITERS:
+        for writer in PM_ONLY_WRITERS + FRONTEND_WRITERS:
             rule = last_task_rule(task, writer)
             if rule is None or rule[1] not in (ALLOW, "ask"):
                 continue
             if rule[0] == writer:
                 failures.append((name, writer, f"explicit {rule[1]!r} must be denied"))
             else:
-                failures.append((name, writer, f"wildcard {rule[0]!r} {rule[1]!r} leaks the PM-only writer"))
+                failures.append((name, writer, f"wildcard {rule[0]!r} {rule[1]!r} leaks the writer"))
     return failures
 
 
@@ -74,8 +72,6 @@ def _glob_matches(value, pattern):
 
 def writer_allowed_dispatchers(writer):
     """Return the agents that may grant WRITER under the allowlist."""
-    if writer in FRONTEND_WRITERS:
-        return WRITER_DISPATCHERS + FRONTEND_LANE
     return WRITER_DISPATCHERS
 
 
@@ -172,10 +168,24 @@ class PositiveControl(unittest.TestCase):
         return {
             "agent": {
                 "frontend-dev-premium": {
-                    "permission": {"task": {"*": "ask", "odd-apply": "deny", "gentle-ai-worker": "deny"}}
+                    "permission": {
+                        "task": {
+                            "*": "ask",
+                            "gentle-ai-worker": "deny",
+                            "frontend-apply": "deny",
+                            "frontend-apply-local": "deny",
+                        }
+                    }
                 },
                 "synthetic-non-dispatcher": {
-                    "permission": {"task": {"*": "deny", "odd-apply": "deny", "gentle-ai-worker": "deny"}}
+                    "permission": {
+                        "task": {
+                            "*": "deny",
+                            "gentle-ai-worker": "deny",
+                            "frontend-apply": "deny",
+                            "frontend-apply-local": "deny",
+                        }
+                    }
                 },
             }
         }
@@ -184,11 +194,11 @@ class PositiveControl(unittest.TestCase):
         data = self._deny_map()
         dispatchers = ("frontend-dev-premium", "synthetic-non-dispatcher")
         self.assertEqual(pm_only_writer_denials(data, dispatchers), [])
-        del data["agent"]["frontend-dev-premium"]["permission"]["task"]["odd-apply"]
+        del data["agent"]["frontend-dev-premium"]["permission"]["task"]["gentle-ai-worker"]
         failures = pm_only_writer_denials(data, dispatchers)
         self.assertEqual(
             [(name, writer) for name, writer, _ in failures],
-            [("frontend-dev-premium", "odd-apply")],
+            [("frontend-dev-premium", "gentle-ai-worker")],
         )
         self.assertIn("wildcard", failures[0][2])
 
@@ -211,20 +221,26 @@ class PositiveControl(unittest.TestCase):
         self.assertEqual([(name, writer) for name, writer, _ in leaks], [("synthetic-non-dispatcher", "gentle-ai-worker")])
         self.assertIn("glob", leaks[0][2])
 
-    def test_frontend_lane_may_grant_only_frontend_writers(self):
-        data = {"agent": {"frontend-dev": {"permission": {"task": {
-            "*": "deny", "frontend-apply": ALLOW, "frontend-apply-local": ALLOW}}}}}
+    def test_frontend_lane_may_not_grant_any_writer(self):
+        data = {"agent": {"frontend-dev": {"permission": {"task": {"*": "deny", "vision": ALLOW}}}}}
         self.assertEqual(writer_dispatch_leaks(data), [])
-        data["agent"]["frontend-dev"]["permission"]["task"]["gentle-ai-worker"] = ALLOW
-        self.assertEqual(
-            [(name, writer) for name, writer, _ in writer_dispatch_leaks(data)],
-            [("frontend-dev", "gentle-ai-worker")],
-        )
+        for writer in ("frontend-apply", "gentle-ai-worker"):
+            with self.subTest(writer=writer):
+                mutated = {"agent": {"frontend-dev": {"permission": {"task": {"*": "deny", writer: ALLOW}}}}}
+                self.assertEqual(
+                    [(name, item) for name, item, _ in writer_dispatch_leaks(mutated)],
+                    [("frontend-dev", writer)],
+                )
 
     def test_wildcard_after_the_writer_deny_leaks(self):
         # V2 last match wins: the current order passes, a late "*" ask or allow fails.
         data = self._deny_map()
         self.assertEqual(writer_dispatch_leaks(data), [])
+        expected = [
+            ("frontend-dev-premium", "gentle-ai-worker"),
+            ("frontend-dev-premium", "frontend-apply"),
+            ("frontend-dev-premium", "frontend-apply-local"),
+        ]
         for value in ("ask", ALLOW):
             with self.subTest(value=value):
                 reordered = self._deny_map()
@@ -233,11 +249,11 @@ class PositiveControl(unittest.TestCase):
                 task["*"] = value
                 self.assertEqual(
                     [(name, writer) for name, writer, _ in writer_dispatch_leaks(reordered)],
-                    [("frontend-dev-premium", "odd-apply"), ("frontend-dev-premium", "gentle-ai-worker")],
+                    expected,
                 )
                 self.assertEqual(
                     [(name, writer) for name, writer, _ in pm_only_writer_denials(reordered, ("frontend-dev-premium",))],
-                    [("frontend-dev-premium", "odd-apply"), ("frontend-dev-premium", "gentle-ai-worker")],
+                    expected,
                 )
 
     def test_orchestrator_writer_downgrade_is_reported(self):

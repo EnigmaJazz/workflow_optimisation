@@ -169,7 +169,7 @@ assert.ok(checks.hostTestRunOrchestratorFailures({ permission: { host_test_run: 
 assert.ok(checks.hostPlanWriteOrchestratorFailures({ permission: { host_plan_write: "allow" } }).includes('ORCHESTRATOR_HOST_PLAN_WRITE_NOT_ASK: "allow"'), "plan-write allow control is vacuous");
 assert.ok(checks.hostTestRunGlobalDefaultFailures("allow").includes('HOST_TEST_RUN_GLOBAL_DEFAULT_NOT_DENY: "allow"'), "test-run global allow control is vacuous");
 assert.ok(checks.hostPlanWriteGlobalDefaultFailures("ask").includes('HOST_PLAN_WRITE_GLOBAL_DEFAULT_NOT_DENY: "ask"'), "plan-write global ask control is vacuous");
-for (const name of ["general", "odd-apply", "gentle-ai-worker", "review-risk", "vision", "synthetic-agent"]) {
+for (const name of ["general", "frontend-apply", "gentle-ai-worker", "review-risk", "vision", "synthetic-agent"]) {
   for (const value of ["ask", "allow"]) assert.ok(checks.hostTestRunGrantSweepFailures({ [name]: { permission: { host_test_run: value } } }).includes(`HOST_TEST_RUN_GRANTED_OUTSIDE_ORCHESTRATOR: ${name}="${value}"`), `test-run sweep control missed ${name}=${value}`);
 }
 assert.deepEqual(checks.hostToolPromptFailures(orchestrator.prompt), []);

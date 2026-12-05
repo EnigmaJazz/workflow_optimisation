@@ -14,7 +14,7 @@ export type RouteStage = {
 }
 
 const SPECIALIST_WRITERS: readonly string[] = ["general", "systematic-implementer", "frontend-dev", "frontend-dev-premium", "frontend-apply", "frontend-apply-local", "jd-fix-agent", "pr-comment-resolver", "bug-reproduction-validator", "design-iterator", "gentle-ai-worker", "gentle-ai-worker-local"]
-const ODD_SPECIALIST_WRITERS: readonly string[] = [...SPECIALIST_WRITERS, "odd-apply"]
+const ODD_SPECIALIST_WRITERS: readonly string[] = [...SPECIALIST_WRITERS]
 
 /** Only the exact leading description token can signal a tiny-fix Task dispatch. */
 export const hasTinyFixDispatchMarker = (description: unknown): boolean =>
@@ -22,7 +22,7 @@ export const hasTinyFixDispatchMarker = (description: unknown): boolean =>
 
 // Anchored on purpose: under deny-by-default a loose match would let a writer through.
 export const READ_ONLY_SPECIALIST_PATTERNS: readonly RegExp[] = [
-  /^(?:explore|gentle-ai-explore|gentle-ai-verify|gentle-ai-verify-routine|gentle-ai-verify-lean|vision|architecture-strategist|spec-flow-analyzer|git-history-analyzer|issue-intelligence-analyst|pattern-recognition-specialist|deployment-verification-agent|repo-research-analyst|best-practices-researcher|framework-docs-researcher|learnings-researcher)$/,
+  /^(?:explore|gentle-ai-explore|gentle-ai-verify-lean|vision|architecture-strategist|spec-flow-analyzer|git-history-analyzer|issue-intelligence-analyst|pattern-recognition-specialist|deployment-verification-agent|repo-research-analyst|best-practices-researcher|framework-docs-researcher|learnings-researcher)$/,
   /^review-/,
   /^asi-review-/,
   /^jd-judge-/,

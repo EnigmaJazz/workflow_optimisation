@@ -1,14 +1,13 @@
-"""Q180: the lean-route verifier seat (``gentle-ai-verify-lean``).
+"""Q180/Q182: the lean-route verifier seat (``gentle-ai-verify-lean``).
 
-``gentle-ai-verify-lean`` runs the same read-only candidate checks as
-``gentle-ai-verify`` on a cheaper model, with one added capability: it may
-dispatch ``explore`` so detailed code reading is delegated rather than done
-inline. Mutation proofs for a claimed fix happen in a disposable copy, never in
-the candidate under verification.
+``gentle-ai-verify-lean`` runs read-only candidate checks on ``glm-5.3-flash``,
+and may dispatch ``explore`` so detailed code reading is delegated rather than
+done inline. Mutation proofs for a claimed fix happen in a disposable copy,
+never in the candidate under verification.
 
-Only the two coordinators may reach it. ``frontend-dev-premium`` carries a
-``"*": "ask"`` wildcard, so without an explicit deny it could reach the new seat
-outside the two permitted dispatchers.
+Only the orchestrator may reach it. ``frontend-dev-premium`` carries a
+``"*": "ask"`` wildcard, so without an explicit deny it could reach the seat
+outside the permitted dispatcher.
 
 Run: python3 -m unittest tests/test_verify_lean.py -v
 """
@@ -23,10 +22,52 @@ REPO = Path(__file__).resolve().parent.parent
 CONFIG = json.loads((REPO / "global-config" / "opencode.json").read_text(encoding="utf-8"))
 AGENTS = CONFIG["agent"]
 LEAN = "gentle-ai-verify-lean"
-HIGH = "gentle-ai-verify"
+EXPLORE = "gentle-ai-explore"
 LEAN_TASK_MAP = {"*": "deny", "explore": "allow"}
 EXPECTED_DISPATCHERS = {"gentle-orchestrator"}
 ADAPTER_MARKER = "## USER-OWNED MAGIC CONTEXT ADAPTER — HIGHER PRECEDENCE"
+EXPECTED_LEAN_TOOLS = {
+    "bash": False,
+    "edit": False,
+    "read": True,
+    "task": True,
+    "write": False,
+    "sandbox_read": True,
+    "sandbox_list": True,
+    "sandbox_grep": True,
+    "sandbox_diff": True,
+    "sandbox_bash": True,
+    "sandbox_edit": False,
+    "sandbox_write": False,
+    "sandbox_apply_patch": False,
+    "sandbox_apply": False,
+    "sandbox_copy_in": False,
+    "sandbox_copy_out": False,
+    "sandbox_discard": False,
+    "sandbox_finish": False,
+    "grep": False,
+}
+EXPECTED_LEAN_PERMISSION = {
+    "edit": "deny",
+    "write": "deny",
+    "sandbox_read": "allow",
+    "sandbox_list": "allow",
+    "sandbox_grep": "allow",
+    "sandbox_diff": "allow",
+    "sandbox_bash": "allow",
+    "sandbox_edit": "deny",
+    "sandbox_write": "deny",
+    "sandbox_apply_patch": "deny",
+    "sandbox_apply": "deny",
+    "sandbox_copy_in": "deny",
+    "sandbox_copy_out": "deny",
+    "sandbox_discard": "deny",
+    "sandbox_finish": "deny",
+    "bash": "deny",
+    "ctx_memory": "allow",
+    "grep": "deny",
+    "task": LEAN_TASK_MAP,
+}
 
 PROMPT_NEEDLES = (
     "full test suite",
@@ -76,16 +117,9 @@ class SeatShape(unittest.TestCase):
         self.assertIs(seat["hidden"], False)
         self.assertEqual(seat["mode"], "subagent")
 
-    def test_surface_mirrors_the_high_risk_verifier_except_the_task_grant(self):
-        lean_tools = dict(AGENTS[LEAN]["tools"])
-        high_tools = dict(AGENTS[HIGH]["tools"])
-        self.assertIs(lean_tools.pop("task"), True, "the lean verifier may dispatch explore")
-        high_tools.pop("task")
-        self.assertEqual(lean_tools, high_tools)
-
-        lean_permission = dict(AGENTS[LEAN]["permission"])
-        self.assertEqual(lean_permission.pop("task"), LEAN_TASK_MAP)
-        self.assertEqual(lean_permission, dict(AGENTS[HIGH]["permission"]))
+    def test_surface_is_read_only_with_sandbox_bash_and_explore_task_grant(self):
+        self.assertEqual(AGENTS[LEAN]["tools"], EXPECTED_LEAN_TOOLS)
+        self.assertEqual(AGENTS[LEAN]["permission"], EXPECTED_LEAN_PERMISSION)
 
 
 class DispatcherCeiling(unittest.TestCase):
@@ -129,14 +163,6 @@ class DispatcherCeiling(unittest.TestCase):
         )
 
 
-class HighRiskVerifierUnchanged(unittest.TestCase):
-    def test_gentle_ai_verify_keeps_sol_and_no_task_grant(self):
-        high = AGENTS[HIGH]
-        self.assertEqual(high["model"], "openai/gpt-6.2-sol")
-        self.assertIs(high["tools"]["task"], False)
-        self.assertNotIn("task", high["permission"])
-
-
 class Consistency(unittest.TestCase):
     def test_memory_policy_and_sandbox_bash_agree_with_the_tool_surface(self):
         seat = AGENTS[LEAN]
@@ -154,8 +180,8 @@ class PromptDuties(unittest.TestCase):
 
     def test_prompt_carries_the_shared_verifier_trailer_verbatim(self):
         lean_prompt = AGENTS[LEAN]["prompt"]
-        high_prompt = AGENTS[HIGH]["prompt"]
-        trailer = high_prompt[high_prompt.index(ADAPTER_MARKER):]
+        explore_prompt = AGENTS[EXPLORE]["prompt"]
+        trailer = explore_prompt[explore_prompt.index(ADAPTER_MARKER):]
         self.assertTrue(
             lean_prompt.endswith(trailer),
             "the Magic Context adapter and search-contract trailers must be copied verbatim",

@@ -1366,10 +1366,11 @@ function orchestratorBriefContractFailures(agents) {
 // Local-worker dispatch is not covered. The list follows coordinatorAgents, so
 // it is narrowed to the orchestrator.
 const WRITER_DISPATCHERS=[...coordinatorAgents]
-// derive-v2-config.py adds the `frontend-dev-premium-astra` alias with its base
-// agent's task map, so the derived V2 config carries the lane under both names.
-const FRONTEND_LANE=["frontend-dev","frontend-dev-premium","frontend-dev-premium-astra"]
-const WRITER_DISPATCH_ALLOWLIST={"odd-apply":WRITER_DISPATCHERS,"gentle-ai-worker":WRITER_DISPATCHERS,"frontend-apply":[...WRITER_DISPATCHERS,...FRONTEND_LANE],"frontend-apply-local":[...WRITER_DISPATCHERS,...FRONTEND_LANE]}
+// Q182 U6: design lanes return to the orchestrator and dispatch no writers;
+// writers come only from gentle-orchestrator. Keep FRONTEND_LANE declared so
+// the V2 entry can extract it by name.
+const FRONTEND_LANE=[]
+const WRITER_DISPATCH_ALLOWLIST={"gentle-ai-worker":WRITER_DISPATCHERS,"frontend-apply":WRITER_DISPATCHERS,"frontend-apply-local":WRITER_DISPATCHERS}
 // Grants that must stay: the orchestrator dispatches the writers directly (A5).
 const WRITER_REQUIRED_GRANTS={"gentle-orchestrator":["gentle-ai-worker","frontend-apply","frontend-apply-local"]}
 // V2 permission rules: the last matching rule wins, "*" and globs included
@@ -1435,39 +1436,40 @@ function writerDispatcherFailures(agents) {
 {
   // Positive controls: each planted leak must fail; legitimate shapes pass.
   const base=()=>({
-    "gentle-orchestrator":{permission:{task:{"*":"ask","odd-apply":"deny","gentle-ai-worker":"allow","frontend-apply":"allow","frontend-apply-local":"allow"}}},
-    "frontend-dev":{permission:{task:{"*":"deny","frontend-apply":"allow","frontend-apply-local":"allow"}}},
-    "frontend-dev-premium-astra":{permission:{task:{"*":"ask","odd-apply":"deny","gentle-ai-worker":"deny","frontend-apply":"allow","frontend-apply-local":"allow"}}},
+    "gentle-orchestrator":{permission:{task:{"*":"ask","gentle-ai-worker":"allow","frontend-apply":"allow","frontend-apply-local":"allow"}}},
+    "frontend-dev":{permission:{task:{"*":"deny","vision":"allow"}}},
+    "frontend-dev-premium-astra":{permission:{task:{"*":"ask","gentle-ai-worker":"deny","frontend-apply":"deny","frontend-apply-local":"deny","vision":"allow"}}},
   })
   const probe=(extra)=>writerDispatcherFailures({...base(),...extra})
   const expectFailure=(extra,expected,label)=>{ if (!probe(extra).includes(expected)) fail(`WRITER_DISPATCH_${label}_POSITIVE_CONTROL_FAILED`) }
   const expectPass=(extra,label)=>{ const failures=probe(extra); if (failures.length) fail(`WRITER_DISPATCH_${label}_POSITIVE_CONTROL_FAILED: ${JSON.stringify(failures)}`) }
   expectPass({},"BASELINE")
-  expectFailure({"synthetic-allow":{permission:{task:{"odd-apply":"allow"}}}},"WRITER_DISPATCH_GRANTED_OUTSIDE_ALLOWLIST: synthetic-allow.odd-apply","ALLOW")
+  expectFailure({"synthetic-allow":{permission:{task:{"gentle-ai-worker":"allow"}}}},"WRITER_DISPATCH_GRANTED_OUTSIDE_ALLOWLIST: synthetic-allow.gentle-ai-worker","ALLOW")
   expectFailure({"synthetic-wildcard":{permission:{task:{"*":"allow"}}}},"WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: synthetic-wildcard.gentle-ai-worker","WILDCARD")
   expectFailure({"synthetic-glob":{permission:{task:{"*":"deny","gentle-ai-worker":"deny","gentle-*":"allow"}}}},"WRITER_DISPATCH_GLOB_GRANT_OUTSIDE_ALLOWLIST: synthetic-glob.gentle-ai-worker","GLOB_LEAK")
   expectFailure({"synthetic-frontend-glob":{permission:{task:{"frontend-*":"ask"}}}},"WRITER_DISPATCH_GLOB_GRANT_OUTSIDE_ALLOWLIST: synthetic-frontend-glob.frontend-apply","GLOB_ASK")
   expectFailure({"frontend-dev":{permission:{task:{"*":"deny","gentle-ai-worker":"allow"}}}},"WRITER_DISPATCH_GRANTED_OUTSIDE_ALLOWLIST: frontend-dev.gentle-ai-worker","FRONTEND_LANE_SCOPE")
+  expectFailure({"frontend-dev":{permission:{task:{"*":"deny","frontend-apply":"allow"}}}},"WRITER_DISPATCH_GRANTED_OUTSIDE_ALLOWLIST: frontend-dev.frontend-apply","FRONTEND_LANE_FRONTEND_APPLY")
   expectFailure({"gentle-orchestrator":{permission:{task:{"*":"ask"}}}},"WRITER_DISPATCHER_GRANT_MISSING: gentle-orchestrator.gentle-ai-worker","ORCHESTRATOR_GRANT")
   expectFailure({"synthetic-agent-array":[]},"WRITER_DISPATCH_AGENT_MALFORMED: synthetic-agent-array","AGENT_MALFORMED")
   expectFailure({"synthetic-task-null":{permission:{task:null}}},"WRITER_DISPATCH_TASK_MAP_MALFORMED: synthetic-task-null","TASK_MAP_MALFORMED")
   expectFailure({"synthetic-string-allow":{permission:{task:"allow"}}},"WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: synthetic-string-allow.frontend-apply-local","STRING_ALLOW")
-  expectPass({"synthetic-deny":{permission:{task:{"*":"ask","odd-apply":"deny","gentle-ai-worker":"deny","frontend-apply":"deny","frontend-apply-local":"deny"}}}},"EXACT_DENY")
+  expectPass({"synthetic-deny":{permission:{task:{"*":"ask","gentle-ai-worker":"deny","frontend-apply":"deny","frontend-apply-local":"deny"}}}},"EXACT_DENY")
   expectPass({"synthetic-glob-deny":{permission:{task:{"*":"deny","gentle-*":"deny"}}}},"GLOB_DENY")
   expectPass({"synthetic-string-deny":{permission:{task:"deny"}},"synthetic-task-absent":{permission:{}}},"ABSENT_OR_DENY")
   expectPass({"synthetic-local":{permission:{task:{"gentle-ai-worker-local":"allow"}}}},"LOCAL_NON_MATCH")
   // Rule order (V2 last match wins): "*" after the writer deny re-opens it.
-  expectFailure({"synthetic-late-wildcard":{permission:{task:{"odd-apply":"deny","gentle-ai-worker":"deny","*":"ask"}}}},"WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: synthetic-late-wildcard.gentle-ai-worker","LATE_WILDCARD")
+  expectFailure({"synthetic-late-wildcard":{permission:{task:{"gentle-ai-worker":"deny","*":"ask"}}}},"WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: synthetic-late-wildcard.gentle-ai-worker","LATE_WILDCARD")
   expectFailure({"synthetic-late-allow":{permission:{task:{"gentle-ai-worker":"deny","*":"allow"}}}},"WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: synthetic-late-allow.gentle-ai-worker","LATE_ALLOW")
-  expectPass({"synthetic-early-wildcard":{permission:{task:{"*":"ask","odd-apply":"deny","gentle-ai-worker":"deny","frontend-apply":"deny","frontend-apply-local":"deny"}}}},"EARLY_WILDCARD")
+  expectPass({"synthetic-early-wildcard":{permission:{task:{"*":"ask","gentle-ai-worker":"deny","frontend-apply":"deny","frontend-apply-local":"deny"}}}},"EARLY_WILDCARD")
   expectPass({"synthetic-late-glob-deny":{permission:{task:{"gentle-*":"allow","gentle-ai-worker":"deny"}}}},"LATE_EXACT_DENY")
   expectFailure({"gentle-orchestrator":{permission:{task:{"*":"ask","gentle-ai-worker":"allow","frontend-apply":"allow","frontend-apply-local":"allow","gentle-*":"deny"}}}},"WRITER_DISPATCHER_GRANT_MISSING: gentle-orchestrator.gentle-ai-worker","LATE_DENY_ON_REQUIRED")
 }
 // Q182 retired-agent sweep. Each Q182 unit adds the agent names it removes;
 // U7 runs the final all-name check. A name matches only as a whole agent name:
-// a retired `gentle-ai-verify` must not match `gentle-ai-verify-lean`.
+// a retired prefix (such as `synthetic-agent`) must not match `synthetic-agent-lean`.
 // tests/test_q182_no_retired_agents.py runs this predicate over the source.
-const RETIRED_AGENT_NAMES=["pm-odd","pm-systematic","planner","planner-evidence","advisor-design-pre","advisor-design-post","advisor-integration-pre","advisor-integration-post","advisor-maintainability-pre","advisor-maintainability-post","advisor-security-pre","advisor-security-post","advisor-spec-pre","advisor-spec-post","advisor-testing-pre","advisor-testing-post","advisor-evidence"]
+const RETIRED_AGENT_NAMES=["pm-odd","pm-systematic","planner","planner-evidence","advisor-design-pre","advisor-design-post","advisor-integration-pre","advisor-integration-post","advisor-maintainability-pre","advisor-maintainability-post","advisor-security-pre","advisor-security-post","advisor-spec-pre","advisor-spec-post","advisor-testing-pre","advisor-testing-post","advisor-evidence","gentle-ai-verify","gentle-ai-verify-routine","odd-apply","gentle-ai-verify-astra","gentle-ai-verify-routine-astra","odd-apply-astra"]
 function retiredAgentPresentFailures(retiredNames,surfaces) {
   const failures=[]
   for (const [label,text] of Object.entries(surfaces??{})) {
@@ -1488,7 +1490,7 @@ function retiredAgentPresentFailures(retiredNames,surfaces) {
   // read; a longer agent name is not a match.
   if (!retiredAgentPresentFailures(["synthetic-retired-agent"],{probe:'{"task":{"synthetic-retired-agent":"allow"}}'}).includes("RETIRED_AGENT_PRESENT: probe: synthetic-retired-agent")) fail("RETIRED_AGENT_PLANTED_POSITIVE_CONTROL_FAILED")
   if (!retiredAgentPresentFailures(["gentle-ai-verify-lean"],{config:surfaces.config}).includes("RETIRED_AGENT_PRESENT: config: gentle-ai-verify-lean")) fail("RETIRED_AGENT_CONFIG_SURFACE_POSITIVE_CONTROL_FAILED")
-  if (retiredAgentPresentFailures(["gentle-ai-verify"],{probe:"gentle-ai-verify-lean gentle-ai-verify-astra x-gentle-ai-verify"}).length) fail("RETIRED_AGENT_PREFIX_NEGATIVE_CONTROL_FAILED")
+  if (retiredAgentPresentFailures(["synthetic-agent"],{probe:"synthetic-agent-lean synthetic-agent-astra x-synthetic-agent"}).length) fail("RETIRED_AGENT_PREFIX_NEGATIVE_CONTROL_FAILED")
 }
 {
   for (const failure of orchestratorBriefContractFailures(deployedAgents)) fail(failure)
@@ -1511,7 +1513,7 @@ function coordinatorTaskGraphFailures(agents) {
     // The tiny-fix `general` exception belongs to the orchestrator alone.
     if (task["general"]==="allow" && name!=="gentle-orchestrator") failures.push(`GENERAL_DISPATCH_OUTSIDE_TINY_FIX: ${name}`)
   }
-  for (const name of ["odd-apply","gentle-ai-worker","gentle-ai-worker-local","gentle-ai-verify","gentle-ai-verify-routine","explore"]) {
+  for (const name of ["gentle-ai-worker","gentle-ai-worker-local","explore"]) {
     const task=taskOf(name)
     if (task && typeof task==="object" && Object.values(task).some((value)=>value==="allow")) failures.push(`NON_COORDINATOR_TASK_DISPATCH: ${name}`)
   }
@@ -1624,30 +1626,26 @@ function assertCfgWriter(name) {
   }
   if (cfgTool(a,"*")===false) fail(`CUSTOM_TOOL_SURFACE_DISABLED: ${name}`)
 }
-for (const name of ["frontend-apply","frontend-apply-local","general","jd-fix-agent","odd-apply","gentle-ai-worker","gentle-ai-worker-local"]) assertCfgWriter(name)
+for (const name of ["frontend-apply","frontend-apply-local","general","jd-fix-agent","gentle-ai-worker","gentle-ai-worker-local"]) assertCfgWriter(name)
 
 // gentle-ai v4 generic agents: registration + tool shape. The two writers are
 // fully covered by assertCfgWriter above; the read-only explorer and the
 // read-only verifier that may only run sandbox_bash must expose exactly those
 // tools and no mutation surface.
-const v4GenericAgents=["gentle-ai-explore","gentle-ai-worker","gentle-ai-worker-local","gentle-ai-verify","gentle-ai-verify-routine"]
+const v4GenericAgents=["gentle-ai-explore","gentle-ai-worker","gentle-ai-worker-local","gentle-ai-verify-lean"]
 for (const name of v4GenericAgents) if (!deployedAgents[name]) fail(`V4_GENERIC_AGENT_TOOL_MISSING: ${name} is not registered`)
 const v4ReadTools=["sandbox_read","sandbox_list","sandbox_grep","sandbox_diff"]
 const v4MutationTools=["sandbox_edit","sandbox_write","sandbox_apply_patch","sandbox_apply","sandbox_copy_in","sandbox_copy_out","sandbox_discard","sandbox_finish"]
 for (const name of v4ReadTools) {
   if (cfgTool(deployedAgents["gentle-ai-explore"],name)!==true) fail(`V4_GENERIC_AGENT_TOOL_MISSING: gentle-ai-explore.${name}`)
-  for (const verifier of ["gentle-ai-verify","gentle-ai-verify-routine"]) {
-    if (cfgTool(deployedAgents[verifier],name)!==true) fail(`V4_GENERIC_AGENT_TOOL_MISSING: ${verifier}.${name}`)
-  }
+  if (cfgTool(deployedAgents["gentle-ai-verify-lean"],name)!==true) fail(`V4_GENERIC_AGENT_TOOL_MISSING: gentle-ai-verify-lean.${name}`)
 }
 for (const name of ["sandbox_bash",...v4MutationTools]) {
   if (cfgTool(deployedAgents["gentle-ai-explore"],name)!==false) fail(`V4_GENERIC_AGENT_TOOL_MISSING: gentle-ai-explore.${name} must be false`)
 }
-for (const verifier of ["gentle-ai-verify","gentle-ai-verify-routine"]) {
-  if (cfgTool(deployedAgents[verifier],"sandbox_bash")!==true) fail(`V4_GENERIC_AGENT_TOOL_MISSING: ${verifier}.sandbox_bash`)
-  for (const name of v4MutationTools) {
-    if (cfgTool(deployedAgents[verifier],name)!==false) fail(`V4_GENERIC_AGENT_TOOL_MISSING: ${verifier}.${name} must be false`)
-  }
+if (cfgTool(deployedAgents["gentle-ai-verify-lean"],"sandbox_bash")!==true) fail("V4_GENERIC_AGENT_TOOL_MISSING: gentle-ai-verify-lean.sandbox_bash")
+for (const name of v4MutationTools) {
+  if (cfgTool(deployedAgents["gentle-ai-verify-lean"],name)!==false) fail(`V4_GENERIC_AGENT_TOOL_MISSING: gentle-ai-verify-lean.${name} must be false`)
 }
 
 // gentle-ai v4 retired SDD. No `sdd-*` agent may reappear, no `host_sdd_*`
@@ -1679,12 +1677,6 @@ for (const name of reviewRelayAgents) {
   const agent=deployedAgents[name]
   if (!agent) { fail(`REVIEW_AGENT_MISSING: ${name}`); continue }
   for (const failure of reviewAgentLockdownFailures(name,agent)) fail(failure)
-}
-const oddApply=deployedAgents["odd-apply"]
-if (!oddApply) fail("SANDBOX_WRITER_MISSING: odd-apply")
-else {
-  const orchestratorTask=cfgPerm(deployedAgents["gentle-orchestrator"],"task")
-  if (orchestratorTask?.["odd-apply"]==="allow") fail("ODD_APPLY_ALLOWED_TO_ORCHESTRATOR")
 }
 
 // Owner override (2026-11-20): only the R1 risk-lens seats may use a Google model.
@@ -1797,8 +1789,8 @@ function plannerHandoffFailures(agents,gp) {
 }
 const ordinaryMemoryAgents=new Set([
   "explore","frontend-apply","frontend-apply-local","frontend-dev","frontend-dev-premium","general",
-  "gentle-ai-explore","gentle-ai-verify","gentle-ai-verify-routine","gentle-ai-verify-lean","gentle-ai-worker","gentle-ai-worker-local",
-  "gentle-orchestrator","jd-fix-agent","vision","odd-apply",
+  "gentle-ai-explore","gentle-ai-verify-lean","gentle-ai-worker","gentle-ai-worker-local",
+  "gentle-orchestrator","jd-fix-agent","vision",
 ])
 const isolatedMemoryAgents=new Set([
   "jd-judge-a","jd-judge-b",
@@ -2122,7 +2114,7 @@ function assertDirectAgentModelMatchesConfig(name) {
     }
   }
 }
-for (const name of ["frontend-dev","frontend-dev-premium","jd-judge-b","general","gentle-ai-explore","gentle-ai-worker","gentle-ai-worker-local","gentle-ai-verify","gentle-ai-verify-routine"]) {
+for (const name of ["frontend-dev","frontend-dev-premium","jd-judge-b","general","gentle-ai-explore","gentle-ai-worker","gentle-ai-worker-local","gentle-ai-verify-lean"]) {
   assertDirectAgentModelMatchesConfig(name)
 }
 

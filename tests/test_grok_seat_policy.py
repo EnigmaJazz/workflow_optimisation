@@ -59,18 +59,18 @@ class GrokSeatPolicy(unittest.TestCase):
                          ["GROK_REACHABLE_SEAT: repo-research-analyst=opencode-go/grok-4.7 (systematic:review)"])
 
     def test_fallback_grok_seats_and_refuter_exception(self):
-        inventory = [{"name": "gentle-ai-verify", "category": ""},
+        inventory = [{"name": "frontend-dev-premium", "category": ""},
                      {"name": "ordinary-agent", "category": ""},
                      {"name": "review-refuter", "category": ""}]
-        source = {"gentle-ai-verify": "openai/gpt-6.2-sol", "ordinary-agent": "openai/gpt-6.2-sol",
+        source = {"frontend-dev-premium": "openai/gpt-6.2-sol", "ordinary-agent": "openai/gpt-6.2-sol",
                   "review-refuter": "openai/gpt-6.2-sol"}
         target = "opencode-go/grok-4.7"
         self.assertEqual(self.reachable_failures({}, inventory, {"enabled": True, "startProviders": ["openai"],
-                            "agentFallbackModels": {"gentle-ai-verify": target}}, source),
-                         [f"GROK_REACHABLE_SEAT: gentle-ai-verify={target} (fallback)"])
+                            "agentFallbackModels": {"frontend-dev-premium": target}}, source),
+                         [f"GROK_REACHABLE_SEAT: frontend-dev-premium={target} (fallback)"])
         self.assertEqual(self.reachable_failures({}, inventory, {"enabled": True, "startProviders": ["openai"],
                             "fallbackModel": target}, source),
-                         [f"GROK_REACHABLE_SEAT: gentle-ai-verify={target} (fallback)",
+                         [f"GROK_REACHABLE_SEAT: frontend-dev-premium={target} (fallback)",
                           f"GROK_REACHABLE_SEAT: ordinary-agent={target} (fallback)"])
         self.assertEqual(self.reachable_failures({}, [inventory[2]], {"enabled": True, "startProviders": ["openai"],
                             "agentFallbackModels": {"review-refuter": target}}, source), [])
@@ -130,15 +130,15 @@ class GrokSeatPolicy(unittest.TestCase):
 
     def test_unapproved_verifier_grok_model_is_rejected(self):
         self.assertEqual(
-            self.policy_failures({"gentle-ai-verify": {"model": "opencode-go/grok-4.7"}}),
-            ["GROK_OUTSIDE_REFUTER: gentle-ai-verify=opencode-go/grok-4.7"],
+            self.policy_failures({"gentle-ai-verify-lean": {"model": "opencode-go/grok-4.7"}}),
+            ["GROK_OUTSIDE_REFUTER: gentle-ai-verify-lean=opencode-go/grok-4.7"],
         )
 
-    def test_astra_verifier_grok_model_is_rejected(self):
+    def test_astra_seat_grok_model_is_rejected(self):
         agents = copy.deepcopy(self.agents)
-        agents.setdefault("gentle-ai-verify-astra", {})["model"] = "opencode-go/grok-4.7"
+        agents.setdefault("frontend-dev-premium-astra", {})["model"] = "opencode-go/grok-4.7"
         failures = self.policy_failures(agents)
-        self.assertTrue(any(item.startswith("GROK_OUTSIDE_REFUTER: gentle-ai-verify-astra=") for item in failures), failures)
+        self.assertTrue(any(item.startswith("GROK_OUTSIDE_REFUTER: frontend-dev-premium-astra=") for item in failures), failures)
 
     def test_review_refuter_grok_is_allowed(self):
         self.assertEqual(self.policy_failures({"review-refuter": {"model": "opencode-go/grok-4.7"}}), [])

@@ -205,7 +205,7 @@ class RealConfig(unittest.TestCase):
                     self.assertNotIn(flag, model)
         self.assertTrue(all(agent.get("variant") != "" for agent in got["agent"].values()))
         aliases = [n for n in got["agent"] if n.endswith("-astra")]
-        self.assertGreaterEqual(len(aliases), 2)  # planner and frontend-dev-premium; the verifier and spec advisors left Sol (2026-11-01)
+        self.assertEqual(aliases, ["frontend-dev-premium-astra"])  # Q182 U6: only frontend-dev-premium remains on Sol as a non-implementation subagent
         # The literal 48 double-counted the Astra aliases; the source agent count is the baseline.
         self.assertEqual(len(got["agent"]), len(self.src["agent"]) + len(mirrored) + len(aliases))
         # Secret files are unreadable for every agent, asserted on the derived file: no agent-level read rule may allow them.

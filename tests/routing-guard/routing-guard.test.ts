@@ -243,11 +243,11 @@ describe("1. specialist rule: deny by default", () => {
     expect(logCount("specialist mystery-writer dispatched before tracker")).toBe(1)
   })
 
-  test("odd-apply is admitted at the ODD tracker stage", async () => {
+  test("retired odd-apply is no longer a listed writer at the ODD tracker stage", async () => {
     seedKey("ses_odd_apply", ODD)
     marker("ses_odd_apply", `artifact-${ODD}-tracker`)
     await dispatch("ses_odd_apply", "odd-apply")
-    expect(logCount("specialist odd-apply")).toBe(0)
+    expect(logCount("specialist odd-apply")).toBe(1)
     await probe()
   })
 
@@ -273,7 +273,7 @@ describe("1. specialist rule: deny by default", () => {
     for (const name of ["general", "systematic-implementer", "frontend-dev", "frontend-dev-premium",
       "frontend-apply", "frontend-apply-local", "jd-fix-agent", "pr-comment-resolver",
       "bug-reproduction-validator", "design-iterator",
-      "odd-apply", "gentle-ai-worker", "gentle-ai-worker-local"]) {
+      "gentle-ai-worker", "gentle-ai-worker-local"]) {
       await dispatch(sid, name)
     }
     expect(logCount("specialist")).toBe(0)
@@ -290,7 +290,7 @@ describe("1. specialist rule: deny by default", () => {
 
   test("read-only specialists are exempt", async () => {
     seedKey("ses_s6", ODD)
-    for (const name of ["explore", "gentle-ai-explore", "gentle-ai-verify", "gentle-ai-verify-routine", "vision", "architecture-strategist", "spec-flow-analyzer", "git-history-analyzer",
+    for (const name of ["explore", "gentle-ai-explore", "gentle-ai-verify-lean", "vision", "architecture-strategist", "spec-flow-analyzer", "git-history-analyzer",
       "issue-intelligence-analyst", "pattern-recognition-specialist", "deployment-verification-agent",
       "repo-research-analyst", "best-practices-researcher", "framework-docs-researcher",
       "learnings-researcher", "correctness-reviewer", "review-refuter", "review-risk",
@@ -445,7 +445,7 @@ describe("1d. tiny-fix one-shot permit", () => {
     await message(sid, "gentle-orchestrator")
     seedKey(sid, ODD)
 
-    await tinyDispatch(sid, "gentle-ai-verify")
+    await tinyDispatch(sid, "gentle-ai-verify-lean")
     expect(logCount("tiny-fix permit consumed")).toBe(0)
 
     await sessionCreated("ses_tiny_nonwriter_child", sid)

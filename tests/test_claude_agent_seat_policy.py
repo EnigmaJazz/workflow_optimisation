@@ -1,4 +1,4 @@
-"""Claude Agent seat policy: only the routine verifier uses the claude-agent provider.
+"""Claude Agent seat policy: no active seat uses the claude-agent provider (Q182 U6).
 
 Run: python3 -m unittest tests/test_claude_agent_seat_policy.py -v
 """
@@ -30,13 +30,13 @@ def allowed_mutations(name):
 
 
 class SeatsRevertedFromClaudeAgent(unittest.TestCase):
-    """Owner decision 2026-11-01: the Q94 Claude Agent seat trial is reverted (usage cost); Argon seats stay.
+    """Owner decision 2026-11-01: the Q94 Claude Agent seat trial is reverted (usage cost).
 
-    Owner override 2026-11-20: the routine verifier alone returns to the Claude Agent provider
-    (`claude-agent/haiku`); every other seat stays off it.
+    Q182 U6 retired `gentle-ai-verify-routine`, so no active seat or fallback chain
+    uses the `claude-agent` provider.
     """
 
-    CLAUDE_AGENT_PERMITTED = ("gentle-ai-verify-routine",)
+    CLAUDE_AGENT_PERMITTED = ()
 
     def seat(self, name):
         return AGENTS[name]["model"], AGENTS[name].get("variant")
@@ -48,22 +48,20 @@ class SeatsRevertedFromClaudeAgent(unittest.TestCase):
     def test_orchestrator_uses_the_current_seat(self):
         self.assertEqual(self.seat("gentle-orchestrator"), ("opencode-go/deepseek-v4.1-flash", "high"))
 
-    def test_routine_verifier_is_haiku_again(self):
-        seat = AGENTS["gentle-ai-verify-routine"]
-        self.assertEqual((seat["model"], seat.get("variant")), ("claude-agent/haiku", "high"))
-        self.assertIn("claude-agent/haiku", seat["prompt"])
-        self.assertNotIn("gpt-6-luna", seat["prompt"] + seat["description"])
+    def test_routine_verifier_is_retired(self):
+        self.assertNotIn("gentle-ai-verify-routine", AGENTS)
 
-    def test_only_the_routine_verifier_uses_the_claude_agent_provider_and_planner_explore_is_gone(self):
+    def test_no_agent_uses_the_claude_agent_provider_and_planner_explore_is_gone(self):
         self.assertEqual(self.claude_agent_users(AGENTS), list(self.CLAUDE_AGENT_PERMITTED))
         self.assertNotIn("planner-explore", AGENTS)
 
-    def test_positive_control_a_second_claude_agent_seat_is_detected(self):
+    def test_positive_control_a_claude_agent_seat_is_detected(self):
         agents = copy.deepcopy(AGENTS)
         agents["gentle-orchestrator"]["model"] = "claude-agent/sonnet"
         self.assertNotEqual(self.claude_agent_users(agents), list(self.CLAUDE_AGENT_PERMITTED))
         self.assertIn("gentle-orchestrator", self.claude_agent_users(agents))
 
-    def test_only_the_routine_verifier_claude_agent_fallback_chain_exists(self):
-        self.assertEqual([k for k in FALLBACK["fallbackModels"] if k.startswith("claude-agent/")],
-                         ["claude-agent/haiku"])
+    def test_no_claude_agent_fallback_chain_or_provider_remains(self):
+        self.assertEqual([k for k in FALLBACK["fallbackModels"] if k.startswith("claude-agent/")], [])
+        self.assertNotIn("claude-agent", FALLBACK.get("startProviders", []))
+        self.assertNotIn("claude-agent", FALLBACK.get("providerFallbacks", {}))

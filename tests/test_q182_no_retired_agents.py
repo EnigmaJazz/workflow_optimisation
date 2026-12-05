@@ -25,6 +25,12 @@ REPO = Path(__file__).resolve().parent.parent
 CHECKER = REPO / "verify" / "checkers" / "check-runtime-agents.cjs"
 SURFACE_PATHS = ("global-config", "verify", "scripts/derive-v2-config.py")
 DECLARATION = "const RETIRED_AGENT_NAMES="
+# Vendored upstream gentle-ai text. overlay.md replaces the sections that name
+# agents, and the assembled prompt in opencode.json stays in the sweep.
+VENDORED_UPSTREAM = (
+    "global-config/prompts/gentle-orchestrator/base.md",
+    "global-config/prompts/gentle-orchestrator/upstream/orchestrator.template.md",
+)
 
 
 def extract_function(source, signature):
@@ -60,7 +66,7 @@ def source_surfaces():
     surfaces = {}
     for relative in filter(None, listed):
         path = REPO / relative
-        if not path.is_file():
+        if relative in VENDORED_UPSTREAM or not path.is_file():
             continue
         try:
             text = path.read_text(encoding="utf-8")
@@ -116,8 +122,14 @@ class RetiredAgentSweep(SweepHarness):
             "advisor-spec-pre", "advisor-spec-post",
             "advisor-testing-pre", "advisor-testing-post",
             "advisor-evidence",
+            "gentle-ai-verify", "gentle-ai-verify-routine", "odd-apply",
         ):
             self.assertIn(name, self.names)
+
+    def test_vendored_exclusions_are_real_files(self):
+        for relative in VENDORED_UPSTREAM:
+            self.assertTrue((REPO / relative).is_file(), relative)
+        self.assertIn("global-config/opencode.json", self.surfaces)
 
     def test_the_sweep_reads_every_surface_root(self):
         for root in SURFACE_PATHS:
@@ -148,6 +160,15 @@ class PositiveControl(SweepHarness):
     def test_a_longer_agent_name_is_not_a_match(self):
         surfaces = {"probe.md": "`gentle-ai-verify-lean`, gentle-ai-verify-astra and x-gentle-ai-verify"}
         self.assertEqual(self.sweep(["gentle-ai-verify"], surfaces), [])
+
+    def test_a_stale_astra_alias_is_reported_and_the_lean_verifier_is_not(self):
+        retired = self.names
+        for alias in ("gentle-ai-verify-astra", "gentle-ai-verify-routine-astra", "odd-apply-astra"):
+            self.assertIn(alias, retired)
+        surfaces = {"config": '{"agent":{"gentle-ai-verify-astra":{},"gentle-ai-verify-lean":{}}}'}
+        failures = self.sweep(retired, surfaces)
+        self.assertIn("RETIRED_AGENT_PRESENT: config: gentle-ai-verify-astra", failures)
+        self.assertFalse(any(f.endswith(": gentle-ai-verify-lean") for f in failures))
 
     def test_an_unreadable_surface_is_reported(self):
         self.assertEqual(

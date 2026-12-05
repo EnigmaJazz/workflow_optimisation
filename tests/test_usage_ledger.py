@@ -2298,7 +2298,7 @@ class Route(Case):
         self.assertFalse(self.db.exists())
         c = sqlite3.connect(self.db)  # a v1 ledger: usage table without the later columns, no quota table
         c.execute("create table usage (source text, key text, ts text, stage text)")
-        c.execute("insert into usage values ('opencode','k','2026-12-04T00:00:00Z','odd-apply')")
+        c.execute("insert into usage values ('opencode','k','2026-12-04T00:00:00Z','gentle-ai-worker')")
         c.commit()
         c.close()
         before = self.db.read_bytes()

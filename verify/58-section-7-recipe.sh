@@ -113,7 +113,7 @@ ANCHOR_MANIFEST=(
   "workflow.route-decision~$WORKFLOW~WORKFLOW.md~basis: WORKFLOW.md"
   "workflow.work-unit-review~$WORKFLOW~WORKFLOW.md~authored_changed_lines"
   "workflow.skill-routing-search~$WORKFLOW~WORKFLOW.md~EXTERNAL_CONTEXT_REQUIRED"
-  "workflow.execution-boundary~$WORKFLOW~WORKFLOW.md~gentle-ai-verify"
+  "workflow.execution-boundary~$WORKFLOW~WORKFLOW.md~gentle-ai-verify-lean"
   "workflow.context-backend~$WORKFLOW~WORKFLOW.md~document-review"
   "workflow.review-relay~$WORKFLOW~WORKFLOW.md~asi-review-*"
   "workflow.native-rdd~$WORKFLOW~WORKFLOW.md~review.acknowledge-approved"

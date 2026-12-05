@@ -27,7 +27,7 @@ END = "<!-- /owner:ste-quiet -->"
 HEADING = "### Owner Reporting and Simplified Technical English"
 PERSONA = "This block overrides persona language and tone for reply text and for text between agents."
 CUE = "Report per the `owner:ste-quiet` rule in `AGENTS.md`."
-NAMES = ("gentle-ai-worker", "gentle-ai-worker-local", "odd-apply")
+NAMES = ("gentle-ai-worker", "gentle-ai-worker-local")
 LITERALS = (
     "20 words maximum",
     "25 words maximum",

@@ -74,11 +74,11 @@ def assert_task_target_allowed(test_case, targets, target):
 
 def configured_writers(config):
     helpers = HELPERS_PATH.read_text(encoding="utf-8")
-    match = re.search(r"const ODD_SPECIALIST_WRITERS: readonly string\[\] = \[\.\.\.SPECIALIST_WRITERS,\s*([^\]]+)\]", helpers)
+    match = re.search(r"const ODD_SPECIALIST_WRITERS: readonly string\[\] = \[\.\.\.SPECIALIST_WRITERS(?:,\s*([^\]]*))?\]", helpers)
     if match:
         specialist = re.search(r"const SPECIALIST_WRITERS: readonly string\[\] = \[([^\]]+)\]", helpers)
         names = re.findall(r'"([a-z0-9-]+)"', specialist.group(1))
-        names.extend(re.findall(r'"([a-z0-9-]+)"', match.group(1)))
+        names.extend(re.findall(r'"([a-z0-9-]+)"', match.group(1) or ""))
         return names
     raise AssertionError("ODD_SPECIALIST_WRITERS definition was not found")
 
@@ -133,7 +133,6 @@ class ModelIndependence(unittest.TestCase):
             "design-iterator",
             "gentle-ai-worker",
             "gentle-ai-worker-local",
-            "odd-apply",
         }
         self.assertEqual(set(configured_writers(self.config)), expected)
 
