@@ -1,4 +1,4 @@
-version: 2
+version: 3
 
 # Tier 3: Antigravity, independent plan draft (D42)
 
@@ -56,7 +56,8 @@ delegate or write plans. If the model is not available, stop and report it. Do n
 This file is the draft-mode contract. In implement mode (Q188) `scripts/dispatch-worker.sh --tier3-mode implement`
 prepends `roles/tier-3-implementer.md` instead of this file, and that file is the whole contract. In short: one
 unit per dispatch, the brief carries the spec inline, edits stay inside the `tier3-impl-<name>` worktree, tests
-run only through the pinned wrapper, and the implementer never commits or pushes. Tier 2 commits and merges.
+run only through the pinned wrapper, and the implementer never commits or pushes. Tier 2 makes the permitted
+checkpoint commits on the feature branch; the owner merges.
 
 ## Draft format
 

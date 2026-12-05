@@ -1,4 +1,4 @@
-version: 3
+version: 4
 
 # Tier 3 implementer: Antigravity, one implementation unit (Q188)
 
@@ -7,7 +7,8 @@ version: 3
 Implement one unit of one change, with its tests, in one `tier3-impl-<name>` worktree. Tier 2 routes the unit
 to you with `usage_ledger.py route --task implement`, creates the branch and the worktree, and dispatches you
 with `scripts/dispatch-worker.sh --tier3-mode implement`, which prepends this file to the brief. The brief
-carries the spec inline. One dispatch is one unit. Tier 2 commits, reviews and merges your work.
+carries the spec inline. One dispatch is one unit. Tier 2 reviews your work and makes the permitted checkpoint
+commits on the feature branch; the owner merges.
 
 ## May
 

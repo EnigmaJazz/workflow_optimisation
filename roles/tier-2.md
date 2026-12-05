@@ -1,4 +1,4 @@
-version: 3
+version: 4
 
 # Tier 2: Claude Code, one session per repository
 
@@ -128,8 +128,11 @@ a hostile owner account, kernel or bwrap escapes, supply-chain attacks.
    - `opencode`: the repository's retained OpenCode master, by "Delegating".
    If a pool refuses or cannot take the unit, take the next one. Never route the Tier 3 hook, the test wrapper,
    `scripts/dispatch-worker.sh`, `roles/` or a protected path to Antigravity: take the next pool.
-2. **Gate.** Implement dispatch stays off until the U4 live probe passes and the owner confirms. Only then pass
-   `--tier3-impl-live`; without it the script refuses. Until then, skip `antigravity` and take the next pool.
+2. **Gate.** Production implement dispatch stays off until the U4 live probe passes and the owner confirms. Only
+   then pass `--tier3-impl-live`; without it the script refuses. Until then, skip `antigravity` and take the next
+   pool. For U4 only, and only after the owner authorizes the probe, pass `--tier3-impl-probe` instead: it takes
+   only a `tier3-impl-u4probe-<name>` worktree, records `tier3Probe: true` in the slot and does not enable
+   production. The two flags are mutually exclusive; `--tier3-impl-live` refuses a `u4probe` worktree.
 3. **Worktree.** Create a feature branch (never `main` or `master`) and the linked worktree
    `~/ai-workspace/worktrees/<repo>/tier3-impl-<name>` at the base commit. The script refuses a detached HEAD,
    a dirty tree, a HEAD that is not the base, and any file with more than one link (ignored files included).
@@ -143,8 +146,10 @@ a hostile owner account, kernel or bwrap escapes, supply-chain attacks.
 6. **Checkpoint and verify.** After `worker_done`, commit the worktree change on the feature branch at once,
    with the trailer `ROUTED: <class>@tier3-impl`; the next fix cycle uses that commit as its base. Read the full
    diff, tests included. Then run the host suite inside the pinned wrapper, from the worktree, while the slot is
-   still held: `<tracker>/scripts/tier3-run-tests.sh py`. Tests that need bwrap themselves skip there (a nested bwrap
-   cannot start) and tests that need the live HOME fail or skip; run such a test on the host only after you read it.
+   still held: `<tracker>/scripts/tier3-run-tests.sh py`. Run candidate tests only inside the wrapper, never on
+   the host. If a candidate test cannot run there (for example it needs the live HOME or the network), send it
+   back for a rewrite. Tests that need bwrap themselves skip there because a nested bwrap cannot start; those
+   tests ran in the implementer's own wrapper run.
    Then the Codex diff review (D43). Fix cycles re-dispatch the same mode on the same worktree.
 7. **Settle.** Run `scripts/release-settled-workers.py --run <run>` and read its exit status. Protected-path
    commits and the merge to `main` or the tracker branch stay with the owner.

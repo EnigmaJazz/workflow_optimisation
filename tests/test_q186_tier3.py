@@ -1998,8 +1998,16 @@ class ImplementerRole(unittest.TestCase):
         self.assertIn("## Implementer mode", (ROOT / "roles/tier-3.md").read_text())
         t2 = (ROOT / "roles/tier-2.md").read_text()
         for needle in ("route --task implement", "merges to `main` or the tracker branch", "--tier3-impl-live",
-                       "nested bwrap"):
+                       "nested bwrap", "--tier3-impl-probe", "tier3-impl-u4probe-", "only inside the wrapper"):
             self.assertIn(needle, t2)
+        self.assertNotIn("on the host only after you read it", t2)  # no host run of a candidate test
+        for path, header in ((IMPL_ROLE, "## Purpose"), (ROOT / "roles/tier-3.md", "## Implementer mode")):
+            body = text if path == IMPL_ROLE else path.read_text()
+            part = body[body.index(header):].split("\n## ", 1)[0]
+            with self.subTest(path=path.name):
+                self.assertIn("the owner merges", part)
+                self.assertNotIn("Tier 2 commits and merges", body)
+                self.assertNotIn("reviews and merges", body)
 
 
 if __name__ == "__main__":
