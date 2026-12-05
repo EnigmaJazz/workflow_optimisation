@@ -1,4 +1,4 @@
-# Q182 plan r3: lean route becomes the deployed default (05/12/26)
+# Q182 plan r4: lean route becomes the deployed default (05/12/26)
 
 Owner request 05/12/26: "let the orchestrator directly send to the apply subagents and remove all of the
 setup around pm layer, planner and advice that is no longer used". Evidence: `docs/briefs/q182-lean-evidence.md`.
@@ -63,6 +63,11 @@ route skill names the frontend path. P3 retire `odd-apply`; tiny fix points at `
 P7 close an absorbed item only where `docs/TODO-DONE.md` shows a PM, planner or advisor subject.
 `host_git_head`, `host_git_branch`, `host_task_mark`, `host_plan_write`, `host_gate_verdict*` stay globally denied;
 no prompt asks for them (Opus D5).
+
+## r4 changes (Codex recheck r2, msg_169936d7b95b, `docs/briefs/q182-plan-codex-r2.txt`; D43 cap reached, Tier 2 fix, no third round)
+
+- **R2 blocker (Deploy 1 vs `pm-systematic`).** `pm-systematic` (`opencode.json:2499`) needs the `workflow-systematic` skill, and `cjs:1445-1453,1633-1635` check that. So U2 retires no skill. U2 rewrites the text of `workflow-route` and `workflow-odd-secure` only. U3 retires `workflow-systematic` and `pm-handoff` (verify/55 `retiredWorkflowSkills`, verify/58 rows, `check-prompt-references.py`) in the same commit that removes `pm-odd` and `pm-systematic`. This supersedes the r3 B2 timing.
+- **R2 partial (cleanup named twice).** One place only: the owner removes the live `skills/workflow-systematic` and `skills/pm-handoff` folders at Deploy 2. The U6 row names that step; U2 and U3 do not. Deploy 1 removes no live folder.
 
 ## r3 changes (Codex plan review r1, msg_a9b3c9855b86, `docs/briefs/q182-plan-codex-r1.txt`)
 

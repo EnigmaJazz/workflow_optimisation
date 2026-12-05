@@ -1,0 +1,14 @@
+I rechecked Q182 r3 against ee7f95a without running tests or changing files.
+
+1. CLOSED — docs/briefs/q182-plan.md:69: temporary PM writer grants and synchronized removal in U3
+2. PARTIAL — docs/briefs/q182-plan.md:70,82,86: live cleanup and verifier migration assigned to U2, but the U6 row still assigns the same cleanup to Deploy 2
+3. CLOSED — docs/briefs/q182-plan.md:71: router instructions and their canonical copy updated together
+4. CLOSED — docs/briefs/q182-plan.md:72: PM assertions retired in U3 and planner visibility assertions retired in U4
+5. CLOSED — docs/briefs/q182-plan.md:73: odd-apply withdrawn from the writer check and verifier checks transferred to gentle-ai-verify-lean
+Non-blocking item: CLOSED — docs/briefs/q182-plan.md:74: PM test update, both sweep controls and separate unit and final absence checks
+BLOCKER — Deploy 1: r3 removes the live workflow-systematic skill before U3 removes pm-systematic; the orchestrator still has to be able to dispatch pm-systematic, whose first required step loads the deleted skill (global-config/opencode.json:2499; verify/checkers/check-runtime-agents.cjs:1445-1453,1633-1635).
+OUT_OF_SCOPE — None
+
+Put the skill, callable PM consumer and dependent checks on the same deployment boundary.
+
+VERDICT — CHANGES REQUIRED
