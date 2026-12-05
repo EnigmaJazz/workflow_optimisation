@@ -1,0 +1,1 @@
+Codex Q188 plan r1 msg_596da6cdb9e4 (seq 1334): CHANGES REQUIRED, 4 blockers (expiry vs pace overlap; hard-linked ignored fixture under the rw bind; host suite runs agent tests with live HOME; checkpoint commit without owner approval). Tier 2: B1-B3 accepted, B4 partly (feature-branch commit under rule 9, owner gate is the merge). Plan r3.

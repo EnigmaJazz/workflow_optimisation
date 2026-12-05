@@ -1,4 +1,4 @@
-# Q188 plan r2: pace-aware routing and Antigravity as an implementer (05/12/26)
+# Q188 plan r3: pace-aware routing and Antigravity as an implementer (05/12/26)
 
 Owner 05/12/26: "We need to consider when it's reset and how long it is until the next reset before we
 prioritise using different options. We should be able to use anti-gravity for application in equivalence
@@ -18,6 +18,27 @@ Facts (07:13-07:44 UTC 05/12): Claude 7d 26% about 20 h after its reset (even pa
 Out of scope: a hostile same-user process; a deliberately malicious model; prompt injection beyond the hook boundary; enterprise adversaries. Findings outside this go under OUT_OF_SCOPE and do not block.
 
 **Risk:** high (Tier 3 hook is a permission guard; routing changes which agent writes code).
+
+## r3 changes (Codex plan review r1, msg_596da6cdb9e4, `docs/briefs/q188-plan-codex-r1.txt`)
+
+- **B1 (U1, expiry vs pace).** A pool that is over pace is never `expiring`. Rule: `expiring` needs the Q187 tests
+  and `projected <= 100` (no projected deficit); among expiring pools the Q187 order holds. When the two signals
+  disagree, the projected deficit wins. Test: 80 % at 130 h, 38 h left, flat recent burn → not expiring, `rest`.
+- **B2 (U2b, hard links).** Instead of a copy: dispatch refuses a `tier3-impl-*` worktree that holds any file with
+  `st_nlink > 1`, ignored files included (`find <wt> -xdev -type f -links +1`, `.git` excluded); the wrapper repeats
+  the check before each run and fails closed. The hook already denies a write to a multiply linked file, and agy has
+  no `ln`. Test: a planted hard-linked ignored fixture blocks launch and the wrapper (positive control: a clean tree runs).
+- **B3 (U3, host suite).** For a `tier3-impl` diff, Tier 2 reads the full test diff first, then runs the host suite
+  with a throwaway `HOME` (`HOME="$(mktemp -d)"`, as the bun guard suite already does) and disposable `TMPDIR`;
+  tests that need the live HOME skip. Tier 2 runs a live-HOME test only after it reads that test.
+- **B4 (U3, commit gate).** Partly accepted. Checkpoint commits go only on the Q188-created feature branch, never on
+  `main` or the tracker branch, under the direct-route rule (tier-2.md:148, rule 9: Tier 2 branch commit with trailer,
+  owner commits protected paths). The owner approval gate is the merge, as in Q182 now. tier-2.md:27 and rule 9
+  disagree today; U3 rewrites :27 to name "merges to `main` or the tracker branch" as the owner step. No per-checkpoint owner approval (it would block every fix cycle).
+- **NB adopted.** Expired sample or missing `resets_at` on any eligible member → pool pace unknown (`rest`); mixed
+  members take the worst member. `edit_file` and every path key confirmed in U4 before production; implement dispatch
+  stays off until U4 passes and the owner decides O1. bwrap smoke must show `--unshare-all` really unshares (user and
+  net namespaces checked inside), else fail closed. No edit or test prompt is answered until the post-launch hook check passes.
 
 ## r2 changes (05/12/26)
 
