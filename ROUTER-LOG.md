@@ -345,3 +345,4 @@ D40 direct-route rows (Tier 2 or Codex implementing on the host) write `<class> 
 | 05/12/26 | Q182 U3 Codex r1 (ctx_63fc869f1576, msg_2e9cc4ebece6) | CHANGES REQUIRED: B1 da7a68f fails digest pin alone (squash); B2 guard still writes .agent and skill-* markers |
 | 05/12/26 | Q182 U3 Codex r2 (ctx_b41ef44a7f13, msg_4b55ec9fed04) | APPROVE d0249f7; 1 non-blocking (no stale skill-* copy control) |
 | 05/12/26 | Q182 U4 Codex r1 (ctx_672c815010d1, msg_d98bfed0ce85) | CHANGES REQUIRED: B1 size 983 lines vs ~400 plan limit; NB per-agent host_gate_verdict/host_task_mark overrides unchecked |
+| 05/12/26 | Q182 U4 Codex r2 (ctx_1ee8efa574c7, msg_c5710cf8cbac) | APPROVE f163507 under O2 |
