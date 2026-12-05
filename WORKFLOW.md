@@ -352,9 +352,12 @@ Frontend-shaped work routes through the dedicated lane instead of the generic
 implementation path, regardless of task class:
 
 - **Standalone UI requests**: route to `frontend-dev`
-  by default. It produces the spec, delegates implementation to
-  `frontend-apply`, captures screenshots (playwright-cli), verifies visually,
-  and iterates (max 3 rounds).
+  by default. It produces the design result and spec and returns them to the
+  orchestrator; it dispatches no writer. The orchestrator dispatches
+  `frontend-apply` (or `frontend-apply-local`) directly, then
+  `gentle-ai-verify-lean`. The design lane captures screenshots
+  (playwright-cli), verifies visually, and iterates (max 3 rounds) through
+  the orchestrator.
 - **Premium design escalation**: route to `frontend-dev-premium` instead when
   the difficulty is primarily design judgment — a new visual language, major
   redesign, materially ambiguous UX/product decisions, unusually high-polish
@@ -363,7 +366,8 @@ implementation path, regardless of task class:
   fixes, established-design implementation, ordinary component work, and
   straightforward screenshot regressions stay on `frontend-dev`.
 - **UI tasks inside a substantial route**: the orchestrator splits the bundle —
-  UI tasks → the selected frontend design/verify lane, non-UI tasks → `ce:work` —
+  UI design → the selected frontend design/verify lane, all implementation →
+  the direct writer (`frontend-apply` for UI, `gentle-ai-worker` otherwise) —
   runs both in parallel when files are disjoint, and merges results into the
   plan and the tracker.
 - **Vision stack (native-first)**: 1) the selected frontend lane model's own

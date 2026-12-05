@@ -369,6 +369,25 @@ ROUTE_SKILL_PATHS = tuple(
 )
 
 
+LEAN_SUBSTITUTION_PHRASES = (
+    "may finish with writer evidence plus structural readback",
+    "native assessment decides whether a separate verifier is needed",
+    "native review is the independent review layer",
+)
+NESTED_WRITER_DISPATCH_RE = re.compile(
+    r"Delegate to `frontend-apply`|hand a focused correction list back to `frontend-apply`"
+    r"|delegates implementation to\s+`frontend-apply`|delegates mutation to the existing frontend apply tier"
+)
+
+
+def lean_substitution_errors(text):
+    return ["lean verifier substitution: %s" % phrase for phrase in LEAN_SUBSTITUTION_PHRASES if phrase in text]
+
+
+def nested_writer_dispatch_errors(text):
+    return ["nested writer dispatch: %s" % match.group(0) for match in NESTED_WRITER_DISPATCH_RE.finditer(text)]
+
+
 def retired_dispatch_errors(text, surface):
     errors = []
     if RETIRED_COORDINATOR_RULE_PREFIX in text:
@@ -1108,6 +1127,23 @@ class CoordinatorSelectionRuleTests(unittest.TestCase):
             with self.subTest(planted=planted):
                 self.assertTrue(retired_dispatch_errors(route + "\n" + planted, "planted"),
                                 "positive control: %r must be detected" % planted)
+
+    def test_lean_verifier_is_never_replaced_and_design_lanes_dispatch_no_writer(self):
+        # Codex Q182 U2 r2: no substitution text in the ODD reference; no nested writer dispatch.
+        odd_ref = (ROOT / "global-config/skills/workflow-odd-secure/references/odd-and-review.md").read_text(encoding="utf-8")
+        frontend = (ROOT / "global-config/prompts/frontend/frontend-dev.md").read_text(encoding="utf-8")
+        self.assertEqual(lean_substitution_errors(odd_ref), [])
+        self.assertIn("never replace it", odd_ref)
+        self.assertTrue(lean_substitution_errors(odd_ref + "\nA `passive` result may finish with writer evidence plus structural readback."),
+                        "positive control: planted readback substitution must be detected")
+        self.assertTrue(lean_substitution_errors(odd_ref + "\nnative assessment decides whether a separate verifier is needed"),
+                        "positive control: planted native substitution must be detected")
+        self.assertEqual(nested_writer_dispatch_errors(frontend), [])
+        workflow = (ROOT / "WORKFLOW.md").read_text(encoding="utf-8")
+        self.assertEqual(nested_writer_dispatch_errors(workflow), [])
+        self.assertIn("You dispatch\n   no writer", frontend)
+        self.assertTrue(nested_writer_dispatch_errors(frontend + "\n3. Delegate to `frontend-apply` via the task tool.\n"),
+                        "positive control: planted nested writer dispatch must be detected")
 
     def test_assembled_prompt_sends_no_work_to_retired_seats_or_tools(self):
         assembled = run_assembler()
