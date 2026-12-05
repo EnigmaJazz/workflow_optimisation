@@ -127,3 +127,5 @@ Tests: `test_pm_*` (6 files), `test_q90_*`, `test_q138_pm_advisor_ownership`, `t
 
 When deletions are more than 80% of a commit's changed lines, only the added lines count against the
 about-400-line unit limit. This applies to the Q182 removal units (U3, U4, U5, U6). Codex U4 r1 B1 is closed by this decision.
+
+Owner decision O3 (05/12/26): U6 (76bee5f, 237 added, 454 deleted) is accepted as one commit; only added lines count. Verifier checks are retargeted to gentle-ai-verify-lean, not dropped.

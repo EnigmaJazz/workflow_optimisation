@@ -1,0 +1,12 @@
+Q182 U6 diff review (Codex Tier 4, round 1 of 2, D43). Do not run tests. Do not change any file.
+
+Repository: this worktree, branch feat/q182-u6-retire-verifiers. Candidate: `git diff 965a236..76bee5f` (one commit). Read CLAUDE.md first.
+Plan: /home/james/orca/workspaces/workflow_optimisation/multi-tier-orchestration-spec/docs/briefs/q182-plan.md (r4), row U6, notes B5 and U6, owner decisions O2 and O3. O3: this commit (237 added, 454 deleted) is accepted as one commit; size is not a blocker.
+Content: Antigravity removed gentle-ai-verify, gentle-ai-verify-routine and odd-apply from opencode.json, rate-limit-fallback.json, systematic.jsonc, check-runtime-agents.cjs (verifier checks retargeted to gentle-ai-verify-lean; odd-apply out of writer lists; design-lane frontend-apply grants removed), verify/58, tests; added the names to RETIRED_AGENT_NAMES. Tier 2: deleted tests/test_verify_routine.py; guard helpers: ODD_SPECIALIST_WRITERS without odd-apply, READ_ONLY pattern without the two retired verifiers; guard tests updated (odd-apply now warns as unlisted); retired-name sweep excludes two vendored upstream prompt files (base.md, upstream/orchestrator.template.md; overlay replaces those sections, the assembled prompt in opencode.json stays in the sweep, with a test that the excluded files exist); test_model_independence parser accepts a list with no extra writers; manifest and pin.
+Tier 2 results: host python Ran 1199 OK (skipped=2); guard bun 68 pass; JS permissions test passes; manifest check ok at 76bee5f.
+
+Threat model (D41). In scope: a permission grant or deny is lost or widened; a verifier check that protects a live boundary is dropped instead of retargeted to gentle-ai-verify-lean; the design lanes keep or gain a writer grant; the guard treats a real writer as read-only; the sweep exclusion hides a live dispatch target; config that no longer parses or names a missing agent or model. Out of scope: a hostile same-user process, kernel escapes, supply-chain attacks. Report a finding beyond it as OUT_OF_SCOPE, one line, never blocking.
+
+Blocker bar (D43): a BLOCKER only for a real-use failure inside the threat model or a break of the plan, with the scenario and path:line. A test-proof gap is NON-BLOCKING.
+
+Return findings under BLOCKER, NON-BLOCKING, OUT_OF_SCOPE, then "VERDICT — APPROVE" or "VERDICT — CHANGES REQUIRED". Send worker_done with the full report in the body.
