@@ -1,0 +1,16 @@
+I reviewed Q188 r3 without running tests or changing files. I found that the host suite and implementer Git status still permit writes outside the worktree. Tier 2 must close both gaps before production dispatch.
+
+BLOCKER
+- B3 still open — r3 U3 (docs/briefs/q188-plan.md:31–33, 75–85): A test with a mistaken absolute fixture path can skip under bwrap because the real home is hidden, then overwrite the fixture during the host suite. Throwaway HOME and TMPDIR do not protect absolute paths. Keep the Tier 2 host suite and enforce filesystem containment on that run too.
+- New — r2 U2b/U3 (docs/briefs/q188-plan.md:83–85, 122–128; scripts/antigravity-tier3-hook.py:191–196): An editor can rewrite a tracked file without changing its contents. The required git status --short can refresh its stat cache and write the index in the linked worktree’s external gitdir. Require git --no-optional-locks --no-pager status --short in implement mode only, and leave the draft command unchanged.
+
+NON-BLOCKING
+- B1, r3 U1 (docs/briefs/q188-plan.md:24–26, 50–60): The 80% example is closed. The stated facts still rank Antigravity first for implement. Clarify that expiry requires not over_pace too: a weekly projection of 95 exceeds skip_tier3_at=90 but still meets projected <= 100.
+- B2, r3 U2b (docs/briefs/q188-plan.md:27–30, 39–41, 72–79): The ignored hard-link case is closed by both scans. Fail closed on scan errors, missing mounts, or failed namespace checks. A write to scratch HOME may succeed; the host file must remain unchanged.
+- B4, r3 U3 (docs/briefs/q188-plan.md:34–37; roles/tier-2.md:148–149): No repeat finding. The direct-route rule permits Tier 2 checkpoints on the feature branch. Keep protected-path commits and final merge owner-controlled, with Codex review and the host suite before landing.
+- r2 U2a/U4 (docs/briefs/q188-plan.md:38–41, 64–71, 92–96): Check every live write target, including targets in nested edit arguments. Check new-file path components for symlinks and agent config, even when the final file does not exist. Keep draft names and reasons unchanged. Land U1 before activating Tier 2 routing, and keep production dispatch off until the tracker changes, U4 and O1 are complete.
+
+OUT_OF_SCOPE
+- None.
+
+VERDICT — CHANGES REQUIRED

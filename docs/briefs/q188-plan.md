@@ -1,4 +1,4 @@
-# Q188 plan r3: pace-aware routing and Antigravity as an implementer (05/12/26)
+# Q188 plan r4: pace-aware routing and Antigravity as an implementer (05/12/26)
 
 Owner 05/12/26: "We need to consider when it's reset and how long it is until the next reset before we
 prioritise using different options. We should be able to use anti-gravity for application in equivalence
@@ -18,6 +18,28 @@ Facts (07:13-07:44 UTC 05/12): Claude 7d 26% about 20 h after its reset (even pa
 Out of scope: a hostile same-user process; a deliberately malicious model; prompt injection beyond the hook boundary; enterprise adversaries. Findings outside this go under OUT_OF_SCOPE and do not block.
 
 **Risk:** high (Tier 3 hook is a permission guard; routing changes which agent writes code).
+
+## r4 changes (Codex plan review r2, msg_b39745ca00a1, `docs/briefs/q188-plan-codex-r2.txt`; final, D43)
+
+Round 2 was the last Codex round (D43). Tier 2 accepts both blockers and closes them here, without a third round.
+The "r4 changes" section wins over "r3 changes".
+
+- **B3 (U3, host suite containment).** A throwaway `HOME` does not protect absolute paths. Tier 2 runs the host
+  suite for a `tier3-impl` diff inside the same pinned bwrap wrapper: root read-only, rw binds only for the
+  worktree, a throwaway `HOME` and a throwaway `TMPDIR`. The wrapper fails closed on a scan error, a missing mount
+  or a failed namespace check. Test: a planted test that writes an absolute path under the real HOME fails, and
+  the host file stays unchanged (positive control: the same write to the scratch HOME succeeds).
+- **New (U2b/U3, git status writes).** In implement mode only, the required status command is
+  `git --no-optional-locks --no-pager status --short`; the hook allows that exact form and denies plain
+  `git status` there. Draft mode is unchanged. Test: after a touch of a tracked file, the index mtime in the
+  linked gitdir does not change.
+- **Non-blocking, adopted.** B1: `expiring` needs `not over_pace` too (a weekly projection of 95 above
+  `skip_tier3_at=90` is not expiring). B2: fail closed on scan errors, missing mounts and failed namespace checks.
+  U2a/U4: check every live write target, nested edit arguments included; check each component of a new-file path
+  for symlinks and agent config even when the final file does not exist; keep draft names and reasons. Land U1
+  before Tier 2 routing goes live; production dispatch stays off until the tracker changes, U4 and O1 are complete.
+- **B4.** No repeat finding. Checkpoints on the feature branch only; protected-path commits and the final merge
+  stay with the owner, after Codex review and the host suite.
 
 ## r3 changes (Codex plan review r1, msg_596da6cdb9e4, `docs/briefs/q188-plan-codex-r1.txt`)
 
