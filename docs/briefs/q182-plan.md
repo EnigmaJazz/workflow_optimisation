@@ -1,4 +1,4 @@
-# Q182 initial plan r1: lean route becomes the deployed default (05/12/26)
+# Q182 plan r2: lean route becomes the deployed default (05/12/26)
 
 Owner request 05/12/26: "let the orchestrator directly send to the apply subagents and remove all of the
 setup around pm layer, planner and advice that is no longer used". Evidence: `docs/briefs/q182-lean-evidence.md`.
@@ -41,36 +41,50 @@ Native review seats (`asi-review-*`, `review-*`, `jd-*`), `explore`, `gentle-ai-
 `frontend-dev*`, `frontend-apply*`, `gentle-ai-worker`, `gentle-ai-worker-local`, the sandbox broker gates,
 the generic-task block in the guard, workflow keys, the tiny-fix route (re-pointed if it names removed seats).
 
-## Units (each one commit; behaviour change first, removal after)
+## r2 changes (05/12/26)
 
-| Unit | Content | Estimate (authored, incl. deletions) |
-|---|---|---|
-| U1 | Direct dispatch: orchestrator task map allows `gentle-ai-worker` (and `odd-apply` per P3); guard drops the writer-dispatch warning, `PM_ONLY_WRITERS`, the advice stage and the advice record check; guard tests (bun) adapted. PM seats still exist but are unused. | ~350 |
-| U2 | Prompts and skills: orchestrator overlay, normative ledger, base and template text for the lean flow; `workflow-route`, `workflow-odd-secure`, `workflow-systematic` (P2), `pm-handoff` skill removed; `WORKFLOW.md` sections (PM 66, Planner 169-196, advice 542-591, 637-643); prompt regeneration and the nonprompt digest pin. **Deploy point 1** (owner derive + restart). | ~400 |
-| U3 | Remove PM seats: `pm-odd`, `pm-systematic` definitions, task maps, fallback chains, `check-runtime-agents.cjs` PM checks, PM test files, guard PM identity and key code; verifier manifest and pin. | large deletion, see P5 |
-| U4 | Remove planner and advisors: definitions, task maps, fallback list, `REQUIRED_VISIBLE` and advisor checker, planner/advisor tests; verifier manifest and pin. | large deletion, see P5 |
-| U5 | Retire `gentle-ai-verify` and `-routine`: definitions, astra alias rule for them, tests (`test_verify_lean`, `test_verify_routine`, `test_spec_advisor_seats` pins), `READ_ONLY_SPECIALIST_PATTERNS`. **Deploy point 2.** | ~250 |
-| U6 | Docs: archive `docs/specs/pm-handoff.md`, Gate 1/2 parts of `multi-tier-orchestration*.md`, `routing-guard-q03.md` stage text; repo `CLAUDE.md` advice rule; tracker `roles/`; Claude-side rules that name OpenCode advisors (`~/.claude/rules/advisor.md` "advisor-spec-pre", Tier 2 memory `brief-advice-explicitly`) through the change-set tool or owner edit. | ~200 |
+Inputs: Opus check `docs/briefs/q182-opus-check.md` (LOCK WITH AMENDMENTS, A1-A8) and the Tier 3 draft
+`docs/briefs/q182-tier3-draft.md` (Antigravity, independent). D17 comparison: both agree on scope. Material
+differences and the r2 choice:
+- Tier 3 keeps `odd-apply` as a second writer. Opus and Tier 2: retire it (same model `hy4-flash` as
+  `gentle-ai-worker`; 8 sessions since lean). r2 retires it; one writer, `frontend-apply` for frontend work.
+- Tier 3 rewrites prompts and skills last (C7), after the PM seats go (C6). Then the deployed prompt routes to
+  removed seats between the two deploys. r2 keeps the prompt rewrite before any removal (Opus D2, D3).
+- Tier 3 splits the large deletions into commits under 400 lines. r2 adopts that, so no owner size exception (P5 closed).
+Adopted from Tier 3: `RETIRED_AGENT_PRESENT` verifier sweep and `tests/test_q182_no_retired_agents.py` with a
+positive control; keep every global `deny` (V2 allows unruled tools, `derive-v2-config.py:12-14`); trim, not delete,
+`test_advisor_models_off_google.py` (Google-seat ceiling); update the Astra alias count (`test_derive_v2_config.py:208`);
+drain OpenCode sessions before each restart; owner removes the stale live `skills/pm-handoff` at deploy
+(derive never deletes, `derive-v2-config.py:484-498`), and verify/55 `retiredWorkflowSkills` detects it.
 
-Order: U1 → U2 → deploy 1 → one real lean unit as a smoke test → U3, U4, U5 (independent after U2; serialise where
-files collide: `opencode.json`, `check-runtime-agents.cjs`, `rate-limit-fallback.json`) → deploy 2 → U6.
+Open points settled: P1 keep the `workflow-odd-secure` tracker stage, drop advice stages, drop the
+`workflow-systematic` stage and its review-stage check. P2 retire `workflow-systematic` (verify/55 list); the lean
+route skill names the frontend path. P3 retire `odd-apply`; tiny fix points at `gentle-ai-worker`. P5 split instead.
+P7 close an absorbed item only where `docs/TODO-DONE.md` shows a PM, planner or advisor subject.
+`host_git_head`, `host_git_branch`, `host_task_mark`, `host_plan_write`, `host_gate_verdict*` stay globally denied;
+no prompt asks for them (Opus D5).
 
-## Done means
+## Units r2 (each one commit, at most about 400 changed lines; strict order)
 
-1. The deployed orchestrator dispatches `gentle-ai-worker` with no PM hop and no guard warning; a writer still cannot install to the host without the broker gates (positive control: a `sandbox_apply` still prompts).
-2. No config, guard, verifier, derive, fallback, prompt or skill references a removed agent (a scripted name scan over `global-config/`, `verify/`, `scripts/`, with a positive control that finds a planted name).
-3. `python3 -m unittest discover -s tests`, `HOME="$(mktemp -d)" bun test tests/routing-guard`, `scripts/verifier_manifest.py check` pass; `derive --apply` and the V2 verifier report no drift; OpenCode loads the config (plugin load check).
-4. Native review start and consent behaviour unchanged (existing Q173 tests pass untouched).
+| Unit | Content |
+|---|---|
+| U1a | Guard: drop `PM_ONLY_WRITERS`, `isCoordinator`, PM adapter skills and key gate, the writer-dispatch warning, advice stages and the advice-record warning, the `workflow-systematic` stage and review-stage check; keep the generic-task block, tracker stage and tiny-fix permit. Bun guard tests adapted. |
+| U1b | Permissions and verifier: orchestrator task map `allow` for `gentle-ai-worker`, `frontend-apply`, `frontend-apply-local` (A5); replace `pmOnlyWriterDispatchFailures` with a writer-dispatcher allowlist (writer only from `gentle-orchestrator`; frontend writers from the orchestrator and the frontend lane) with glob-leak positive controls (A1); family pairs `[gentle-ai-worker, gentle-ai-verify-lean]`, `[gentle-orchestrator, gentle-ai-worker]` (A7); add the `RETIRED_AGENT_PRESENT` sweep and `test_q182_no_retired_agents.py` skeleton with positive control; manifest and pin. |
+| U2 | Prompts and skills: orchestrator overlay, normative ledger, assembled prompt; `workflow-route`, `workflow-odd-secure` and `odd-and-review.md` for the lean flow (frontend path, tiny fix to `gentle-ai-worker`, stale `gpt-6-luna` text); retire `workflow-systematic` and `pm-handoff` (verify/55 list, A6); move the brief-contract pointer check (cjs:1462) and `check-prompt-references.py` REQUIRED_SKILLS (A2); verify/58 rows; repoint stale `~/ai-workspace/workflow_optimisation/WORKFLOW.md` and `ROUTER-LOG.md` paths to the deployable checkout (A3); `WORKFLOW.md` lean sections; state the same-family rule (keep or drop explicitly). Digest pins. **Deploy 1**, then one real lean unit as a smoke test. |
+| U3a, U3b | Remove the PM seats `pm-odd`, `pm-systematic` (definitions, task maps, fallback chains, `coordinatorAgents` = orchestrator only, PM checker blocks, PM test files; `test_review_pipeline_permissions.py` loses only PM entries, A8); `pm-handoff` spec archived. |
+| U4 | Remove `planner`, `planner-evidence`: definitions, grants, planner-handoff checker block with the global-deny assertion (cjs:2151) kept (A7), tests. |
+| U5a, U5b | Remove all `advisor-*` seats and `advisor-evidence`: definitions split over two commits, task denies, fallback list, advisor checkers, tests (trim the Google-seat test). |
+| U6 | Retire `gentle-ai-verify`, `gentle-ai-verify-routine`, their `-astra` alias, and `odd-apply`; `READ_ONLY_SPECIALIST_PATTERNS`; cjs:1656, cjs:2498 lists; Astra count test. **Deploy 2** (owner removes live `skills/pm-handoff`, `skills/workflow-systematic`). |
+| U7 | Docs: repo `CLAUDE.md` advice rule, `roles/tier-2.md`, `roles/tier-5.md` (`test_roles.py`), specs archived, absorbed items closed (P7); Claude-side rules that name OpenCode advisors through the change-set tool or owner edit. |
 
-## Open points for the Opus check and the Codex spec
+Every unit: full `unittest`, bun guard suite, `verifier_manifest.py check`, and the retired-name sweep.
 
-- **P1 Stage gates.** After the advice stage goes, does `ROUTE_STAGES` keep any stage (tracker)? Proposal: keep the tracker stage only if a test shows it catches something in lean; else remove `ROUTE_STAGES` stages for writers and keep the generic-task block.
-- **P2 Route skills.** `pm-systematic` had zero sessions in 21 days. Proposal: retire `workflow-systematic` and make `workflow-route` select the lean route (rewritten `workflow-odd-secure`) for all task classes. `workflow-sdd-secure`: check whether it is still live; remove only if dead.
-- **P3 `odd-apply`.** 8 sessions after 28/11 (sandbox, before its lean rule). Proposal: retire it; `gentle-ai-worker` is the one writer; tiny-fix route re-pointed to `gentle-ai-worker`.
-- **P4 Deploy point 1 safety.** Between U1/U2 and U3–U5, removed-in-prompt but still-defined seats are harmless; confirm no prompt or skill still routes to them.
-- **P5 Size.** U3 and U4 are mostly deletions (agent blocks ~300 and ~700 lines plus tests). Proposal: owner size exception for pure-deletion units, with the name scan as the proof, instead of splitting deletions across many commits.
-- **P6 Verifier.** `check-runtime-agents.cjs` is large; prefer deleting whole checks over editing them, and keep `ASTRA_REVIEW_ACTOR` and native-review checks.
-- **P7 Absorbed items.** Q182 absorbs Q05, Q09, Q11, Q16–Q20, Q28, Q56, Q57, Q60, Q61, Q71, Q72, Q74, Q75, Q77, Q80–Q84, Q91, Q113, Q127, Q129, Q130, Q144 (bodies in `docs/TODO-DONE.md`). Close each that the lean route makes void; keep only what survives.
+## Done means (r2)
+
+1. The deployed orchestrator dispatches `gentle-ai-worker` with no PM hop and no guard warning; the writer still prompts at `sandbox_apply` (positive control).
+2. `RETIRED_AGENT_PRESENT` and `test_q182_no_retired_agents.py` find no removed name in source or derived config, fallback, guard, verifier, prompts or skills; their positive control finds a planted name.
+3. Full suites, manifest check, `derive --apply` with no drift, plugin load check, V2 verifier pass.
+4. Native review and consent: only PM entries leave `test_review_pipeline_permissions.py`; every orchestrator assertion stays byte-identical; Q173 tests pass.
 
 ## Inventory
 
