@@ -10,8 +10,6 @@ export function setTaskWriteFileForTests(write: typeof writeFile | null): void {
 export type RouteStage = {
   id: string
   artifactPattern?: RegExp
-  skillMarkers?: readonly string[]
-  gatesSkillLoads?: readonly string[]
   allowsSpecialists?: readonly string[]
 }
 
@@ -53,38 +51,9 @@ export function stageMarkerNames(
 export const ROUTE_STAGES: Record<string, readonly RouteStage[]> = {
   "workflow-odd-secure": [
     {
-      id: "advice",
-      artifactPattern: /^odd\/advice\/[^/]+\.md$/,
-    },
-    {
       id: "tracker",
       artifactPattern: /^odd\/tasks\/[^/]+\.md$/,
       allowsSpecialists: ODD_SPECIALIST_WRITERS,
-    },
-  ],
-  "workflow-systematic": [
-    {
-      id: "requirements",
-      artifactPattern: /^docs\/brainstorms\/[^/]+\.md$/,
-      skillMarkers: ["ce-brainstorm"],
-      gatesSkillLoads: ["ce-plan"],
-    },
-    {
-      id: "advice",
-      artifactPattern: /^odd\/advice\/[^/]+\.md$/,
-    },
-    {
-      id: "plan",
-      artifactPattern: /^docs\/plans\/[^/]+\.md$/,
-      skillMarkers: ["ce-plan"],
-      gatesSkillLoads: ["ce-work"],
-      allowsSpecialists: SPECIALIST_WRITERS,
-    },
-    {
-      id: "review",
-      artifactPattern: /^\.context\/systematic\/ce-review\/[^/]+\/review-summary\.json$/,
-      skillMarkers: ["ce-review"],
-      gatesSkillLoads: [],
     },
   ],
 }

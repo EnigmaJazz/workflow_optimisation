@@ -23,7 +23,6 @@ if (!homedir().startsWith(tmpdir()) && !homedir().startsWith("/tmp")) {
 
 const GUARD = join(import.meta.dir, "..", "..", "global-config", "plugins", "systematic-routing-guard.ts")
 const ODD = "workflow-odd-secure"
-const SYS = "workflow-systematic"
 
 let root: string
 let warnSpy: ReturnType<typeof spyOn>
@@ -54,7 +53,6 @@ function marker(sid: string, name: string) {
   mkdirSync(sessionDir(sid), { recursive: true })
   writeFileSync(join(sessionDir(sid), name), "x")
 }
-const markAdvice = (sid: string, route = ODD) => marker(sid, `artifact-${route}-advice`)
 const hasFile = (sid: string, name: string) => existsSync(join(sessionDir(sid), name))
 const logText = () => (existsSync(logFile()) ? readFileSync(logFile(), "utf8") : "")
 const logCount = (needle: string) => logText().split("\n").filter((l) =>
@@ -206,17 +204,16 @@ describe("7. exported stage table", () => {
 
   test("ROUTE_STAGES is exported and well formed", () => {
     const stages = ROUTE_STAGES as Record<string, Array<Record<string, unknown>>>
-    expect(Object.keys(stages).sort()).toEqual([ODD, SYS])
+    expect(Object.keys(stages).sort()).toEqual([ODD])
     for (const [route, list] of Object.entries(stages)) {
       const ids = list.map((s) => s.id)
       expect(new Set(ids).size).toBe(ids.length)
       for (const s of list) {
-        expect(s.artifactPattern !== undefined || (Array.isArray(s.skillMarkers) && s.skillMarkers.length > 0)).toBe(true)
+        expect(s.artifactPattern).toBeInstanceOf(RegExp)
       }
       expect(route.startsWith("workflow-")).toBe(true)
     }
-    expect(stages[ODD].map((s) => s.id)).toEqual(["advice", "tracker"])
-    expect(stages[SYS].map((s) => s.id)).toEqual(["requirements", "advice", "plan", "review"])
+    expect(stages[ODD].map((s) => s.id)).toEqual(["tracker"])
   })
 
   test("READ_ONLY_SPECIALIST_PATTERNS is exported", () => {
@@ -271,23 +268,14 @@ describe("1. specialist rule: deny by default", () => {
   test("odd-apply is admitted at the ODD tracker stage", async () => {
     seedKey("ses_odd_apply", ODD)
     marker("ses_odd_apply", `artifact-${ODD}-tracker`)
-    markAdvice("ses_odd_apply")
     await dispatch("ses_odd_apply", "odd-apply")
     expect(logCount("specialist odd-apply")).toBe(0)
     await probe()
   })
 
-  test("odd-apply is not admitted at the Systematic plan stage", async () => {
-    seedKey("ses_odd_apply_sys", SYS)
-    marker("ses_odd_apply_sys", `artifact-${SYS}-plan`)
-    await dispatch("ses_odd_apply_sys", "odd-apply")
-    expect(logCount(`${SYS} specialist odd-apply is not allowed at plan stage`)).toBe(1)
-  })
-
   test("listed writer after the tracker exists does not warn", async () => {
     seedKey("ses_s4", ODD)
     marker("ses_s4", `artifact-${ODD}-tracker`)
-    markAdvice("ses_s4")
     await dispatch("ses_s4", "general")
     expect(logCount("specialist general")).toBe(0)
     await probe()
@@ -304,7 +292,6 @@ describe("1. specialist rule: deny by default", () => {
     const sid = "ses_s5b"
     seedKey(sid, ODD)
     marker(sid, `artifact-${ODD}-tracker`)
-    markAdvice(sid)
     for (const name of ["general", "systematic-implementer", "frontend-dev", "frontend-dev-premium",
       "frontend-apply", "frontend-apply-local", "jd-fix-agent", "pr-comment-resolver",
       "bug-reproduction-validator", "design-iterator",
@@ -402,7 +389,6 @@ describe("1d. tiny-fix one-shot permit", () => {
     await expect(tinyDispatch(sid, "gentle-ai-worker")).resolves.toBeUndefined()
 
     expect(logCount("dispatched before tracker")).toBe(0)
-    expect(logCount("dispatched before advice record")).toBe(0)
     expect(logCount("tiny-fix permit consumed")).toBe(1)
   })
 
@@ -514,46 +500,19 @@ describe("1d. tiny-fix one-shot permit", () => {
 })
 
 describe("2. route-namespaced stage markers", () => {
-  test("writing an ODD advice record writes namespaced advice markers before the hook returns", async () => {
-    await before("sandbox_write", "ses_advice_marker", { path: "odd/advice/feature-x.md", content: "advice" })
-    expect(hasFile("ses_advice_marker", `artifact-${ODD}-advice`)).toBe(true)
-    expect(hasFile("ses_advice_marker", `artifact-${SYS}-advice`)).toBe(true)
-  })
-
   test("writing the tracker writes the namespaced marker before the hook returns", async () => {
     seedKey("ses_m1", ODD)
     await before("sandbox_write", "ses_m1", { path: "odd/tasks/feature.md", content: "x" })
     expect(hasFile("ses_m1", `artifact-${ODD}-tracker`)).toBe(true)
   })
 
-  test("writing a plan writes the systematic namespaced marker", async () => {
-    await before("sandbox_write", "ses_m2", { path: "docs/plans/p-plan.md", content: "x" })
-    expect(hasFile("ses_m2", `artifact-${SYS}-plan`)).toBe(true)
-  })
-
   test("legacy ODD markers still satisfy the ODD tracker stage", async () => {
     for (const [sid, legacy] of [["ses_m3", "artifact-tracker"], ["ses_m4", "artifact-odd-tracker"]]) {
       seedKey(sid, ODD)
       marker(sid, legacy)
-      markAdvice(sid)
       await dispatch(sid, "general")
       expect(logCount(`specialist general dispatched before tracker`)).toBe(0)
     }
-    await probe()
-  })
-
-  test("an artifact-odd-* marker never satisfies another route's stage", async () => {
-    seedKey("ses_m5", SYS)
-    marker("ses_m5", "artifact-odd-plan")
-    await dispatch("ses_m5", "general")
-    expect(logCount(`${SYS} specialist general dispatched before plan stage artifact exists`)).toBe(1)
-  })
-
-  test("a legacy unnamespaced marker counts while its stage id is unique across routes", async () => {
-    seedKey("ses_m5b", SYS)
-    marker("ses_m5b", "artifact-plan")
-    await dispatch("ses_m5b", "general")
-    expect(logCount(`${SYS} specialist general dispatched before plan`)).toBe(0)
     await probe()
   })
 
@@ -572,63 +531,10 @@ describe("2. route-namespaced stage markers", () => {
     expect(review).toContain("artifact-review")
   })
 
-  test("a skill marker satisfies its stage (skills are route-agnostic)", async () => {
-    seedKey("ses_m6", SYS)
-    marker("ses_m6", "skill-ce-plan")
-    await dispatch("ses_m6", "general")
-    expect(logCount(`${SYS} specialist general dispatched before plan`)).toBe(0)
-    await probe()
-  })
-
   test("child namespaced markers merge into the parent", async () => {
     marker("ses_child1", `artifact-${ODD}-tracker`)
     await subagentDone("ses_parent1", "ses_child1")
     expect(hasFile("ses_parent1", `artifact-${ODD}-tracker`)).toBe(true)
-  })
-})
-
-describe("1c. pre-code advice stage", () => {
-  test("a writer dispatch without an advice record warns and still resolves", async () => {
-    const sid = "ses_advice_missing"
-    seedKey(sid, ODD)
-    marker(sid, `artifact-${ODD}-tracker`)
-
-    await expect(dispatch(sid, "systematic-implementer")).resolves.toBeUndefined()
-
-    expect(logCount(`${ODD} specialist systematic-implementer dispatched before advice record`)).toBe(1)
-  })
-
-  test("a Systematic writer dispatch also requires the shared advice record", async () => {
-    const sid = "ses_systematic_advice_missing"
-    seedKey(sid, SYS)
-    marker(sid, `artifact-${SYS}-plan`)
-
-    await expect(dispatch(sid, "systematic-implementer")).resolves.toBeUndefined()
-
-    expect(logCount(`${SYS} specialist systematic-implementer dispatched before advice record`)).toBe(1)
-  })
-
-  test("a writer dispatch after the advice record exists does not warn", async () => {
-    const sid = "ses_advice_present"
-    seedKey(sid, ODD)
-    marker(sid, `artifact-${ODD}-tracker`)
-    await before("sandbox_write", sid, { path: "odd/advice/feature-x.md", content: "advice" })
-
-    await dispatch(sid, "systematic-implementer")
-
-    expect(logCount(`${ODD} specialist systematic-implementer dispatched before advice record`)).toBe(0)
-    await probe()
-  })
-
-  test("a read-only specialist dispatch does not warn for missing advice", async () => {
-    const sid = "ses_advice_readonly"
-    seedKey(sid, ODD)
-    marker(sid, `artifact-${ODD}-tracker`)
-
-    await dispatch(sid, "repo-research-analyst")
-
-    expect(logCount("dispatched before advice record")).toBe(0)
-    await probe()
   })
 })
 
@@ -660,7 +566,6 @@ describe("3. written-path extraction", () => {
       "",
     ].join("\n")
     await before("sandbox_apply_patch", "ses_p3", { patch })
-    expect(hasFile("ses_p3", `artifact-${SYS}-plan`)).toBe(true)
     expect(hasFile("ses_p3", `artifact-${ODD}-tracker`)).toBe(true)
   })
 
@@ -844,23 +749,13 @@ describe("6. warning de-duplication", () => {
 
   test("specialist warnings are de-duplicated", async () => {
     seedKey("ses_d2", ODD)
-    markAdvice("ses_d2")
     await dispatch("ses_d2", "general")
     await dispatch("ses_d2", "general")
     expect(consoleCount("specialist general")).toBe(1)
     expect(logCount("specialist general")).toBe(2)
   })
 
-  test("skill-load gate warnings are de-duplicated", async () => {
-    seedKey("ses_d3", SYS)
-    await skill("ses_d3", "ce:work")
-    await skill("ses_d3", "ce:work")
-    expect(consoleCount("ce-work")).toBe(1)
-    expect(logCount("ce-work")).toBe(2)
-  })
-
   test("host_review_start warnings are de-duplicated", async () => {
-    seedKey("ses_d4", SYS)
     await before("host_review_start", "ses_d4", {})
     await before("host_review_start", "ses_d4", {})
     expect(consoleCount("ses_d4")).toBe(1)
@@ -869,7 +764,6 @@ describe("6. warning de-duplication", () => {
 
   test("different failures for the same tool are not suppressed by each other", async () => {
     seedKey("ses_d5", ODD)
-    markAdvice("ses_d5")
     await dispatch("ses_d5", "general")
     await dispatch("ses_d5", "mystery-writer")
     expect(consoleCount("specialist general")).toBe(1)

@@ -363,10 +363,7 @@ async function hasRouteStageArtifactInAncestorChain(
 ): Promise<boolean> {
   const visited = new Set<string>()
   let currentSessionID: string | null = sessionID
-  const markerNames = [
-    ...stageMarkerNames(route, stage.id, ROUTE_STAGES),
-    ...(stage.skillMarkers ?? []).map((skillName) => `skill-${skillName}`),
-  ]
+  const markerNames = stageMarkerNames(route, stage.id, ROUTE_STAGES)
 
   for (let depth = 0; currentSessionID && depth <= 3; depth++) {
     if (visited.has(currentSessionID)) return false
@@ -957,26 +954,6 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
           // Future block behavior could throw here; this rollout is warning-only.
         }
 
-        if (tool === "host_review_start") {
-          try {
-            if ((await getWorkflowKeyStatus(sessionID, "workflow-systematic")) === "valid") {
-              const reviewStage = ROUTE_STAGES["workflow-systematic"].find((stage) => stage.id === "review")
-              if (
-                reviewStage &&
-                !(await hasRouteStageArtifactInAncestorChain(sessionID, "workflow-systematic", reviewStage))
-              ) {
-                await warn(
-                  tool,
-                  sessionID,
-                  `workflow-systematic review started before ${reviewStage.id} stage artifact exists`,
-                )
-              }
-            }
-          } catch {
-            // Review-stage observation must never block or fail a tool call.
-          }
-        }
-
         // The guard is project-blind: in a multi-project session, a marker cannot satisfy a stage for the other project. A true fix needs a verified session-project source.
         // A tiny-fix child session is exempt from the bootstrap stage gate for its own writes.
         if (FILE_MUTATING_TOOLS.has(tool) && paths && paths.length > 0 && tinyFixPermitsSession(sessionID) && hasExecutableFileTripwire(paths, args)) {
@@ -1054,17 +1031,6 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
         try {
           for (const [routeSkill, stages] of Object.entries(ROUTE_STAGES)) {
             if ((await getWorkflowKeyStatus(sessionID, routeSkill)) !== "valid") continue
-            const adviceStage = stages.find((stage) => stage.id === "advice")
-            if (
-              adviceStage &&
-              !(await hasRouteStageArtifactInAncestorChain(sessionID, routeSkill, adviceStage))
-            ) {
-              await warn(
-                "task",
-                sessionID,
-                `${routeSkill} specialist ${dispatchedType} dispatched before advice record odd/advice/<change>.md exists`,
-              )
-            }
             for (const stage of stages) {
               if (!stage.allowsSpecialists) continue
               if (!(await hasRouteStageArtifactInAncestorChain(sessionID, routeSkill, stage))) {
@@ -1170,28 +1136,6 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
       const rawName = args?.name
       if (typeof rawName === "string") {
         const sanitizedName = skillMarkerName(rawName)
-        const canonicalName = canonicalSkillName(rawName)
-        if (
-          !ADAPTER_WORKFLOW_SKILLS.has(canonicalName ?? "") &&
-          !/(?:research|analyst)/i.test(sanitizedName)
-        ) {
-          try {
-            for (const [routeSkill, stages] of Object.entries(ROUTE_STAGES)) {
-              if ((await getWorkflowKeyStatus(sessionID, routeSkill)) !== "valid") continue
-              for (const stage of stages) {
-                if (!stage.gatesSkillLoads?.includes(sanitizedName)) continue
-                if (await hasRouteStageArtifactInAncestorChain(sessionID, routeSkill, stage)) continue
-                await warn(
-                  tool,
-                  sessionID,
-                  `${routeSkill} skill ${sanitizedName} loaded before ${stage.id} stage artifact exists`,
-                )
-              }
-            }
-          } catch {
-            // Skill-stage observation must never block or fail a tool call.
-          }
-        }
         const directory = routingKeySessionDirectory(sessionID)
         if (directory) {
           await boxed(
