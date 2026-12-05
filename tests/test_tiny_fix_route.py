@@ -140,11 +140,13 @@ def assert_pm_trace_contract(source):
         "`ROUTER-LOG.md` row",
         "tracker `## Log` entry",
         "guard's own diagnostic record",
-        "not a PM obligation",
         "absence MUST NOT block a unit",
     )
     source = source.casefold()
     missing = [phrase.casefold() for phrase in required_phrases if phrase.casefold() not in source]
+    # Q182 U2: the lean surfaces name the dispatcher, not a PM, as the trace owner.
+    if "not a pm obligation" not in source and "not a dispatcher obligation" not in source:
+        missing.append("not a PM obligation | not a dispatcher obligation")
     if missing:
         raise AssertionError(f"PM trace contract is missing: {missing}")
 

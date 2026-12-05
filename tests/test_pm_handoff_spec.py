@@ -395,8 +395,9 @@ class PMHandoffSpecTest(unittest.TestCase):
     def test_planner_dispatches_only_advisors_not_ce_review(self):
         root = Path(__file__).resolve().parents[1]
         odd = ODD_SKILL_PATH.read_text(encoding="utf-8")
-        self.assertIn("The Planner dispatches only the registered post-code `advisor-*` checks", odd)
-        self.assertIn("stays with its existing route owner, the PM or the orchestrator", odd)
+        # Q182 U2: the lean ODD skill dispatches no Planner or advisor seat.
+        self.assertNotIn("Planner", odd)
+        self.assertNotIn("`advisor-*`", odd)
         self.assertNotIn("The Planner runs the required post-code check", odd)
         self.assertNotIn("`ce:review` where it substitutes)", odd)
         tier5 = (root / "roles/tier-5.md").read_text(encoding="utf-8")
@@ -579,7 +580,7 @@ class VerificationBudgetContractTest(unittest.TestCase):
 
     def test_odd_skill_applies_the_budget_and_local_rule(self):
         self.assertIn(BUDGET_HEADING.removeprefix("## "), self.odd_skill)
-        self.assertIn("up to TWO fresh correction writers", self.odd_skill)
+        self.assertIn("up to TWO correction passes by the same writer", self.odd_skill)
         self.assertIn("`FIX_CYCLE_CAP = 2`", self.odd_skill)
         self.assertIn("exactly ONE changed file per writer Task", self.odd_skill)
         self.assertIn("true docs/metadata unit", self.odd_skill)
@@ -597,12 +598,18 @@ class VerificationBudgetContractTest(unittest.TestCase):
         surfaces = {
             "pm-handoff spec": self.spec,
             "WORKFLOW.md": self.workflow,
-            "workflow-odd-secure": self.odd_skill,
             "workflow-systematic": self.systematic_skill,
         }
         for name, text in surfaces.items():
             with self.subTest(surface=name):
                 self.assertEqual(static_diagnostic_errors(text), [])
+        # Q182 U2: the lean ODD skill states the lean first-pass sentence instead.
+        lean = STATIC_DIAGNOSTIC_SENTENCE.replace("FIRST post-code verification", "FIRST verification").replace(
+            "the post-code advisor or `ce:review`, the verifier where the budget owes one, ",
+            "`gentle-ai-verify-lean` or `ce:review`, ",
+        ).replace("Tier 4 Codex spec/result review", "Tier 4 Codex diff review")
+        self.assertIn(lean, self.odd_skill)
+        self.assertNotIn(lean, self.odd_skill.replace("SAME INITIAL candidate", "later candidate"))
         mutated = self.spec.replace("SAME INITIAL candidate", "later candidate", 1)
         self.assertTrue(
             static_diagnostic_errors(mutated),
@@ -782,6 +789,7 @@ class SingleOwningPMSessionTest(unittest.TestCase):
     # owning-PM rule; the PM surfaces keep it until U3 removes the PM seats.
     LEAN_SURFACES = (
         "global-config/prompts/gentle-orchestrator/overlay.md",
+        "global-config/skills/workflow-odd-secure/SKILL.md",
         "opencode.json orchestrator prompt",
     )
     # Surfaces that must STATE the successive-briefs rule (the negative control
@@ -963,7 +971,6 @@ PLANNER_CONTINUITY_SURFACES = (
     "WORKFLOW.md",
     "docs/specs/pm-handoff.md",
     "global-config/skills/pm-handoff/SKILL.md",
-    "global-config/skills/workflow-odd-secure/SKILL.md",
     "planner prompt",
     "pm-odd prompt",
     "pm-systematic prompt",
@@ -999,14 +1006,6 @@ PLANNER_IDENTITY_PINS = (
         "global-config/skills/pm-handoff/SKILL.md",
         "resumes for every successive unit and fix cycle",
     ),
-    (
-        "global-config/skills/workflow-odd-secure/SKILL.md",
-        "recorded by its Task session identity and `task_id`",
-    ),
-    (
-        "global-config/skills/workflow-odd-secure/SKILL.md",
-        "resumes for every successive unit and fix cycle",
-    ),
     ("planner prompt", "resume for every later unit and fix cycle"),
     (
         "pm-odd prompt",
@@ -1027,7 +1026,6 @@ ALL_CHANGE_PHASE_SURFACES = (
     "WORKFLOW.md",
     "docs/specs/pm-handoff.md",
     "global-config/skills/pm-handoff/SKILL.md",
-    "global-config/skills/workflow-odd-secure/SKILL.md",
     "global-config/skills/workflow-systematic/SKILL.md",
     "planner prompt",
     "pm-odd prompt",
@@ -1143,21 +1141,6 @@ PHASE_ORDERING_PINS = PLANNER_PHASE_HOST_PINS + (
         "Gate 2 precedes the commit",
     ),
     (
-        "global-config/skills/workflow-odd-secure/SKILL.md",
-        "before its Gate 1 and before implementation",
-        "pre advice precedes Gate 1",
-    ),
-    (
-        "global-config/skills/workflow-odd-secure/SKILL.md",
-        "before its Gate 2 and commit",
-        "post check precedes Gate 2",
-    ),
-    (
-        "global-config/skills/workflow-odd-secure/SKILL.md",
-        "occurs before the work-unit commit",
-        "Gate 2 precedes the commit",
-    ),
-    (
         "global-config/skills/workflow-systematic/SKILL.md",
         "hosts the mandatory pre-code advice before its Gate 1",
         "pre advice precedes Gate 1",
@@ -1235,10 +1218,6 @@ WAIVER_PINS = (
         "never hosts the change-level pre-code or post-code phase",
     ),
     (
-        "global-config/skills/workflow-odd-secure/SKILL.md",
-        "A standalone true docs/metadata unit inside the actual-diff allowlist takes zero advisor and `gentle-ai-verify` Tasks",
-    ),
-    (
         "global-config/skills/workflow-systematic/SKILL.md",
         "Only a standalone true docs/metadata unit inside the allowlist takes zero advisor and verifier Tasks",
     ),
@@ -1252,10 +1231,6 @@ STANDALONE_ZERO_ADVICE_PINS = (
     (
         "global-config/skills/pm-handoff/SKILL.md",
         "Simple docs get zero pre-advice, zero post-advice",
-    ),
-    (
-        "global-config/skills/workflow-odd-secure/SKILL.md",
-        "zero advisor and `gentle-ai-verify` Tasks",
     ),
     (
         "global-config/skills/workflow-systematic/SKILL.md",
@@ -1389,7 +1364,8 @@ class PlannerContinuityContractTest(unittest.TestCase):
         cls.surfaces, cls.config = planner_contract_surfaces()
 
     def test_continuity_rule_is_pinned_on_seven_surfaces(self):
-        self.assertEqual(len(PLANNER_CONTINUITY_SURFACES), 7)
+        # Q182 U2: the lean ODD skill no longer carries the Planner rule (seven became six).
+        self.assertEqual(len(PLANNER_CONTINUITY_SURFACES), 6)
         self.assertEqual(continuity_errors(self.surfaces), [])
 
     def test_overlay_and_orchestrator_prompt_are_out_of_scope(self):
@@ -1436,7 +1412,7 @@ class PlannerContinuityContractTest(unittest.TestCase):
                 )
 
     def test_change_level_phases_are_pinned_on_every_required_surface(self):
-        self.assertEqual(len(ALL_CHANGE_PHASE_SURFACES), 8)
+        self.assertEqual(len(ALL_CHANGE_PHASE_SURFACES), 7)  # Q182 U2: lean ODD skill left the set
         self.assertEqual(change_phase_errors(self.surfaces), [])
         self.assertEqual(blanket_waiver_errors(self.surfaces), [])
 
