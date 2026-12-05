@@ -338,3 +338,4 @@ D40 direct-route rows (Tier 2 or Codex implementing on the host) write `<class> 
 | 05/12/26 | Q188 plan Codex r2 | ctx_b7d8b0f2c23c | CHANGES REQUIRED (2 blockers, accepted in r4; D43 cap, no r3) |
 | 05/12/26 | Q188 U1 Codex r1 | ctx_d7c9e1e21863 | CHANGES REQUIRED (2 blockers: state-1 pool ranks as expiring; projection drifts without new sample; both accepted) |
 | 05/12/26 | Q188 U1 Codex r2 | ctx_ac881dc47ff6 | APPROVE (d63780a..f1ad3a2) |
+| 05/12/26 | Q188 U2 Codex r1 | ctx_bd12d392f037 | CHANGES REQUIRED (B1 git reads refresh index; B2 wrapper worktree writable: accepted, fix = no-write git forms + tmp-overlay) |

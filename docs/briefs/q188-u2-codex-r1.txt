@@ -1,0 +1,13 @@
+I reviewed Q188 U2 at a205056 against plan r4 without running tests or changing files. I found two write-boundary failures. Tier 2 must close both before production dispatch.
+
+BLOCKER
+- B1 — scripts/antigravity-tier3-hook.py:212–219: The allowed worktree diff can refresh the linked-worktree index after an editor saves a tracked file without changing its contents. Git enables diff.autoRefreshIndex by default, independently of the diff-driver flags. On split-index worktrees, even ls-files updates the shared index timestamp. Keep implement-mode Git reads from writing to the Git directories, and keep draft mode unchanged. Evidence: https://git-scm.com/docs/git-diff/2.48.0.html#Documentation/git-diff.txt-diffautoRefreshIndex and https://github.com/git/git/blob/v2.39.5/read-cache.c#L2258-L2326.
+- B2 — scripts/tier3-run-tests.sh:78–84; scripts/antigravity-tier3-hook.py:62–63, 286–287: The wrapper mounts the live worktree writable and protects only its .git pointer. A test that uses the checkout instead of a temporary fixture can overwrite the host worktree’s .envrc or agent settings. The direct hook denies those same targets. Protect those paths during test runs, including creation when the paths are absent.
+
+NON-BLOCKING
+- tests/test_q186_tier3.py:1713–1731: The socket test proves that the sandbox hides a listener under fixture HOME. It does not verify the deployed Orca socket location.
+
+OUT_OF_SCOPE
+- None.
+
+VERDICT — CHANGES REQUIRED
