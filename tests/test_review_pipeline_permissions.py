@@ -273,7 +273,7 @@ for(const pm of coveragePmAgents){
 }
 console.log(`coverage-group-1-identity: ${coverageCounts[1]} controls passed`);
 
-// Group 2: handoff schemas/unreadable text and the orchestrator contract pointer.
+// Group 2: handoff schemas/unreadable text and the orchestrator writer-brief pointer (Q182 A2).
 for(const needle of ["pm-unit-brief/v1","pm-unit-result/v1"]){
   control(2,()=>{
     const mutated=handoff.split(needle).join("");
@@ -289,15 +289,17 @@ for(const [label,value] of [["empty",""],["nonstring",42]]){
   });
 }
 for(const [label,mutate] of [
-  ["brief-schema-removed",(m)=>{m["gentle-orchestrator"].prompt=m["gentle-orchestrator"].prompt.split("pm-unit-brief/v1").join("")}],
-  ["docs-pointer-removed",(m)=>{m["gentle-orchestrator"].prompt=m["gentle-orchestrator"].prompt.split("docs/specs/pm-handoff.md").join("")}],
+  ["writer-brief-removed",(m)=>{m["gentle-orchestrator"].prompt=m["gentle-orchestrator"].prompt.split("#### Writer unit brief").join("")}],
+  ["lean-verifier-removed",(m)=>{m["gentle-orchestrator"].prompt=m["gentle-orchestrator"].prompt.split("`gentle-ai-verify-lean`").join("")}],
   ["orchestrator-prompt-missing",(m)=>{delete m["gentle-orchestrator"].prompt}],
   ["orchestrator-prompt-nonstring",(m)=>{m["gentle-orchestrator"].prompt=42}],
 ]){
   control(2,()=>{
     const mutated=cloneAgents();
+    assert(orchestratorBriefContractFailures(cloneAgents()).length===0,"real orchestrator writer brief rejected");
     mutate(mutated);
-    const failures=pmIdentityFailures(mutated,handoff);
+    assert(pmIdentityFailures(mutated,handoff).length===0,`${label} leaked into the PM identity check`);
+    const failures=orchestratorBriefContractFailures(mutated);
     assert(failures.length===1&&failures[0]==="ORCHESTRATOR_BRIEF_CONTRACT_POINTER_MISSING",`${label} control not isolated => ${JSON.stringify(failures)}`);
   });
 }
@@ -754,6 +756,7 @@ class ReviewPipelinePermissionTests(unittest.TestCase):
             "hostReviewNewGrantSweepFailures",
             "pmGeneralDispatchFailures",
             "pmIdentityFailures",
+            "orchestratorBriefContractFailures",
             "coordinatorTaskGraphFailures",
             "writerDispatcherFailures",
             "wildcardMatch",

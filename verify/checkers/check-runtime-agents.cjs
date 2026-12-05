@@ -1463,9 +1463,14 @@ function pmIdentityFailures(agents,handoff) {
   }
   if (typeof handoff!=="string" || !handoff) failures.push("PM_HANDOFF_CONTRACT_UNREADABLE")
   else for (const needle of ["pm-unit-brief/v1","pm-unit-result/v1"]) if (!handoff.includes(needle)) failures.push(`PM_HANDOFF_SCHEMA_MISSING: ${needle}`)
-  const orchestratorPrompt=agents?.["gentle-orchestrator"]?.prompt
-  if (typeof orchestratorPrompt!=="string" || !orchestratorPrompt.includes("pm-unit-brief/v1") || !orchestratorPrompt.includes("docs/specs/pm-handoff.md")) failures.push("ORCHESTRATOR_BRIEF_CONTRACT_POINTER_MISSING")
   return failures
+}
+// Q182 U2 (A2): the orchestrator brief contract is the lean writer brief, not the
+// PM brief. The prompt must carry the writer-brief section and name the lean verifier.
+function orchestratorBriefContractFailures(agents) {
+  const prompt=agents?.["gentle-orchestrator"]?.prompt
+  if (typeof prompt!=="string" || !prompt.includes("#### Writer unit brief") || !prompt.includes("`gentle-ai-verify-lean`")) return ["ORCHESTRATOR_BRIEF_CONTRACT_POINTER_MISSING"]
+  return []
 }
 // Q182 U1b writer-dispatcher allowlist (replaces the PM-only writer check). A
 // writer may be granted (allow/ask by exact key, "*" or a matching glob) only by
@@ -1604,6 +1609,7 @@ function retiredAgentPresentFailures(retiredNames,surfaces) {
     catch (error) { fail(`PM_HANDOFF_CONTRACT_UNREADABLE: ${error.message}`) }
   }
   for (const failure of pmIdentityFailures(deployedAgents,handoffText)) fail(failure)
+  for (const failure of orchestratorBriefContractFailures(deployedAgents)) fail(failure)
   for (const failure of coordinatorTaskGraphFailures(deployedAgents)) fail(failure)
   for (const failure of writerDispatcherFailures(deployedAgents)) fail(failure)
   for (const failure of promptBudgetFailures(deployedAgents)) fail(failure)

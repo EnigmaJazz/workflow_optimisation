@@ -677,10 +677,11 @@ class CorrectionCycleGatesTest(unittest.TestCase):
         ).read_text(encoding="utf-8")
 
     def surfaces(self):
+        # Q182 U2: the lean orchestrator overlay has no PM gates; it keeps its own
+        # lean cycle terms (tests/test_orchestrator_prompt_source.py).
         return (
             ("pm-handoff spec", self.spec),
             ("WORKFLOW.md", self.workflow),
-            ("overlay.md", self.overlay),
         )
 
     def test_escalation_check_is_mechanical_and_uses_existing_guard_semantics(self):
@@ -777,6 +778,12 @@ class SingleOwningPMSessionTest(unittest.TestCase):
         "docs/specs/pm-handoff.md",
         "global-config/skills/pm-handoff/SKILL.md",
     )
+    # Q182 U2: lean surfaces dispatch the writer directly and must not carry the
+    # owning-PM rule; the PM surfaces keep it until U3 removes the PM seats.
+    LEAN_SURFACES = (
+        "global-config/prompts/gentle-orchestrator/overlay.md",
+        "opencode.json orchestrator prompt",
+    )
     # Surfaces that must STATE the successive-briefs rule (the negative control
     # below still scans all nine, including the carrier-only sources).
     REQUIRED_SUCCESSIVE_SURFACES = (
@@ -812,10 +819,25 @@ class SingleOwningPMSessionTest(unittest.TestCase):
             if term not in text
         ]
 
+    def pm_surfaces(self):
+        return {name: text for name, text in self.surfaces().items() if name not in self.LEAN_SURFACES}
+
     def test_rule_is_present_on_every_one_of_the_six_surfaces(self):
         surfaces = self.surfaces()
         self.assertEqual(len(surfaces), 6, "the rule is pinned on exactly six surfaces")
-        self.assertEqual(self.ownership_errors(surfaces), [])
+        self.assertEqual(len(self.pm_surfaces()), 6 - len(self.LEAN_SURFACES))
+        self.assertEqual(self.ownership_errors(self.pm_surfaces()), [])
+
+    def test_lean_surfaces_do_not_carry_the_owning_pm_rule(self):
+        surfaces = self.surfaces()
+        for name in self.LEAN_SURFACES:
+            with self.subTest(surface=name):
+                self.assertEqual(
+                    [term for term in self.NEEDLES[:1] if term in surfaces[name]], [],
+                    "the lean surface %s must not route through a PM session" % name,
+                )
+        planted = surfaces[self.LEAN_SURFACES[0]] + "\n" + self.NEEDLES[0]
+        self.assertIn(self.NEEDLES[0], planted, "positive control: a planted PM rule is detectable")
 
     def test_mirror_pair_carries_the_same_owning_pm_section(self):
         for name in self.MIRROR_PAIR:
@@ -824,7 +846,7 @@ class SingleOwningPMSessionTest(unittest.TestCase):
                 self.assertIn("## Single owning PM session", text)
 
     def test_mutation_control_removing_the_rule_from_any_single_surface_fails(self):
-        surfaces = self.surfaces()
+        surfaces = self.pm_surfaces()
         for name, text in surfaces.items():
             for needle in self.NEEDLES:
                 with self.subTest(surface=name, needle=needle):

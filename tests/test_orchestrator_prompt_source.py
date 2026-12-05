@@ -33,7 +33,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "38b11b42ba0cb6237e940b1576869aa55c4afc6887811670c0761475511a69f1"
+CURRENT_PROMPT_SHA256 = "9f7b43b5861919a6f69462930af330f580149fe6f8c7689188a6ce3e796f3027"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -54,7 +54,7 @@ REQUIRED_IDS = (
     "user:secure-odd-protocol",
     "user:review-boundary",
     "user:magic-context",
-    "user:advisory-lifecycle",
+    "user:verification-lifecycle",
     "user:host-tools-relay",
     "user:project-registration",
     "user:shell-environment",
@@ -70,7 +70,7 @@ SIGNATURES = {
     "user:secure-odd-protocol": "### ODD protocol",
     "user:review-boundary": "#### Secure Native Review Boundary (MANDATORY)",
     "user:magic-context": "### Secure Magic Context Contract (MANDATORY)",
-    "user:advisory-lifecycle": "#### Secure Advisory Lifecycle (MANDATORY)",
+    "user:verification-lifecycle": "#### Secure Verification Lifecycle (MANDATORY)",
     "user:host-tools-relay": "### Secure Fixed Host Tools and Review Relay",
     "user:project-registration": "### Secure Project Registration — Pre-Routing Gate",
     "user:shell-environment": "### Interactive Shell Environment",
@@ -83,47 +83,46 @@ FORBIDDEN_RESIDUE = ("engram", "mem_", "ctx_note", "sdd-", "openspec", "/sdd")
 ALLOWED_RESIDUE = ()
 VALID_CLASSIFICATIONS = ("kept", "moved", "split", "superseded-by-base", "removed-by-design")
 STATIC_DIAGNOSTIC_SENTENCE = (
-    "The FIRST post-code verification pass runs on the SAME INITIAL candidate and includes the "
-    "required tests, the post-code advisor or `ce:review`, the verifier where the budget owes one, "
-    "the Tier 4 Codex spec/result review where the unit's budget owes it, and `aft_inspect` or "
-    "applicable static diagnostics for every changed path. All findings join the first correction "
-    "batch. Running diagnostics for the first time only after correction is a process defect."
+    "The FIRST verification pass runs on the SAME INITIAL candidate and includes the "
+    "required tests, `gentle-ai-verify-lean` or `ce:review`, the Tier 4 Codex diff review where "
+    "the unit's budget owes it, and `aft_inspect` or applicable static diagnostics for every "
+    "changed path. All findings join the first correction batch. Running diagnostics for the "
+    "first time only after correction is a process defect."
 )
+# Q182: the lean verification lifecycle (no advice phase, one writer, lean verifier).
 ADVISORY_BUDGET_TERMS = (
-    "Finite verification and advice budget",
+    "Finite verification budget",
     "six existing route classes",
-    "zero pre-advice",
-    "zero post-advice",
-    "one pre-advice phase",
-    "one post-code check",
-    "one independent verifier",
+    "zero `gentle-ai-verify-lean` Tasks",
+    "one `gentle-ai-verify-lean` pass on the installed candidate",
+    "Tier 2 host suite",
+    "Tier 4 Codex",
     "Generated inherits source",
-    "`ce:review` substitutes",
-    "post-code-pair",
+    "never an extra cycle",
     "same-candidate",
     "simple-docs allowlist",
-    "up to TWO fresh correction writers, one per fix cycle",
+    "up to TWO correction passes by the same writer, one per fix cycle",
     "`FIX_CYCLE_CAP = 2`",
-    "Tier 4 Codex",
     "finding IDs",
     "NEEDS_INPUT",
     "BLOCKED",
     "never silently resets",
+    "a revised plan never resets the cap",
     "native correction",
-    "no PM advisor or verifier",
+    "no extra verifier cycle",
     "exactly ONE changed file per writer Task",
     "cloud writers may batch a coherent multi-file unit",
-    "FIRST post-code verification pass",
+    "FIRST verification pass",
     "SAME INITIAL candidate",
     "aft_inspect",
     "first correction batch",
     "process defect",
-    "Mechanical escalation check after each fix-cycle writer",
+    "Mechanical escalation check after each fix cycle",
     "TINY_FIX_DENYLIST_PATH_PATTERNS",
     "no new glob dialect",
     "hasExecutableFileTripwire",
     "expected-vs-unexpected",
-    "Any hit requires a fresh Gate 1",
+    "stops for a revised plan, checked again by Tier 2",
     "Fix-cycle ledger",
     "cycle_no",
     "escalation_check",
@@ -132,12 +131,13 @@ ADVISORY_BUDGET_TERMS = (
     "An empty value is recorded as `none`",
     "`abandoned` or `interrupted`",
     "Intermediate cycle evidence is held in the conversation until the END",
-    "ONE complete ledger through `host_plan_write`",
-    "committed with Gate 2",
+    "the writer appends ONE complete ledger to the tracker",
+    "committed with the work-unit commit",
     "no separate `docs(odd)` commit per cycle",
     "counted per unit and never per finding",
     "Exhaustion applies only after cycle 2",
     "new finding with new finding IDs after cycle 2 also buys no third cycle",
+    "Never dispatch an advice or planning seat for a unit.",
 )
 HOST_TOOL_PROMPT_FRAGMENTS = (
     "may draft plan documents through the ask-gated `host_plan_write` fixed tool",
@@ -148,15 +148,19 @@ HOST_TOOL_PROMPT_FRAGMENTS = (
     "`host_test_run` is not implemented in the current surface and remains inert until the host tool ships",
 )
 
-# Q98 canonical coordinator-selection rule. It must appear exactly once as a
-# standalone, unbulleted physical line in WORKFLOW.md and the overlay, and thus
-# exactly once in the real assembled stdout and the decoded embedded prompt.
+# Q98 canonical coordinator-selection rule, replaced by the Q182 direct
+# writer-dispatch rule. It must appear exactly once as a standalone, unbulleted
+# physical line in WORKFLOW.md and the overlay, and thus exactly once in the real
+# assembled stdout and the decoded embedded prompt.
 CANONICAL_COORDINATOR_RULE = (
-    "Coordinator selection is automatic: dispatch substantial ODD units to `pm-odd` and "
-    "substantial Systematic units to `pm-systematic`; tiny fixes stay direct delegated-writer "
-    "dispatches with no PM, and read-only requests start no coordinator; select by task class "
-    "and the existing substantial-work test, never by whether the user asks for a PM."
+    "Writer dispatch is direct: dispatch each authorized change unit to one writer, "
+    "`gentle-ai-worker` (`frontend-apply` for frontend implementation), send every fix cycle "
+    "to that same writer, then dispatch `gentle-ai-verify-lean`; tiny fixes use the same writer, "
+    "read-only requests start no writer, and no coordinator seat sits between the orchestrator "
+    "and the writer, whatever the user asks."
 )
+# Q182: the retired Q98 PM-selection rule must stay absent from every surface.
+RETIRED_COORDINATOR_RULE_PREFIX = "Coordinator selection is automatic: dispatch substantial ODD units to `pm-odd`"
 
 HEADING_RE = re.compile(r"^#{1,6} ")
 BEGIN_RE = re.compile(r"^<!-- SECURE:BEGIN (?P<attrs>.*) -->$")
@@ -345,6 +349,27 @@ def coordinator_rule_errors(text, surface):
     if count == 0:
         return ["missing coordinator-selection rule in %s" % surface]
     return ["duplicate coordinator-selection rule in %s (count=%d)" % (surface, count)]
+
+
+# Q182 U2: names the lean orchestrator prompt must not send work to. The native
+# review block keeps its unchanged "PM" wording (byte-identical by rule), so the
+# bare word "PM" is not scanned; `host_plan_write` keeps its permission text.
+RETIRED_DISPATCH_RE = re.compile(
+    r"pm-odd|pm-systematic|\bplanner\b|planner-evidence|advisor-|gentle-ai-verify(?!-lean)"
+    r"|host_git_head|host_git_branch|host_task_mark|host_gate_verdict|pm-unit-brief"
+)
+
+
+def retired_dispatch_errors(text, surface):
+    errors = []
+    if RETIRED_COORDINATOR_RULE_PREFIX in text:
+        errors.append("retired coordinator-selection rule in %s" % surface)
+    if surface != "WORKFLOW.md":
+        for line_no, line in enumerate(text.split("\n"), 1):
+            match = RETIRED_DISPATCH_RE.search(line)
+            if match:
+                errors.append("%s:%d names retired %r" % (surface, line_no, match.group(0)))
+    return errors
 
 
 def coordinator_rule_surfaces():
@@ -802,12 +827,12 @@ class OrchestratorPromptSourceTests(unittest.TestCase):
         baseline_payload = baseline_prompt.encode("utf-8")
         print("assembled prompt: sha256=%s bytes=%d lines=%d instruction_line=%d; generated delta bytes=%+d lines=%+d" % (digest, len(payload), payload.count(bytes([10])), instruction_line, len(payload) - len(baseline_payload), payload.count(bytes([10])) - baseline_payload.count(bytes([10]))))
 
-    def test_pm_brief_uses_readable_anchor_without_claiming_committed_tracker_contents(self):
+    def test_unit_anchor_uses_readable_anchor_without_claiming_committed_tracker_contents(self):
         assembled = run_assembler()
         self.assertEqual(assembled.returncode, 0, assembled.stderr)
         for needle in (
-            "exact line count",
-            "exact last-line text",
+            "exact tracker line count",
+            "exact literal last-line text",
             "feature-branch `HEAD` commit SHA",
             "does not establish that the tracker contents are committed",
         ):
@@ -1021,8 +1046,8 @@ class CoordinatorSelectionRuleTests(unittest.TestCase):
                 )
 
     def test_full_sentence_check_rejects_clause_corruption(self):
-        corrupted_phrase = "never by whether the user asks for a PM"
-        mutated_phrase = "sometimes by whether the user asks for a PM"
+        corrupted_phrase = "send every fix cycle to that same writer"
+        mutated_phrase = "send every fix cycle to a new writer"
         for surface, text in coordinator_rule_surfaces().items():
             with self.subTest(surface=surface):
                 corrupted = text.replace(corrupted_phrase, mutated_phrase)
@@ -1051,6 +1076,25 @@ class CoordinatorSelectionRuleTests(unittest.TestCase):
                     any(error.startswith("%s coordinator-selection rule in assembled stdout" % label) for error in errors),
                     "%s rule must be reported: %r" % (label, errors),
                 )
+
+    def test_retired_pm_selection_rule_is_absent_from_every_surface(self):
+        for surface, text in coordinator_rule_surfaces().items():
+            with self.subTest(surface=surface):
+                self.assertEqual(retired_dispatch_errors(text, surface), [])
+        planted = "intro\n" + RETIRED_COORDINATOR_RULE_PREFIX + " and more\n"
+        self.assertTrue(retired_dispatch_errors(planted, "planted"), "positive control: planted rule must fail")
+
+    def test_assembled_prompt_sends_no_work_to_retired_seats_or_tools(self):
+        assembled = run_assembler()
+        self.assertEqual(assembled.returncode, 0, assembled.stderr)
+        self.assertEqual(retired_dispatch_errors(assembled.stdout, "assembled stdout"), [])
+        for planted in ("dispatch `pm-odd`", "use `planner`", "`advisor-spec-pre`", "`gentle-ai-verify`",
+                        "`gentle-ai-verify-routine`", "`host_git_head`", "`host_task_mark`", "`host_gate_verdict_auto`"):
+            with self.subTest(planted=planted):
+                self.assertTrue(retired_dispatch_errors(assembled.stdout + "\n" + planted, "planted"),
+                                "positive control: %r must be detected" % planted)
+        self.assertEqual(retired_dispatch_errors("`gentle-ai-verify-lean` and `gentle-ai-worker`", "negative"), [],
+                         "negative control: the lean verifier and writer names must pass")
 
     def test_assembler_is_deterministic(self):
         first = run_assembler()
@@ -1101,8 +1145,8 @@ class CorrectionCyclePromptSurfaces(unittest.TestCase):
     def test_mutations_remove_each_cycle_gate_family(self):
         assembled = self.assembled()
         for needle in (
-            "Any hit requires a fresh Gate 1 on the revised plan",
-            "ONE complete ledger through `host_plan_write`",
+            "stops for a revised plan, checked again by Tier 2",
+            "the writer appends ONE complete ledger to the tracker",
             "Exhaustion applies only after cycle 2",
         ):
             with self.subTest(needle=needle):

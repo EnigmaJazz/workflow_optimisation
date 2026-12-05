@@ -69,8 +69,11 @@ class PMHandoffSkillTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(assembled.returncode, 0, assembled.stderr)
-        self.assertIn("pm-handoff", assembled.stdout)
-        self.assertIn("docs/specs/pm-handoff.md", assembled.stdout)
+        # Q182 U2: the lean orchestrator dispatches the writer directly and names
+        # no PM handoff contract; the PM prompts keep it until U3.
+        self.assertNotIn("pm-handoff", assembled.stdout)
+        self.assertNotIn("docs/specs/pm-handoff.md", assembled.stdout)
+        self.assertIn("pm-handoff", assembled.stdout + "\n`pm-handoff`", "positive control")
 
 
 if __name__ == "__main__":

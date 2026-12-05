@@ -146,7 +146,7 @@ The one-shot permit is scoped to a Task dispatch whose `description` begins with
 - Work outside a selected route must not create that route's artifacts, attempts, or synthetic phase state.
 - Re-classification is allowed at planning boundaries with user confirmation.
 
-Coordinator selection is automatic: dispatch substantial ODD units to `pm-odd` and substantial Systematic units to `pm-systematic`; tiny fixes stay direct delegated-writer dispatches with no PM, and read-only requests start no coordinator; select by task class and the existing substantial-work test, never by whether the user asks for a PM.
+Writer dispatch is direct: dispatch each authorized change unit to one writer, `gentle-ai-worker` (`frontend-apply` for frontend implementation), send every fix cycle to that same writer, then dispatch `gentle-ai-verify-lean`; tiny fixes use the same writer, read-only requests start no writer, and no coordinator seat sits between the orchestrator and the writer, whatever the user asks.
 
 <!-- workflow:anchor workflow.execution-boundary:begin -->
 ## Orchestrator Execution Boundary

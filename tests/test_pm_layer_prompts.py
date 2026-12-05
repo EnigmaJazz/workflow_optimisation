@@ -3,8 +3,8 @@
 Parses the tracked ``global-config/opencode.json`` and asserts three things on the
 EMBEDDED prompt strings:
 
-- the ``gentle-orchestrator`` prompt names the ``pm-unit-brief/v1`` brief schema
-  and its authoritative contract file ``docs/specs/pm-handoff.md``;
+- the ``gentle-orchestrator`` prompt names the lean writer brief and verifier (Q182 U2)
+  (no longer the PM brief contract file);
 - each live project-manager prompt (``pm-odd``, ``pm-systematic``) teaches the
   read-based line-count/last-line/branch-HEAD anchor and its working-tree limit;
 - each PM prompt names only the DeepSeek-family ``odd-apply``/``gentle-ai-worker``
@@ -38,9 +38,9 @@ ORCHESTRATOR = "gentle-orchestrator"
 # and pm-probe is retired; asserting them here would pin non-existent agents.
 AGENT_NAMES = ("pm-odd", "pm-systematic")
 
-# The orchestrator must name the brief schema tag AND its authoritative contract
-# file, so an orchestrator can build a valid pm-unit-brief/v1 handoff.
-ORCHESTRATOR_NEEDLES = ("pm-unit-brief/v1", "docs/specs/pm-handoff.md")
+# Q182 U2 (A2): the orchestrator dispatches the writer directly, so it names the
+# lean writer brief and the lean verifier instead of the PM brief contract.
+ORCHESTRATOR_NEEDLES = ("#### Writer unit brief", "`gentle-ai-verify-lean`")
 ORCHESTRATOR_FIXED_TOOL_NEEDLES = (
     "ask-gated `host_plan_write`",
     "allow-gated `host_test_run`",
@@ -466,7 +466,7 @@ class PositiveControl(unittest.TestCase):
         data = self._synthetic()
         data["agent"][ORCHESTRATOR]["prompt"] = "orchestrator without the contract tag"
         data["agent"]["pm-odd"]["prompt"] = (
-            PM_ANCHOR_NEEDLES[0] + " " + " ".join(ORCHESTRATOR_NEEDLES)
+            PM_ANCHOR_NEEDLES[0] + " " + PM_SKILL_NEEDLE + " " + " ".join(ORCHESTRATOR_NEEDLES)
         )
         missing = missing_prompt_needles(data)
         self.assertEqual(len(missing), len(ORCHESTRATOR_NEEDLES) + len(PM_ANCHOR_NEEDLES))
