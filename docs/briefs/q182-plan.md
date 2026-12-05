@@ -69,6 +69,12 @@ no prompt asks for them (Opus D5).
 - **R2 blocker (Deploy 1 vs `pm-systematic`).** `pm-systematic` (`opencode.json:2499`) needs the `workflow-systematic` skill, and `cjs:1445-1453,1633-1635` check that. So U2 retires no skill. U2 rewrites the text of `workflow-route` and `workflow-odd-secure` only. U3 retires `workflow-systematic` and `pm-handoff` (verify/55 `retiredWorkflowSkills`, verify/58 rows, `check-prompt-references.py`) in the same commit that removes `pm-odd` and `pm-systematic`. This supersedes the r3 B2 timing.
 - **R2 partial (cleanup named twice).** One place only: the owner removes the live `skills/workflow-systematic` and `skills/pm-handoff` folders at Deploy 2. The U6 row names that step; U2 and U3 do not. Deploy 1 removes no live folder.
 
+## Implementation notes (05/12/26)
+
+- U1a is three commits (U1a-1 PM key gate, U1a-2 PM dispatch concepts, U1a-3 advice and workflow-systematic stages): the full change was 844 lines, 93% deletions.
+- Deferred to U3: `ADAPTER_WORKFLOW_SKILLS` keeps `workflow-systematic` until `pm-systematic` goes; the write-only `.agent` writer (`persistLatestMessageAgent`) and `skill-*` markers go with the PM labels in the guard tests. U5 or U6: `/^advisor-/` in `READ_ONLY_SPECIALIST_PATTERNS`. U6: `odd-apply` in `ODD_SPECIALIST_WRITERS`.
+- Between U1a and U3 a PM dispatch gets only the ordinary stage warnings (warnings, dispatch resolves). Accepted.
+
 ## r3 changes (Codex plan review r1, msg_a9b3c9855b86, `docs/briefs/q182-plan-codex-r1.txt`)
 
 - **B1 (U1b/U3).** The U1b writer-dispatcher allowlist is temporary: `{gentle-orchestrator, pm-odd, pm-systematic}` for the writers, because the PM grants (`opencode.json:2453,2587-2591`) live until U3 and `cjs:1607-1654` checks them. U3 removes the PM entries from that list in the same commit that removes the PM grants and their dependent checks. Final list: `gentle-orchestrator` only (frontend writers also from the frontend lane).
