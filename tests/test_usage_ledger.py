@@ -2062,6 +2062,169 @@ class Route(Case):
         _, rows = self.route()
         self.assertEqual(rows["claude"]["surplus"], 30)
 
+    # ------------------------------------------------------------ Q188 pace term (fixed clock: NOW)
+
+    AG = {**POOLS, "antigravity": {"members": ["antigravity"]}}
+    AG_SUBS = ("opencode-go", "opencode-cc", "openai", "claude", "antigravity")
+
+    @classmethod
+    def at(cls, hours):
+        """ISO time `hours` after NOW: a reset that leaves `hours` in the window."""
+        return (datetime(2026, 12, 4, 12, tzinfo=timezone.utc) + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def cfg_file(self, edit, **kw):
+        cfg = json.loads(Path(self.cfg(**kw)).read_text())
+        edit(cfg)
+        path = self.tmp / "edited.json"
+        path.write_text(json.dumps(cfg))
+        return path
+
+    def test_fresh_reset_is_not_over_pace(self):
+        self.seed("claude", 5, self.at(166))  # 2 h after the reset: 5 * 168 / max(2, 12) = 70
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((rows["claude"]["projected"], rows["claude"]["over_pace"], rows["claude"]["pace_class"]),
+                         (70, False, "steady"))
+        self.db.unlink()  # Claude +1 h pad: hours_left 169 > 168 clamps elapsed at 0
+        self.seed("claude", 5, self.at(169))
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((rows["claude"]["projected"], rows["claude"]["pace_class"]), (70, "steady"))
+        self.db.unlink()  # positive control: without the 12 h floor the same pool is over pace
+        self.seed("claude", 5, self.at(166))
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]}, extra={"min_elapsed_hours": 1})
+        self.assertEqual((rows["claude"]["projected"], rows["claude"]["over_pace"], rows["claude"]["pace_class"]),
+                         (420, True, "rest"))
+
+    def test_claude_26_pct_at_20_h_is_over_pace_and_ranks_after_a_steady_pool(self):
+        pools = {k: self.POOLS[k] for k in ("codex", "claude")}
+        self.seed("claude", 26, self.at(148))  # 26 * 168 / 20 = 218.4 > skip_tier3_at 90
+        self.seed("openai", 50, self.at(60))  # 50 * 168 / 108 = 77.8: steady, less headroom
+        choice, rows = self.route(pools=pools)
+        self.assertAlmostEqual(rows["claude"]["projected"], 218.4)
+        self.assertEqual((rows["claude"]["over_pace"], rows["claude"]["pace_class"]), (True, "rest"))
+        self.assertEqual((choice, self.ranked, rows["codex"]["pace_class"]), ("codex", ["codex", "claude"], "steady"))
+        self.db.unlink()  # positive control: the same use 108 h into the week is on pace and wins on headroom
+        self.seed("claude", 26, self.at(60))
+        self.seed("openai", 50, self.at(60))
+        choice, rows = self.route(pools=pools)
+        self.assertEqual((choice, rows["claude"]["over_pace"], rows["claude"]["pace_class"]), ("claude", False, "steady"))
+
+    def test_05_12_facts_route_implement_to_antigravity(self):
+        self.seed("claude", 26, self.at(148), short=77)
+        self.seed("antigravity", 5.7, self.at(142))
+        self.seed("opencode-go", 98, self.at(406), long="month")  # skip-tier3: ineligible member
+        self.seed("opencode-cc", 54.5, self.at(406), long="month")  # 54.5 * 720 / 314 = 125: over pace
+        choice, rows = self.route(pools=self.AG, subs=self.AG_SUBS, task="implement")
+        self.assertEqual((choice, sorted(rows)), ("antigravity", ["antigravity", "claude", "opencode"]))
+        self.assertEqual(self.ranked, ["antigravity", "opencode", "claude"])
+        self.assertEqual([rows[p]["pace_class"] for p in ("antigravity", "claude", "opencode")],
+                         ["steady", "rest", "rest"])
+        self.assertTrue(rows["claude"]["over_pace"] and rows["opencode"]["over_pace"])
+
+    def test_measured_burn_overrides_pace_toward_caution(self):
+        # pace alone allows expiry (60 * 168 / 148 = 68); the measured burn spends the surplus before reset
+        self.seed("claude", 60, self.R20, first=20)
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((rows["claude"]["over_pace"], rows["claude"]["expiring"], rows["claude"]["pace_class"]),
+                         (False, False, "steady"))
+        self.db.unlink()  # positive control: flat burn, same pace, is expiring
+        self.seed("claude", 60, self.R20)
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((rows["claude"]["expiring"], rows["claude"]["pace_class"]), (True, "expiring"))
+
+    def test_80_pct_at_130_h_with_38_h_left_and_flat_burn_is_not_expiring(self):
+        self.seed("claude", 80, self.at(38))  # Q187 alone: surplus 20 in 38 h; pace 80 * 168 / 130 = 103.4
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((rows["claude"]["surplus"], rows["claude"]["over_pace"]), (20, True))
+        self.assertEqual((rows["claude"]["expiring"], rows["claude"]["pace_class"]), (False, "rest"))
+        self.db.unlink()  # positive control: 60 % at 38 h left is on pace (77.5) and expiring
+        self.seed("claude", 60, self.at(38))
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((rows["claude"]["expiring"], rows["claude"]["pace_class"]), (True, "expiring"))
+
+    def test_weekly_projection_of_95_above_skip_tier3_at_90_is_not_expiring(self):
+        self.seed("claude", 95 * 140 / 168, self.at(28))  # projected 95: <= 100 but over pace
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertAlmostEqual(rows["claude"]["projected"], 95)
+        self.assertEqual((rows["claude"]["over_pace"], rows["claude"]["expiring"], rows["claude"]["pace_class"]),
+                         (True, False, "rest"))
+        self.db.unlink()  # positive control: projected 89 is expiring
+        self.seed("claude", 89 * 140 / 168, self.at(28))
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((rows["claude"]["over_pace"], rows["claude"]["pace_class"]), (False, "expiring"))
+
+    def test_missing_resets_at_gives_pace_unknown_and_rest_without_a_crash(self):
+        pools = {k: self.POOLS[k] for k in ("codex", "claude")}
+        self.put("claude", 10)  # no resets_at: headroom 90
+        self.seed("openai", 50, self.at(60))  # steady, headroom 50
+        choice, rows = self.route(pools=pools)
+        self.assertEqual((rows["claude"]["projected"], rows["claude"]["over_pace"], rows["claude"]["pace_class"]),
+                         (None, None, "rest"))
+        self.assertEqual((choice, self.ranked), ("codex", ["codex", "claude"]))
+        out = self.run_cli("route", "--config", self.cfg(pools=pools), "--now", self.NOW)
+        self.assertEqual([line.split("\t")[7] for line in out.splitlines()[:2]], ["steady:77.8", "rest:unknown"])
+
+    def test_fresh_sample_with_an_elapsed_reset_gives_pace_unknown(self):
+        self.seed("claude", 60, "2026-12-04T09:00:00Z")
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((rows["claude"]["projected"], rows["claude"]["pace_class"]), (None, "rest"))
+
+    def test_mixed_members_take_the_worst_member(self):
+        pools = {"opencode": self.POOLS["opencode"]}
+        self.seed("opencode-cc", 20, self.at(360), long="month")  # 20 * 720 / 360 = 40
+        self.seed("opencode-go", 50, self.at(360), long="month")  # 100: over pace
+        _, rows = self.route(pools=pools)
+        self.assertEqual((rows["opencode"]["projected"], rows["opencode"]["over_pace"], rows["opencode"]["pace_class"]),
+                         (100, True, "rest"))
+        self.db.unlink()  # one member without resets_at: the pool pace is unknown
+        self.seed("opencode-cc", 20, self.at(360), long="month")
+        self.put("opencode-go", 20)
+        _, rows = self.route(pools=pools)
+        self.assertEqual((rows["opencode"]["projected"], rows["opencode"]["pace_class"]), (None, "rest"))
+        self.db.unlink()  # positive control: both members on pace
+        self.seed("opencode-cc", 20, self.at(360), long="month")
+        self.seed("opencode-go", 30, self.at(360), long="month")
+        _, rows = self.route(pools=pools)
+        self.assertEqual((rows["opencode"]["projected"], rows["opencode"]["pace_class"]), (60, "steady"))
+
+    def test_downgrade_state_on_a_short_window_ranks_after_pools_at_state_0(self):
+        def thresholds(cfg):
+            cfg["quota_thresholds"]["openai"]["5h"].update(downgrade_at=85, skip_tier3_at=95)
+        pools = {k: self.POOLS[k] for k in ("codex", "claude")}
+        self.seed("claude", 10, self.at(60), short=75)  # 5h downgrade-model, headroom 25
+        self.seed("openai", 10, self.at(60), short=80)  # 5h state 0 under 85, headroom 20
+        out = json.loads(self.run_cli("route", "--config", self.cfg_file(thresholds, pools=pools), "--now", self.NOW,
+                                      "--json"))
+        self.assertEqual((out["choice"], out["ranked"]), ("codex", ["codex", "claude"]))
+        self.assertEqual([p["pace_class"] for p in out["pools"]], ["steady", "rest"])
+        self.db.unlink()  # positive control: claude at state 0 wins on headroom
+        self.seed("claude", 10, self.at(60), short=65)
+        self.seed("openai", 10, self.at(60), short=80)
+        out = json.loads(self.run_cli("route", "--config", self.cfg_file(thresholds, pools=pools), "--now", self.NOW,
+                                      "--json"))
+        self.assertEqual(out["ranked"], ["claude", "codex"])
+
+    def test_implement_task_pools_and_tie_order(self):
+        for sub in ("antigravity", "openai", "claude", "opencode-go", "opencode-cc"):
+            self.put(sub, 20)
+        choice, rows = self.route(pools=self.AG, subs=self.AG_SUBS, task="implement")
+        self.assertEqual((choice, self.ranked), ("antigravity", ["antigravity", "claude", "opencode"]))
+        self.assertNotIn("codex", rows)
+        for order in (["codex", "claude"], ["antigravity", "nope"]):  # codex is not an implementer
+            self.run_cli("route", "--config", self.cfg(pools=self.AG, subs=self.AG_SUBS,
+                                                      extra={"route_tasks": {"implement": order}}),
+                         "--now", self.NOW, "--task", "implement", expect=3)
+        self.route(pools=self.AG, subs=self.AG_SUBS, task="implement",  # positive control: a legal override loads
+                   extra={"route_tasks": {"implement": ["claude", "antigravity"]}})
+        self.assertEqual(self.ranked, ["claude", "antigravity"])
+
+    def test_min_elapsed_hours_must_be_a_positive_finite_number(self):
+        self.put("claude", 10)
+        for value in (0, -1, "12", True, None, 1e400):
+            bad = self.cfg_file(lambda c: c.update(min_elapsed_hours=value), pools={"claude": self.POOLS["claude"]})
+            self.run_cli("route", "--config", bad, "--now", self.NOW, expect=3)
+        ok = self.cfg_file(lambda c: c.update(min_elapsed_hours=6), pools={"claude": self.POOLS["claude"]})
+        self.assertIn("choice claude", self.run_cli("route", "--config", ok, "--now", self.NOW))
+
     def test_route_tasks_must_be_an_object(self):
         cfg = json.loads(Path(self.cfg()).read_text())
         for value in ("plan", "", [], False, 0, None):
@@ -2204,7 +2367,7 @@ class Route(Case):
         self.put("openai", 50)
         out = self.run_cli("route", "--config", self.cfg(pools={"codex": self.POOLS["codex"]}), "--now", self.NOW)
         lines = out.splitlines()
-        self.assertEqual(lines[0].split("\t")[:3], ["codex", "yes", "50"])
+        self.assertEqual(lines[0].split("\t"), ["codex", "yes", "50", "ok", "no", "-", "-", "rest:unknown"])
         self.assertEqual(lines[-1], "choice codex")
 
     def test_real_config_loads_and_matches_live_v2_and_proxy(self):
@@ -2212,8 +2375,12 @@ class Route(Case):
         pool = json.loads(real.read_text())["route_pools"]["opencode"]
         p = self.run_proc("route", "--config", real, "--now", self.NOW)
         self.assertIn(p.returncode, (0, 2), p.stderr)
-        p = self.run_proc("route", "--task", "plan", "--config", real, "--now", self.NOW)
-        self.assertIn(p.returncode, (0, 2), p.stderr)
+        for task in ("plan", "implement"):
+            p = self.run_proc("route", "--task", task, "--config", real, "--now", self.NOW)
+            self.assertIn(p.returncode, (0, 2), p.stderr)
+        full = json.loads(real.read_text())
+        self.assertEqual((full["route_tasks"]["implement"], full["min_elapsed_hours"]),
+                         (["antigravity", "claude", "opencode"], 12))
         v2 = Path.home() / ".local/share/opencode-v2/config/opencode/opencode.json"
         reg = Path.home() / "opencode-go-proxy-worktrees/live/src/registry.jsonc"
         if not (v2.is_file() and reg.is_file()):

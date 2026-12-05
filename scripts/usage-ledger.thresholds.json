@@ -131,6 +131,11 @@
       "antigravity",
       "codex",
       "claude"
+    ],
+    "implement": [
+      "antigravity",
+      "claude",
+      "opencode"
     ]
   },
   "long_window": {
@@ -144,5 +149,6 @@
     "7d": 48,
     "month": 168
   },
-  "min_surplus": 10
+  "min_surplus": 10,
+  "min_elapsed_hours": 12
 }

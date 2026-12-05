@@ -1214,7 +1214,11 @@ def check(db, a):
 # --------------------------------------------------------------------------- route
 
 ROUTE_POOLS = ("opencode", "codex", "claude", "antigravity")  # the pools a route config may name
-ROUTE_TASKS = {"question": ("opencode", "codex", "claude"), "plan": ("antigravity", "codex", "claude")}
+ROUTE_TASKS = {"question": ("opencode", "codex", "claude"), "plan": ("antigravity", "codex", "claude"),
+               "implement": ("antigravity", "claude", "opencode")}
+ANTIGRAVITY_TASKS = ("plan", "implement")  # antigravity is legal only here; codex never implements
+WINDOW_HOURS = {"5h": 5, "7d": 168, "month": 720}  # fixed window lengths for the pace term (Q188 A3)
+PACE_RANK = {"expiring": 0, "steady": 1, "rest": 2}
 SAME_CYCLE = timedelta(hours=2)  # resets_at values this close belong to one window cycle
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
@@ -1285,26 +1289,61 @@ def long_window_surplus(db, cfg, sub, now):
     return min(headroom, max(0.0, headroom - (latest[2] - old[1]) / gap * hours_left)), hours_left
 
 
+def long_window_pace(db, cfg, sub, now):
+    """(projected, over_pace) from the newest long-window sample itself; None when the pace is unknown.
+
+    projected = used_pct * window_hours / max(window_hours - hours_left, min_elapsed_hours): the use at the
+    reset if the pace so far holds. A reset padded past the window (hours_left > window_hours) meets the floor.
+    Over pace: projected > the window's skip_tier3_at. Unknown: no sample, an expired sample, no or an
+    unparseable resets_at, or a reset that has elapsed.
+    """
+    window = (cfg.get("long_window") or {}).get(sub)
+    t = (cfg.get("quota_thresholds", {}).get(sub) or {}).get(window)
+    latest = latest_sample(db, sub, window, now) if t and window in WINDOW_HOURS else None
+    if not latest or now - latest[0] > timedelta(hours=t["max_age_hours"]) or not latest[3]:
+        return None
+    try:
+        hours_left = (parse_ts(latest[3]) - now).total_seconds() / 3600
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+    if hours_left <= 0:
+        return None
+    span = WINDOW_HOURS[window]
+    projected = latest[2] * span / max(span - hours_left, cfg.get("min_elapsed_hours", 12))
+    return projected, projected > t["skip_tier3_at"]
+
+
 def route_pool(db, cfg, pool, spec, now):
-    """(eligible, headroom, reason, expiring, surplus, hours_left) for one pool."""
+    """Route row for one pool. pace_class (Q188): `expiring` = the Q187 surplus tests, pace known, not over pace
+    and projected <= 100; `steady` = pace known, not over pace, every window of every eligible member at state 0;
+    `rest` = the others. Mixed members take the worst member: any unknown pace is unknown, any over pace is over."""
+    row = {"eligible": False, "headroom": None, "reason": None, "expiring": False, "surplus": None,
+           "hours_left": None, "projected": None, "over_pace": None, "pace_class": None}
     if pool == "opencode" and in_peak(cfg, now):
-        return False, None, "peak hours", False, None, None
+        return {**row, "reason": "peak hours"}
     members = {m: subscription_state(db, cfg, m, now) for m in spec["members"]}
-    ok = {m: v[0] for m, v in members.items() if v and v[1] < 2}
+    ok = {m: v for m, v in members.items() if v and v[1] < 2}
     if not ok:
         why = ", ".join(f"{m} {'unknown' if v is None else STATES[v[1]]}" for m, v in members.items())
-        return False, None, f"no eligible member ({why})", False, None, None
+        return {**row, "reason": f"no eligible member ({why})"}
+    paces = [long_window_pace(db, cfg, m, now) for m in ok]
+    projected, over = (None, None) if None in paces else (max(p for p, _ in paces), any(o for _, o in paces))
+    steady = over is False and all(v[1] == 0 for v in ok.values())
+    row.update(eligible=True, headroom=min(v[0] for v in ok.values()), reason="ok", projected=projected,
+               over_pace=over, pace_class="steady" if steady else "rest")
     longs = [long_window_surplus(db, cfg, m, now) for m in ok]
     if None in longs:
-        return True, min(ok.values()), "ok", False, None, None
-    hours_left = max(x[1] for x in longs)
+        return row
+    row["hours_left"] = max(x[1] for x in longs)
     if any(x[0] is None for x in longs):
-        return True, min(ok.values()), "ok", False, None, hours_left
-    surplus = min(x[0] for x in longs)
+        return row
+    row["surplus"] = min(x[0] for x in longs)
     hours = cfg.get("use_before_reset_hours") or {}
-    expiring = all(x[1] <= hours.get(cfg["long_window"][m], 0) and x[0] >= cfg.get("min_surplus", 10)
-                   for m, x in zip(ok, longs))
-    return True, min(ok.values()), "ok", expiring, surplus, hours_left
+    if over is False and projected <= 100 and all(
+            x[1] <= hours.get(cfg["long_window"][m], 0) and x[0] >= cfg.get("min_surplus", 10)
+            for m, x in zip(ok, longs)):
+        row.update(expiring=True, pace_class="expiring")
+    return row
 
 
 def route(db, a):
@@ -1317,29 +1356,31 @@ def route(db, a):
         die(f"bad config: route_pools allows only {ROUTE_POOLS}, got {sorted(set(pools) - set(ROUTE_POOLS))}")
     if not isinstance(cfg.get("route_tasks", {}), dict):
         die("bad config: route_tasks must map task names to pool lists")
+    floor = cfg.get("min_elapsed_hours", 12)
+    if not finite_number(floor) or floor <= 0:
+        die("bad config: min_elapsed_hours must be a positive finite number")
     tasks = {**ROUTE_TASKS, **cfg.get("route_tasks", {})}
     order = tasks.get(a.task)
     if order is None:
         die(f"unknown task {a.task!r}: use {sorted(tasks)}")
     if not isinstance(order, (list, tuple)) or set(order) - set(ROUTE_POOLS) or (
-            "antigravity" in order and a.task != "plan"):
-        die(f"bad config: route_tasks.{a.task} must list pools from {ROUTE_POOLS}; antigravity only in plan")
-    rows = []
-    for pool in (p for p in order if p in pools):
-        eligible, headroom, reason, expiring, surplus, hours_left = route_pool(db, cfg, pool, pools[pool], now)
-        rows.append({"pool": pool, "eligible": eligible, "headroom": headroom, "reason": reason,
-                     "expiring": expiring, "surplus": surplus, "hours_left": hours_left})
+            "antigravity" in order and a.task not in ANTIGRAVITY_TASKS) or ("codex" in order and a.task == "implement"):
+        die(f"bad config: route_tasks.{a.task} must list pools from {ROUTE_POOLS}; "
+            f"antigravity only in {ANTIGRAVITY_TASKS}; codex never in implement")
+    rows = [{"pool": pool, **route_pool(db, cfg, pool, pools[pool], now)} for pool in order if pool in pools]
     best = [r for r in rows if r["eligible"]]  # rows are in tie order and sorted() is stable
-    ranked = [r["pool"] for r in sorted((r for r in best if r["expiring"]), key=lambda r: (r["hours_left"], -r["surplus"]))
-              + sorted((r for r in best if not r["expiring"]), key=lambda r: -r["headroom"])]
+    ranked = [r["pool"] for r in sorted(best, key=lambda r: (
+        PACE_RANK[r["pace_class"]], *((r["hours_left"], -r["surplus"]) if r["expiring"] else (-r["headroom"], 0))))]
     choice = ranked[0] if ranked else None
     if a.json_out:
         print(json.dumps({"pools": rows, "ranked": ranked, "choice": choice}))
     else:
         f = lambda v: "-" if v is None else f"{v:.15g}"
         for r in rows:
+            pace = "-" if r["pace_class"] is None else \
+                f"{r['pace_class']}:{'unknown' if r['projected'] is None else format(r['projected'], '.1f')}"
             print(f"{r['pool']}\t{'yes' if r['eligible'] else 'no'}\t{f(r['headroom'])}\t{r['reason']}\t"
-                  f"{'yes' if r['expiring'] else 'no'}\t{f(r['surplus'])}\t{f(r['hours_left'])}")
+                  f"{'yes' if r['expiring'] else 'no'}\t{f(r['surplus'])}\t{f(r['hours_left'])}\t{pace}")
         print(f"ranked {','.join(ranked) or 'none'}")
         print(f"choice {choice or 'none'}")
     return 0 if choice else 2
@@ -1625,7 +1666,7 @@ def main(argv=None):
     cmd("check", check, now=None).add_argument("--config", required=True)
     s = cmd("route", route, now=None)
     s.add_argument("--config", required=True)
-    s.add_argument("--task", default="question", help="question (default) or plan")
+    s.add_argument("--task", default="question", help="question (default), plan or implement")
     s.add_argument("--json", action="store_true", dest="json_out")
     s = sub.add_parser("rollup", help="derive usage, quota and coverage for inclusive local days")
     s.set_defaults(fn=rollup)
