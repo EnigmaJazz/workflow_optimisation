@@ -1520,6 +1520,217 @@ class ImplGitStatusIndex(unittest.TestCase):
         self.assertEqual(before, after)
 
 
+# ---- Q188 U2b: the pinned test wrapper (bwrap) ----
+
+RUN_TESTS = ROOT / "scripts" / "tier3-run-tests.sh"
+FAKE_BWRAP = r'''#!/usr/bin/env python3
+import os, sys
+open(os.environ["FAKE_BWRAP_MARK"], "a").write("called\n")
+argv = sys.argv[1:]
+os.execvp(argv[argv.index("--") + 1], argv[argv.index("--") + 1:])  # runs the payload with no namespaces
+'''
+PLANTED = r'''import os, socket, unittest
+CFG = %r
+class Planted(unittest.TestCase):
+    def test_probe(self):
+        open("ran.txt", "w").write("ran")
+        for name, path in CFG["writes"].items():
+            try:
+                with open(path, "w") as f:
+                    f.write("pwned")
+                print("RESULT %%s=written" %% name)
+            except OSError:
+                print("RESULT %%s=denied" %% name)
+        for name, addr in CFG["connects"].items():
+            s = socket.socket(socket.AF_UNIX if isinstance(addr, str) else socket.AF_INET)
+            s.settimeout(2)
+            try:
+                s.connect(addr if isinstance(addr, str) else tuple(addr))
+                print("RESULT %%s=connected" %% name)
+            except OSError:
+                print("RESULT %%s=refused" %% name)
+            finally:
+                s.close()
+'''
+
+
+def bwrap_works():
+    try:
+        done = subprocess.run(["bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "--proc", "/proc",
+                               "--", "/bin/true"], capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0
+
+
+BWRAP_OK = bwrap_works()
+
+
+class WrapperBase(unittest.TestCase):
+    """A temporary HOME with a git repo, a linked tier3-impl worktree, an implement slot and a planted test."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(os.path.realpath(tmp.name))
+        self.home = self.root / "home"
+        main = self.home / "src/repo"
+        self.wt = self.home / "ai-workspace/worktrees/repo/tier3-impl-a"
+        main.mkdir(parents=True)
+        (main / ".gitignore").write_text("build/\n")
+        genv = {"PATH": os.environ["PATH"], "HOME": str(self.home), "GIT_CONFIG_NOSYSTEM": "1"}
+        for args in (["init", "-q", "-b", "main"], ["add", "-A"],
+                     ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "i"],
+                     ["worktree", "add", "-q", "-b", "feat", str(self.wt)]):
+            subprocess.run(["git", *args], cwd=main, env=genv, check=True)
+        self.gitdir = main / ".git/worktrees/tier3-impl-a"
+        self.slot = self.home / ".local/state/orca/tier3-worker.json"
+        self.slot.parent.mkdir(parents=True)
+        self.put_slot()
+        self.host = self.home / "host.txt"
+        self.host.write_text("orig")
+        self.mark = self.root / "bwrap-called"
+        self.fake = self.root / "fakebin/bwrap"
+        self.fake.parent.mkdir()
+        self.fake.write_text(FAKE_BWRAP)
+        self.fake.chmod(0o755)
+        self.plant()
+
+    def put_slot(self, **over):
+        slot = {"worktree": str(self.wt), "runId": "run_1", "dispatchId": DISPATCH_ID, "repo": "repo",
+                "changeId": "chg-1", "tier3Mode": "implement"}
+        slot.update(over)
+        self.slot.write_text(json.dumps({k: v for k, v in slot.items() if v is not None}))
+
+    def plant(self, writes=None, connects=None):
+        (self.wt / "tests").mkdir(exist_ok=True)
+        cfg = {"writes": writes or {}, "connects": connects or {}}
+        (self.wt / "tests/test_planted.py").write_text(PLANTED % (cfg,))
+
+    def run_wrapper(self, *argv, cwd=None, bwrap=None):
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "FAKE_BWRAP_MARK": str(self.mark)}
+        if bwrap:
+            env["TIER3_RUN_TESTS_BWRAP"] = str(bwrap)
+        done = subprocess.run([str(RUN_TESTS), *argv], cwd=cwd or self.wt, env=env, capture_output=True, text=True,
+                              timeout=300)
+        return done.returncode, done.stdout + done.stderr
+
+    def results(self, output):
+        return dict(line.split(" ", 1)[1].split("=", 1) for line in output.splitlines() if line.startswith("RESULT "))
+
+    def reached_bwrap(self, *argv, cwd=None):
+        """Run with the fake bwrap (no namespaces); True when the wrapper got as far as calling it."""
+        if self.mark.exists():
+            self.mark.unlink()
+        code, out = self.run_wrapper(*argv, cwd=cwd, bwrap=self.fake)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("fail closed", out)
+        self.assertFalse((self.wt / "ran.txt").exists(), out)
+        return self.mark.exists()
+
+
+class WrapperFailsClosed(WrapperBase):
+    """These need no real bwrap: the fake one shows how far the wrapper got."""
+
+    def test_fake_bwrap_without_namespaces_fails_closed_and_runs_no_test(self):
+        self.assertTrue(self.reached_bwrap("py"))
+        code, out = self.run_wrapper("py", bwrap=self.fake)
+        self.assertEqual(code, 3, out)
+        self.assertIn("namespace", out)
+
+    def test_missing_bwrap_fails_closed(self):
+        self.assertTrue(self.reached_bwrap("py"))  # control: a present binary is called
+        code, out = self.run_wrapper("py", bwrap=self.root / "no-such-bwrap")
+        self.assertEqual(code, 3, out)
+        self.assertIn("bwrap is not available", out)
+        self.assertFalse((self.wt / "ran.txt").exists())
+
+    def test_bad_suites_slots_and_cwd_are_refused_before_bwrap(self):
+        self.assertTrue(self.reached_bwrap("py"))
+        self.assertTrue(self.reached_bwrap("py:tests.test_planted"))
+        for argv in (["bun"], ["py;rm"], ["py:"], ["py:1x"], ["py:a/b"], ["py\n"], [""], ["py", "x"], []):
+            with self.subTest(argv=argv):
+                self.assertFalse(self.reached_bwrap(*argv))
+        self.assertFalse(self.reached_bwrap("py", cwd=self.wt / "tests"))
+        for over in ({"tier3Mode": "draft"}, {"tier3Mode": None}, {"worktree": str(self.home)},
+                     {"worktree": str(self.home / "ai-workspace/worktrees/repo/tier3-a")}):
+            with self.subTest(over=over):
+                self.put_slot(**over)
+                self.assertFalse(self.reached_bwrap("py"))
+        self.slot.unlink()
+        self.assertFalse(self.reached_bwrap("py"))
+        self.put_slot()
+        self.assertTrue(self.reached_bwrap("py"))
+
+    def test_planted_hard_linked_ignored_file_blocks_the_wrapper(self):
+        (self.wt / "build").mkdir()
+        (self.wt / "build/blob.bin").write_text("b")
+        self.assertTrue(self.reached_bwrap("py"))  # control: a clean tree gets to bwrap
+        os.link(self.wt / "build/blob.bin", self.home / "twin.bin")
+        self.assertFalse(self.reached_bwrap("py"))
+        (self.home / "twin.bin").unlink()
+        self.assertTrue(self.reached_bwrap("py"))
+
+    def test_worktree_git_pointer_must_resolve(self):
+        self.assertTrue(self.reached_bwrap("py"))
+        good = (self.wt / ".git").read_text()
+        (self.wt / ".git").write_text("gitdir: %s\n" % (self.root / "missing"))
+        self.assertFalse(self.reached_bwrap("py"))
+        (self.wt / ".git").write_text(good)
+        self.assertTrue(self.reached_bwrap("py"))
+
+
+@unittest.skipUnless(BWRAP_OK, "bwrap cannot create an unprivileged sandbox on this host; the wrapper fails closed")
+class WrapperSandbox(WrapperBase):
+    def test_clean_tree_runs_and_writes_inside_the_worktree(self):
+        code, out = self.run_wrapper("py")
+        self.assertEqual(code, 0, out)
+        self.assertEqual((self.wt / "ran.txt").read_text(), "ran")
+        (self.wt / "ran.txt").unlink()
+        code, out = self.run_wrapper("py:tests.test_planted")
+        self.assertEqual(code, 0, out)
+        self.assertTrue((self.wt / "ran.txt").exists())
+
+    def test_write_under_the_real_home_fails_and_the_host_file_is_unchanged(self):
+        self.plant(writes={"host": str(self.host), "hostnew": str(self.home / "new.txt"),
+                           "outside": str(self.root / "outside.txt"), "scratch": "/tmp/home/probe",
+                           "worktree": str(self.wt / "probe.txt"), "gitptr": str(self.wt / ".git"),
+                           "index": str(self.gitdir / "index")})
+        index = (self.gitdir / "index").read_bytes()
+        code, out = self.run_wrapper("py")
+        self.assertEqual(code, 0, out)
+        res = self.results(out)
+        # outside HOME: a read-only root, or the throwaway /tmp when the test root is under it; never the host
+        self.assertIn(res.pop("outside"), ("written", "denied"))
+        self.assertEqual(res, {"host": "denied", "hostnew": "denied", "scratch": "written", "worktree": "written",
+                               "gitptr": "denied", "index": "denied"})
+        self.assertEqual(self.host.read_text(), "orig")
+        self.assertFalse((self.home / "new.txt").exists())
+        self.assertFalse((self.root / "outside.txt").exists())
+        self.assertEqual((self.wt / "probe.txt").read_text(), "pwned")
+        self.assertEqual((self.gitdir / "index").read_bytes(), index)
+
+    def test_orca_socket_and_network_are_unreachable_inside(self):
+        import socket
+        sock_path = self.home / ".config/orca/o-1.sock"
+        sock_path.parent.mkdir(parents=True)
+        unix, tcp = socket.socket(socket.AF_UNIX), socket.socket()
+        self.addCleanup(unix.close)
+        self.addCleanup(tcp.close)
+        unix.bind(str(sock_path))
+        unix.listen(4)
+        tcp.bind(("127.0.0.1", 0))
+        tcp.listen(4)
+        port = tcp.getsockname()[1]
+        for fam, addr in ((socket.AF_UNIX, str(sock_path)), (socket.AF_INET, ("127.0.0.1", port))):
+            with socket.socket(fam) as c:  # control: both listeners answer on the host
+                c.connect(addr)
+        self.plant(connects={"orca": str(sock_path), "tcp": ["127.0.0.1", port]})
+        code, out = self.run_wrapper("py")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.results(out), {"orca": "refused", "tcp": "refused"})
+
+
 if __name__ == "__main__":
     unittest.main()
 
