@@ -33,7 +33,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "9f7b43b5861919a6f69462930af330f580149fe6f8c7689188a6ce3e796f3027"
+CURRENT_PROMPT_SHA256 = "355ea9f7d56c0fbf4f9b8d8ef0f5c1d3e5b50be5e195e861f45b10730f087447"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -70,7 +70,7 @@ SIGNATURES = {
     "user:secure-odd-protocol": "### ODD protocol",
     "user:review-boundary": "#### Secure Native Review Boundary (MANDATORY)",
     "user:magic-context": "### Secure Magic Context Contract (MANDATORY)",
-    "user:verification-lifecycle": "#### Secure Verification Lifecycle (MANDATORY)",
+    "user:verification-lifecycle": "#### Secure Advisory Lifecycle (MANDATORY)",  # heading pinned by check-runtime-agents.cjs v3Required
     "user:host-tools-relay": "### Secure Fixed Host Tools and Review Relay",
     "user:project-registration": "### Secure Project Registration — Pre-Routing Gate",
     "user:shell-environment": "### Interactive Shell Environment",

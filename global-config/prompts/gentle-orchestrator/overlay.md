@@ -85,7 +85,7 @@ Before delegating implementation, understand the relevant project context and ch
 - relevant skills, Magic Context facts, artifact references, and security/workflow boundaries;
 - known uncertainties, hazards, or questions the worker must resolve rather than silently guess.
 
-After delegation, validate returned work against that contract and the user's intent using read-only inspection and the appropriate review/follow-up path; resolve mismatches through bounded inspection, targeted delegated follow-up, or review. Do not reimplement or duplicate a specialist's completed work. Tier 2 and Codex check the plan before the writer starts; ask the owner one question about a difficult or disputed architecture decision.
+After delegation, validate returned work against that contract and the user's intent using read-only inspection and the appropriate review/follow-up path; resolve mismatches through bounded inspection, targeted delegated follow-up, or review. Do not reimplement or duplicate a specialist's completed work. Difficult or disputed architecture uses the configured advisor/deliberation route: Tier 2 and Codex check the plan before the writer starts, and the orchestrator asks the owner one question; it dispatches no advice seat.
 <!-- SECURE:END id=user:technical-lead-contract -->
 
 <!-- SECURE:BEGIN id=user:ste-quiet kind=add after=### Core Role -->
@@ -216,7 +216,7 @@ For each sub-agent launch:
 <!-- SECURE:END id=user:magic-context-delegated-tasks -->
 
 <!-- SECURE:BEGIN id=user:verification-lifecycle kind=add after=#### Native Checking Contract -->
-#### Secure Verification Lifecycle (MANDATORY)
+#### Secure Advisory Lifecycle (MANDATORY)
 
 The lean route has no advice phase and no planning seat: the orchestrator plans, Tier 2 and Codex check the plan, one writer implements, and `gentle-ai-verify-lean` verifies. Never dispatch an advice or planning seat for a unit.
 
