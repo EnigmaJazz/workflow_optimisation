@@ -73,6 +73,9 @@ def read_slot():
     if ok:  # Q188: an absent tier3Mode is draft; implement and draft each need their own worktree namespace
         mode, impl_wt = slot.get("tier3Mode", "draft"), os.path.basename(slot["worktree"]).startswith("tier3-impl-")
         ok = (mode == "draft" and not impl_wt) or (mode == "implement" and impl_wt)
+        if ok and "tier3Probe" in slot:  # the U4 probe record: true, implement, a tier3-impl-u4probe-* worktree
+            ok = (slot["tier3Probe"] is True and mode == "implement"
+                  and os.path.basename(slot["worktree"]).startswith("tier3-impl-u4probe-"))
     return slot if ok else None
 
 

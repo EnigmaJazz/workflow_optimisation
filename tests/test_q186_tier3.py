@@ -1789,6 +1789,10 @@ class ReleaseSlotMode(FakeOrcaBase):
     def test_slot_mode_is_validated_before_the_slot_is_cleared(self):
         cases = (({}, True), ({"tier3Mode": "draft"}, True),
                  ({"tier3Mode": "implement", "worktree": "/x/tier3-impl-a"}, True),
+                 ({"tier3Mode": "implement", "worktree": "/x/tier3-impl-u4probe-a", "tier3Probe": True}, True),
+                 ({"tier3Mode": "implement", "worktree": "/x/tier3-impl-a", "tier3Probe": True}, False),
+                 ({"tier3Mode": "implement", "worktree": "/x/tier3-impl-u4probe-a", "tier3Probe": "yes"}, False),
+                 ({"tier3Probe": True}, False),
                  ({"tier3Mode": "bogus"}, False), ({"tier3Mode": 1}, False),
                  ({"tier3Mode": "implement"}, False), ({"tier3Mode": "draft", "worktree": "/x/tier3-impl-a"}, False))
         for over, cleared in cases:
@@ -1917,6 +1921,30 @@ class DispatchImpl(DispatchBase):
         self.assertIn("link", done.stderr)
         (self.home / "twin.bin").unlink()
         self.ok(*self.IARGS)
+
+    def test_u4_probe_flag_takes_only_a_u4probe_worktree_and_records_it(self):
+        probe = self.add_wt("tier3-impl-u4probe-a", "feat/q-probe")
+        pargs = [a for a in self.IARGS if a != "--tier3-impl-live"] + ["--tier3-impl-probe"]
+        done = self.dispatch(*pargs, wt=probe)  # control: the probe path passes the gate
+        self.assertEqual(done.returncode, 0, done.stderr)
+        seen = json.loads(json.loads((self.home / "orca.log.slot").read_text().splitlines()[0]))
+        self.assertEqual(seen["tier3Probe"], True)
+        self.assertEqual(seen["tier3Mode"], "implement")
+        self.assertEqual(self.slot()["tier3Probe"], True)
+        self.slot_path.unlink()
+        self.refused(*pargs, wt=self.iwt, why="probe flag on a production worktree")
+        self.refused(*self.IARGS, wt=probe, why="live flag on a u4probe worktree")
+        self.refused(*self.IARGS, "--tier3-impl-probe", wt=probe, why="both flags")
+        self.refused(*self.IARGS, "--tier3-impl-probe", wt=self.iwt, why="both flags")
+        self.refused(*pargs, "--tier3-impl-probe", wt=probe, why="repeated probe flag")
+        draft = [a for a in self.ARGS] + ["--tier3-impl-probe"]
+        self.refused(*draft, why="probe flag without implement mode")
+        plain = self.home / "plain"
+        plain.mkdir()
+        subprocess.run(["git", "init", "-q", str(plain)], check=True)
+        self.refused("--agent", "codex", "--spec", "X", "--run", "run_x", "--tier3-impl-probe", wt=plain)
+        self.ok(*self.IARGS)  # control: production launch with the live flag
+        self.ok(*pargs, wt=probe)
 
     def test_split_index_worktree_is_refused(self):
         # A split index makes every index read touch sharedindex.* in the gitdir (Codex U2 r1 B1).

@@ -15,7 +15,9 @@
 # ~/ai-workspace/worktrees/<repo>/tier3-impl-<name> worktree on a feature branch. It needs `--tier3-impl-live`,
 # which Tier 2 passes only after the U4 probe passed and the owner confirmed (roles/tier-2.md). It prepends
 # roles/tier-3-implementer.md, writes `tier3Mode: implement` in the slot, refuses a multiply linked file and
-# checks the pinned test wrapper with the hook, before and after the launch.
+# checks the pinned test wrapper with the hook, before and after the launch. `--tier3-impl-probe` (exclusive with
+# `--tier3-impl-live`) is the owner-authorized U4 probe path: it takes only a tier3-impl-u4probe-<name> worktree and
+# records `tier3Probe: true` in the slot; it never enables production.
 set -eu
 dir=${1:?usage: dispatch-worker.sh <worktree-dir> <worker-start args...>}
 shift
@@ -35,12 +37,12 @@ for a in "$@"; do
   [ "$prev" = "--terminal" ] && terminal=$a
   [ "$prev" = "--run" ] && run=$a
   [ "$a" = "--change-id" ] && [ "$prev" != "--spec" ] && change_id_flag=1
-  case $a in --tier3-mode|--tier3-impl-live) [ "$prev" != "--spec" ] && change_id_flag=1 ;; esac
+  case $a in --tier3-mode|--tier3-impl-live|--tier3-impl-probe) [ "$prev" != "--spec" ] && change_id_flag=1 ;; esac
   [ "$prev" = "--tier3-mode" ] && tier3_mode=$a
   prev=$a
 done
 if [ "$agent" != "antigravity" ] && [ "$change_id_flag" = 1 ]; then
-  echo "dispatch-worker: --change-id, --tier3-mode and --tier3-impl-live are only for --agent antigravity" >&2
+  echo "dispatch-worker: --change-id, --tier3-mode, --tier3-impl-live and --tier3-impl-probe are only for --agent antigravity" >&2
   exit 2
 fi
 
@@ -114,13 +116,14 @@ def git(d, *a):
 
 def prepare(d, outfile, argv):
     keep, brief, cid, base, model, seen = [], None, None, None, False, set()
-    mode, live = "draft", False
+    mode, live, probe = "draft", False, False
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a == "--tier3-impl-live":
-            if live: refuse("repeated argument " + a)
-            live = True
+        if a in ("--tier3-impl-live", "--tier3-impl-probe"):
+            if a in seen: refuse("repeated argument " + a)
+            seen.add(a)
+            live, probe = live or a == "--tier3-impl-live", probe or a == "--tier3-impl-probe"
             i += 1
             continue
         if "dangerously-skip-permissions" in a: refuse("--dangerously-skip-permissions is not allowed")
@@ -159,17 +162,24 @@ def prepare(d, outfile, argv):
     if not (cid and ID.match(cid)): refuse("--change-id must match [A-Za-z0-9][A-Za-z0-9._-]*")
     if not (brief and brief.strip()): refuse("a nonempty brief is required")
     if mode not in ("draft", "implement"): refuse("--tier3-mode must be draft or implement")
-    if live and mode != "implement": refuse("--tier3-impl-live is only for --tier3-mode implement")
-    if mode == "implement" and not live:
+    if (live or probe) and mode != "implement":
+        refuse("--tier3-impl-live and --tier3-impl-probe are only for --tier3-mode implement")
+    if live and probe: refuse("--tier3-impl-live and --tier3-impl-probe are mutually exclusive")
+    if mode == "implement" and not (live or probe):
         refuse("implement dispatch stays off until the U4 probe passes and the owner confirms; "
                "only then does Tier 2 pass --tier3-impl-live (roles/tier-2.md)")
-    name_re = r"^tier3-impl-[A-Za-z0-9._-]+\Z" if mode == "implement" else r"^tier3-(?!impl-)[A-Za-z0-9._-]+\Z"
+    if probe:  # the owner-authorized U4 probe: only a tier3-impl-u4probe-<name> worktree
+        name_re = r"^tier3-impl-u4probe-[A-Za-z0-9._-]+\Z"
+    elif mode == "implement":  # production never takes a probe worktree
+        name_re = r"^tier3-impl-(?!u4probe-)[A-Za-z0-9._-]+\Z"
+    else:
+        name_re = r"^tier3-(?!impl-)[A-Za-z0-9._-]+\Z"
     home = os.path.realpath(HOME)
     parts = os.path.relpath(d, os.path.join(home, "ai-workspace", "worktrees")).split(os.sep) if d.startswith(home + os.sep) else []
     if (not os.path.isabs(d) or os.path.realpath(d) != d or len(parts) != 2 or not ID.match(parts[0])
             or not re.match(name_re, parts[1]) or parts[0] == ".."):
         refuse("checkout must be the canonical ~/ai-workspace/worktrees/<repo>/%s<name>"
-               % ("tier3-impl-" if mode == "implement" else "tier3-"))
+               % ("tier3-impl-u4probe-" if probe else "tier3-impl-<not u4probe-> " if mode == "implement" else "tier3-"))
     repo = parts[0]
     if os.path.realpath(git(d, "rev-parse", "--show-toplevel") or "/nonexistent") != d: refuse("checkout is not a git root")
     if not (base and re.match(r"^[0-9a-f]{40}\Z", base)): refuse("--base-commit <full sha> is required")
@@ -199,6 +209,7 @@ def prepare(d, outfile, argv):
                "(Orca may have rewritten hooks.json); refusing to start")
     slot = {"worktree": d, "runId": run, "dispatchId": None, "repo": repo, "changeId": cid}
     if mode == "implement": slot["tier3Mode"] = "implement"
+    if probe: slot["tier3Probe"] = True
     if not rsw.reserve(slot):
         refuse("a Tier 3 slot already exists; settle and release that worker first", 11)
     if mode == "implement":
