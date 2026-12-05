@@ -8,6 +8,12 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "codegraph-ensure.sh"
+# These tests make their checkout below HOME. codegraph-ensure.sh skips /tmp and /var/tmp by design, so when
+# HOME itself is there (the Tier 3 test sandbox sets HOME=/tmp/home) they cannot see an initialisation.
+_HOME = os.path.realpath(os.path.expanduser("~"))
+NEEDS_HOME_OUTSIDE_TMP = unittest.skipIf(
+    any(_HOME == t or _HOME.startswith(t + "/") for t in ("/tmp", "/var/tmp")),
+    "HOME is below /tmp or /var/tmp, which codegraph-ensure.sh skips by design")
 
 
 class Ensure(unittest.TestCase):
@@ -34,6 +40,7 @@ class Ensure(unittest.TestCase):
     def calls_made(self):
         return self.calls.read_text().splitlines() if self.calls.exists() else []
 
+    @NEEDS_HOME_OUTSIDE_TMP
     def test_initialises_a_missing_index_once(self):
         first = self.run_ensure(self.repo)
         self.assertEqual(first.returncode, 0)
@@ -43,6 +50,7 @@ class Ensure(unittest.TestCase):
         self.assertIn("present", second.stdout)
         self.assertEqual(len(self.calls_made()), 1)
 
+    @NEEDS_HOME_OUTSIDE_TMP
     def test_subdirectory_resolves_to_the_checkout_root(self):
         sub = self.repo / "a" / "b"
         sub.mkdir(parents=True)
@@ -64,6 +72,7 @@ class Ensure(unittest.TestCase):
         self.assertEqual(self.calls_made(), [])
         self.assertFalse((Path(self.tmp.name) / ".codegraph").exists())
 
+    @NEEDS_HOME_OUTSIDE_TMP
     def test_reports_failure_when_init_creates_nothing(self):
         (self.bin / "gentle-ai").write_text("#!/usr/bin/env bash\nexit 0\n")
         result = self.run_ensure(self.repo)
