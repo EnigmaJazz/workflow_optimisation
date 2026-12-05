@@ -1064,7 +1064,8 @@ contract and the guard's writing-specialist block that forces the `pm-odd` hop t
 `workflow-*` route skills, orchestrator and `pm-odd` prompts, routing-guard `ROUTE_STAGES` and the
 tests that pin the current flow, so the deployed workflow selects lean without a brief. Prerequisite:
 evidence from lean units run under the cheap step (Q180 was one plan round and two diff rounds).
-Threat model: to be set at plan time (D41). Risk: high (guard and route contract). Status: QUEUED.
+Threat model: to be set at plan time (D41). Risk: high (guard and route contract). Status: PLANNING (05/12/26).
+Owner 05/12/26: lean route judged a success (evidence `docs/briefs/q182-lean-evidence.md`); scope: the orchestrator dispatches the apply/writer agents directly; remove the PM layer, the planner and the advisor seats that the lean route no longer uses. Native review stays.
 Owner 05/12/26: use the lean verifier (`gentle-ai-verify-lean`, `opencode-go/glm-5.3-flash`) and stop the Codex-quota spend of `gentle-ai-verify` (`openai/gpt-6.2-sol`). Until this item lands, Tier 2 briefs name `gentle-ai-verify-lean`; this item makes it the deployed default and retires or re-models the Sol seat (test `tests/test_spec_advisor_seats.py:108` pins Sol today).
 
 Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q17, Q18, Q19, Q20, Q28, Q56, Q57, Q60, Q61, Q71, Q72, Q74, Q75, Q77, Q80, Q81, Q82, Q83, Q84, Q91, Q113, Q127, Q129, Q130, Q144. Re-read each when planning; keep only what survives the lean route.
