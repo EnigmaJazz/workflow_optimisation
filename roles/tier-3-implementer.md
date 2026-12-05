@@ -1,4 +1,4 @@
-version: 2
+version: 3
 
 # Tier 3 implementer: Antigravity, one implementation unit (Q188)
 
@@ -43,7 +43,8 @@ shell expansion or wrappers.
   `git status`, plain `git diff` and `git ls-files` are denied.
 - The test command from the brief's "Dispatch" block: the absolute tracker path of `tier3-run-tests.sh`,
   then `py` (the whole `tests/` suite) or `py:<module>` (one module). It runs the tests in a sandbox
-  without network or HOME. A test that needs either fails or skips there; say so in the report.
+  without network or HOME. A test that needs either fails or skips there; say so in the report. Writes made
+  by tests stay in the sandbox and never reach the worktree: change files only with the edit tools.
 - `orca orchestration ask --from HANDLE --question TEXT`
 - `orca orchestration send --from HANDLE --type worker_done --subject TEXT --body TEXT --task-id TASK
   --dispatch-id DISPATCH --outcome succeeded|failed` (no `--report-path`)

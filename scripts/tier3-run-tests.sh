@@ -7,8 +7,10 @@
 #
 # The worktree comes from the implement-mode slot ~/.local/state/orca/tier3-worker.json, never from argv.
 # The tests run under bwrap: every namespace unshared (user and net checked inside), root read-only, HOME
-# hidden by a read-only tmpfs, /tmp and /run fresh tmpfs, the git dirs read-only, and only the worktree
-# writable. Inside, HOME is /tmp/home and TMPDIR is /tmp. Every check that cannot pass fails closed:
+# hidden by a read-only tmpfs, /tmp and /run fresh tmpfs, and the git dirs read-only. The worktree is a tmpfs
+# overlay (Codex U2 r1 B2): tests see the tree and can write to it, but no write reaches the host worktree,
+# so a test cannot change .envrc, agent settings or tracked files there. The implementer edits files only with
+# its edit tools. Inside, HOME is /tmp/home and TMPDIR is /tmp. Every check that cannot pass fails closed:
 #   exit 2  refused before bwrap (usage, slot, cwd, git pointer, hard link, scan error)
 #   exit 3  the sandbox could not be made or verified (bwrap missing or failed, namespace or mount check)
 #   other   the exit status of the test run (124 on timeout)
@@ -81,7 +83,7 @@ args=(--unshare-all --die-with-parent --new-session --cap-drop ALL --clearenv
       --ro-bind / / --tmpfs /run --tmpfs /tmp --dir /tmp/home --dev /dev --proc /proc
       --tmpfs "$home" --ro-bind "$common" "$common")
 case $gitdir/ in "$common"/*) ;; *) args+=(--ro-bind "$gitdir" "$gitdir") ;; esac
-args+=(--bind "$wt" "$wt" --ro-bind "$wt/.git" "$wt/.git" --remount-ro "$home" --chdir "$wt")
+args+=(--overlay-src "$wt" --tmp-overlay "$wt" --ro-bind "$wt/.git" "$wt/.git" --remount-ro "$home" --chdir "$wt")
 
 # Inside: the user and net namespaces differ from the host's, and the hidden HOME is read-only.
 inner='u=$(readlink /proc/self/ns/user) && n=$(readlink /proc/self/ns/net) && [ "$u" != "$1" ] && [ "$n" != "$2" ] \

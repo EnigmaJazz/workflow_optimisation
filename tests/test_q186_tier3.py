@@ -1559,10 +1559,12 @@ class Planted(unittest.TestCase):
     def test_probe(self):
         open("ran.txt", "w").write("ran")
         for name, path in CFG["writes"].items():
-            try:
+            try:  # "written" only when the test reads its own write back
+                os.makedirs(os.path.dirname(path), exist_ok=True)
                 with open(path, "w") as f:
                     f.write("pwned")
-                print("RESULT %%s=written" %% name)
+                with open(path) as f:
+                    print("RESULT %%s=%%s" %% (name, "written" if f.read() == "pwned" else "lost"))
             except OSError:
                 print("RESULT %%s=denied" %% name)
         for name, addr in CFG["connects"].items():
@@ -1662,6 +1664,16 @@ class WrapperFailsClosed(WrapperBase):
         self.assertEqual(code, 3, out)
         self.assertIn("namespace", out)
 
+    def test_a_failed_bwrap_mount_fails_closed_with_exit_3(self):
+        self.assertTrue(self.reached_bwrap("py"))  # control: the fake bwrap is called
+        broken = self.root / "fakebin/bwrap-mount-fails"
+        broken.write_text("#!/bin/sh\necho 'bwrap: Can\'t mount overlay on /x: Invalid argument' >&2\nexit 1\n")
+        broken.chmod(0o755)
+        code, out = self.run_wrapper("py", bwrap=broken)
+        self.assertEqual(code, 3, out)
+        self.assertIn("fail closed", out)
+        self.assertFalse((self.wt / "ran.txt").exists())
+
     def test_missing_bwrap_fails_closed(self):
         self.assertTrue(self.reached_bwrap("py"))  # control: a present binary is called
         code, out = self.run_wrapper("py", bwrap=self.root / "no-such-bwrap")
@@ -1706,14 +1718,27 @@ class WrapperFailsClosed(WrapperBase):
 
 @unittest.skipUnless(BWRAP_OK, "bwrap cannot create an unprivileged sandbox on this host; the wrapper fails closed")
 class WrapperSandbox(WrapperBase):
-    def test_clean_tree_runs_and_writes_inside_the_worktree(self):
+    def test_clean_tree_runs_and_its_worktree_writes_stay_off_the_host(self):
+        self.plant(writes={"own": str(self.wt / "own.txt")})
+        for suite in ("py", "py:tests.test_planted"):
+            with self.subTest(suite=suite):
+                code, out = self.run_wrapper(suite)
+                self.assertEqual(code, 0, out)
+                self.assertEqual(self.results(out), {"own": "written"})  # control: the test sees its own write
+                self.assertFalse((self.wt / "ran.txt").exists())
+                self.assertFalse((self.wt / "own.txt").exists())
+
+    def test_agent_config_and_tracked_files_in_the_worktree_stay_unchanged_on_the_host(self):
+        (self.wt / ".envrc").write_text("orig")
+        tracked = (self.wt / ".gitignore").read_text()
+        self.plant(writes={"envrc": str(self.wt / ".envrc"), "gemini": str(self.wt / ".gemini/settings.json"),
+                           "tracked": str(self.wt / ".gitignore")})
         code, out = self.run_wrapper("py")
         self.assertEqual(code, 0, out)
-        self.assertEqual((self.wt / "ran.txt").read_text(), "ran")
-        (self.wt / "ran.txt").unlink()
-        code, out = self.run_wrapper("py:tests.test_planted")
-        self.assertEqual(code, 0, out)
-        self.assertTrue((self.wt / "ran.txt").exists())
+        self.assertEqual(self.results(out), {"envrc": "written", "gemini": "written", "tracked": "written"})
+        self.assertEqual((self.wt / ".envrc").read_text(), "orig")
+        self.assertFalse((self.wt / ".gemini").exists())
+        self.assertEqual((self.wt / ".gitignore").read_text(), tracked)
 
     def test_write_under_the_real_home_fails_and_the_host_file_is_unchanged(self):
         self.plant(writes={"host": str(self.host), "hostnew": str(self.home / "new.txt"),
@@ -1731,7 +1756,7 @@ class WrapperSandbox(WrapperBase):
         self.assertEqual(self.host.read_text(), "orig")
         self.assertFalse((self.home / "new.txt").exists())
         self.assertFalse((self.root / "outside.txt").exists())
-        self.assertEqual((self.wt / "probe.txt").read_text(), "pwned")
+        self.assertFalse((self.wt / "probe.txt").exists())  # the worktree is an overlay: writes stay inside
         self.assertEqual((self.gitdir / "index").read_bytes(), index)
 
     def test_orca_socket_and_network_are_unreachable_inside(self):
