@@ -42,7 +42,7 @@ WRITE_KEYS = {"Path", "Content", "TargetFile", "CodeContent", "Overwrite", "Empt
 EXPLORER_KEYS = {"TypeName", "Model", "Prompt", "Task", "Description", "toolSummary"}
 CWD_KEYS = ("Cwd", "cwd", "WorkingDirectory", "workdir")
 BG_KEYS = ("Background", "IsBackground", "RunInBackground")
-COMMAND_KEYS = {"CommandLine", "WaitMsBeforeAsync", "toolSummary", *CWD_KEYS, *BG_KEYS}
+COMMAND_KEYS = {"CommandLine", "WaitMsBeforeAsync", "NotificationTimeoutSeconds", "toolSummary", *CWD_KEYS, *BG_KEYS}
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 HANDLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]*\Z")
 DISPATCH_RE = re.compile(r"^ctx_[A-Za-z0-9]+\Z")
@@ -184,9 +184,10 @@ def check_command(sc, args, mode, impl=False):
             raise Deny("working-directory override is not the registered worktree")
     if any(args.get(k) for k in BG_KEYS):
         raise Deny("background execution is not allowed")
-    wait = args.get("WaitMsBeforeAsync")
-    if "WaitMsBeforeAsync" in args and (isinstance(wait, bool) or not isinstance(wait, int) or wait < 0):
-        raise Deny("WaitMsBeforeAsync is not a non-negative integer")
+    for k in ("WaitMsBeforeAsync", "NotificationTimeoutSeconds"):
+        v = args.get(k)
+        if k in args and (isinstance(v, bool) or not isinstance(v, int) or v < 0):
+            raise Deny("%s is not a non-negative integer" % k)
     if "toolSummary" in args and not isinstance(args["toolSummary"], str):
         raise Deny("toolSummary is not a string")
     t = tokenize(args.get("CommandLine"))
