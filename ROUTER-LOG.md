@@ -334,3 +334,4 @@ D40 direct-route rows (Tier 2 or Codex implementing on the host) write `<class> 
 | 05/12/26 | q182-lean-default | Tier 4 codex gpt-6.2-sol | ctx_4257e263aa11 | U1b fix recheck r2 (2364036..029bc4f) |
 | 05/12/26 | q182-lean-default | Tier 4 codex gpt-6.2-sol | see STATE | U2 fix recheck r2 (d95a82c) |
 | 05/12/26 | q188-route-impl | Tier 3 antigravity gemini-pro-orchestrator-neon | ctx_159be7d040a9 | independent plan draft, ~/orca/plan-drafts/workflow_optimisation/q188-route-impl.md |
+| 05/12/26 | q188-route-impl | Tier 4 codex gpt-6.2-sol | ctx_8d9052914903 | Q188 plan r2 review r1 |
