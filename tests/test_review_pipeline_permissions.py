@@ -74,6 +74,7 @@ HOST_TOOL_FUNCTION_NAMES = (
     "hostTestRunGrantSweepFailures",
     "hostPlanWriteGrantSweepFailures",
     "hostToolPromptFailures",
+    "plannerHandoffFailures",
 )
 
 
@@ -755,23 +756,14 @@ class HostFixedToolPermissionTests(unittest.TestCase):
         ]
         for name, tools in maps:
             self.assertNotIn(HOST_TEST_RUN, tools)
-            if name == "planner":
-                self.assertIs(tools.get(HOST_PLAN_WRITE), True)
-                self.assertIs(tools.get("host_gate_verdict"), True)
-                self.assertIs(tools.get("host_task_mark"), False)
-            elif name == "planner-evidence":
-                self.assertIs(tools.get(HOST_PLAN_WRITE), False)
-                self.assertIs(tools.get("host_gate_verdict"), False)
-                self.assertIs(tools.get("host_task_mark"), False)
-            else:
-                self.assertNotIn(HOST_PLAN_WRITE, tools)
+            self.assertNotIn(HOST_PLAN_WRITE, tools)
         self.run_controls(
             'assert(hostTestRunGlobalDefaultFailures(gp.host_test_run).length===0,"test-run default");\n'
             'assert(hostPlanWriteGlobalDefaultFailures(gp.host_plan_write).length===0,"plan-write default");\n'
             'assert(hostTestRunOrchestratorFailures(agents["gentle-orchestrator"]).length===0,"test-run grant");\n'
             'assert(hostPlanWriteOrchestratorFailures(agents["gentle-orchestrator"]).length===0,"plan-write grant");\n'
             'assert(hostTestRunGrantSweepFailures(agents).length===0,"test-run sweep");\n'
-            'assert(hostPlanWriteGrantSweepFailures(agents,["gentle-orchestrator","planner"]).length===0,"plan-write sweep");\n'
+            'assert(hostPlanWriteGrantSweepFailures(agents,["gentle-orchestrator"]).length===0,"plan-write sweep");\n'
         )
 
     def test_negative_controls_remove_or_flip_grants(self):
@@ -799,14 +791,14 @@ for (const name of ["general","odd-apply","gentle-ai-worker","review-risk","advi
 }
 assert(hostTestRunGrantSweepFailures({"gentle-orchestrator":{permission:{host_test_run:"allow"}}}).length===0,"orchestrator allow");
 assert(hostTestRunGrantSweepFailures({"general":{permission:{host_test_run:"deny"}}}).length===0,"explicit deny");
-const planAllowed=["gentle-orchestrator","planner"];
+const planAllowed=["gentle-orchestrator"];
 for (const name of ["general","odd-apply","gentle-ai-worker","review-risk","advisor-security-pre","synthetic-agent"]) {
   for (const value of ["ask","allow"]) {
     const failures=hostPlanWriteGrantSweepFailures({[name]:{permission:{host_plan_write:value}}},planAllowed);
     assert(failures.some((failure)=>failure.includes(`HOST_PLAN_WRITE_GRANTED_OUTSIDE_COORDINATORS: ${name}="${value}"`)),`plan-write sweep ${name}=${value}`);
   }
 }
-assert(hostPlanWriteGrantSweepFailures({"gentle-orchestrator":{permission:{host_plan_write:"ask"}}, "planner":{permission:{host_plan_write:"ask"}}},planAllowed).length===0,"coordinator grants accepted");
+assert(hostPlanWriteGrantSweepFailures({"gentle-orchestrator":{permission:{host_plan_write:"ask"}}},planAllowed).length===0,"coordinator grants accepted");
 assert(hostPlanWriteGrantSweepFailures({"synthetic-agent":{permission:{host_plan_write:"deny"}}, "synthetic-omitted":{permission:{}}},planAllowed).length===0,"deny and undefined non-grants accepted");
 ''')
 
@@ -831,14 +823,30 @@ for (const fragment of fragments) {
         self.assertIn("HOST_PLAN_WRITE_GRANT_SWEEP_POSITIVE_CONTROL_FAILED", self.verifier)
         self.run_controls(
             r'''
-const allowed=["gentle-orchestrator","planner"];
+const allowed=["gentle-orchestrator"];
 assert(hostPlanWriteGrantSweepFailures(agents,allowed).length===0,"real config plan-write sweep");
 for (const value of ["ask","allow"]) {
   const synthetic=`synthetic-${value}-agent`;
   const detected=hostPlanWriteGrantSweepFailures({[synthetic]:{permission:{host_plan_write:value}}},allowed);
   assert(detected.includes(`HOST_PLAN_WRITE_GRANTED_OUTSIDE_COORDINATORS: ${synthetic}="${value}"`),`synthetic non-coordinator ${value}`);
 }
-assert(hostPlanWriteGrantSweepFailures({"gentle-orchestrator":{permission:{host_plan_write:"ask"}}, "planner":{permission:{host_plan_write:"ask"}}},allowed).length===0,"synthetic coordinators accepted");
+assert(hostPlanWriteGrantSweepFailures({"gentle-orchestrator":{permission:{host_plan_write:"ask"}}},allowed).length===0,"synthetic coordinators accepted");
+''')
+
+    def test_global_host_deny_defaults_and_positive_control(self):
+        start = self.verifier.index("// planner-handoff:begin")
+        end = self.verifier.index("// planner-handoff:end", start)
+        self.assertIn("function plannerHandoffFailures(", self.verifier[start:end])
+        for key in ("host_plan_write", "host_gate_verdict", "host_task_mark"):
+            self.assertEqual(self.config["permission"].get(key), "deny", key)
+        self.run_controls(
+            r'''
+assert(JSON.stringify(plannerHandoffFailures(agents,gp))==="[]","real config global host denies rejected");
+for (const key of ["host_plan_write","host_gate_verdict","host_task_mark"]) {
+  const mutated={...gp,[key]:"ask"};
+  const failures=plannerHandoffFailures(agents,mutated);
+  assert(JSON.stringify(failures)===JSON.stringify(["PLANNER_GLOBAL_HOST_DENY_CHANGED"]),`mutating ${key} not caught: ${JSON.stringify(failures)}`);
+}
 ''')
 
     def test_missing_bun_skips_cleanly(self):

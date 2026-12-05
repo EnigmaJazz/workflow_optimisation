@@ -602,39 +602,6 @@ if (genericRuntimeReady && ggaRuntimeReady && !distinct) {
   fail("GGA_REVIEW_NO_DISTINCT_MODEL_CONTROL: review primaries do not provide a control distinct from general/orchestrator")
 }
 
-// planner-advisor-visibility:begin
-function plannerAdvisorVisibilityFailures(agents) {
-  const REQUIRED_VISIBLE = ["planner", "planner-evidence", "advisor-spec-pre", "advisor-spec-post", "advisor-design-pre", "advisor-security-pre", "advisor-integration-pre", "advisor-testing-pre", "advisor-maintainability-pre", "advisor-design-post", "advisor-integration-post", "advisor-testing-post", "advisor-security-post", "advisor-maintainability-post", "advisor-evidence"]
-  const failures=[]
-  const planner=agents?.planner
-  const task=planner?.permission?.task
-  const prompt=typeof planner?.prompt==="string" ? planner.prompt : ""
-  for (const name of REQUIRED_VISIBLE) {
-    const agent=agents?.[name]
-    if (!agent || typeof agent!=="object") {
-      failures.push(`PLANNER_ADVISOR_MISSING: ${name}`)
-      continue
-    }
-    if (agent.hidden===true) failures.push(`PLANNER_ADVISOR_HIDDEN: ${name}`)
-  }
-  if (!task || typeof task!=="object") {
-    failures.push("PLANNER_ADVISOR_TASK_PERMISSION_MISSING")
-    return failures
-  }
-  for (const name of Object.keys(task)) {
-    if (name==="*" || name==="explore") continue
-    const agent=agents?.[name]
-    if (!agent || typeof agent!=="object") {
-      failures.push(`PLANNER_ADVISOR_MISSING: ${name}`)
-      continue
-    }
-    const namedInPrompt=prompt.includes(`\`${name}\``)
-    if (agent.hidden!==true || namedInPrompt) continue
-    failures.push(`PLANNER_ADVISOR_UNREACHABLE: ${name}`)
-  }
-  return failures
-}
-// planner-advisor-visibility:end
 grokSeatFailures(deployedAgents).forEach(fail)
 let grokFallbackPolicy
 try {
@@ -649,7 +616,6 @@ if (systematic && grokFallbackPolicy) {
 } else {
   fail(`GROK_SYSTEMATIC_CONFIG_UNAVAILABLE: ${systematic?"fallback policy unavailable":"systematic configuration unavailable"}`)
 }
-plannerAdvisorVisibilityFailures(deployedAgents).forEach(fail)
 
 // Compare underlying families, not provider prefixes or exact model IDs.
 // A Go Luna fallback for OpenAI Luna does not create an independent reviewer.
@@ -1222,11 +1188,7 @@ function pmGitAccessOutsideAllowlistFailures(agents) {
 for (const failure of pmGitAccessOutsideAllowlistFailures(deployedAgents)) fail(failure)
 const pmGitSweepProbe={"synthetic-third-agent":{tools:{host_git_branch:"ask"}}}
 if (!pmGitAccessOutsideAllowlistFailures(pmGitSweepProbe).some((failure)=>failure==="PM_GIT_ACCESS_OUTSIDE_ALLOWLIST: synthetic-third-agent.host_git_branch")) fail("PM_GIT_NEGATIVE_SWEEP_POSITIVE_CONTROL_FAILED")
-// The Planner is a plan writer and advisor dispatcher, but not a review coordinator.
-// Keeping it out of coordinatorAgents avoids requiring the PM/review host grants and
-// avoids treating its narrow task map as coordinator deep-dispatch authority.
-const planWriterAgents=[...coordinatorAgents,"planner"]
-const advisorDispatchAgents=["planner"]
+const planWriterAgents=[...coordinatorAgents]
 for (const failure of hostPlanWriteGrantSweepFailures(deployedAgents,planWriterAgents)) fail(failure)
 for (const value of ["ask","allow"]) {
   const synthetic=`synthetic-${value}-plan-writer`
@@ -1505,7 +1467,7 @@ function writerDispatcherFailures(agents) {
 // U7 runs the final all-name check. A name matches only as a whole agent name:
 // a retired `gentle-ai-verify` must not match `gentle-ai-verify-lean`.
 // tests/test_q182_no_retired_agents.py runs this predicate over the source.
-const RETIRED_AGENT_NAMES=["pm-odd","pm-systematic"]
+const RETIRED_AGENT_NAMES=["pm-odd","pm-systematic","planner","planner-evidence"]
 function retiredAgentPresentFailures(retiredNames,surfaces) {
   const failures=[]
   for (const [label,text] of Object.entries(surfaces??{})) {
@@ -1727,8 +1689,8 @@ else {
 
 let advisorFallbackConfig
 // advisor-model-policy:begin
-// Advisor seats have a narrow delegation boundary: only the Planner can dispatch advisors
-// (the orchestrator and PMs hold no advisor grant), and only four tool-less seats can dispatch the facts-only evidence gatherer.
+// Advisor seats have a narrow delegation boundary: no active agent holds an advisor dispatch grant
+// (the orchestrator holds no advisor grant), and only four tool-less seats can dispatch the facts-only evidence gatherer.
 // Keep the function self-contained so its boundary probes exercise real policy decisions.
 function advisorModelPolicyFailures(agents, fallbackConfig=advisorFallbackConfig) {
   const failures=[]
@@ -1737,7 +1699,7 @@ function advisorModelPolicyFailures(agents, fallbackConfig=advisorFallbackConfig
   const toollessSeats=["advisor-design-pre","advisor-security-pre","advisor-spec-pre","advisor-spec-post"]
   const expectedTask={"*":"deny","advisor-evidence":"allow"}
   const evidenceHosts=["edit","write","bash","sandbox_apply","sandbox_copy_in","sandbox_copy_out","sandbox_discard","sandbox_finish"]
-  const advisorDispatchers=new Set(["planner"])
+  const advisorDispatchers=new Set()
   const evidenceDispatchers=new Set(toollessSeats)
   const advisorNames=entries.map(([name])=>name).filter((name)=>name.startsWith("advisor-") && /-(pre|post)$/.test(name))
   const memoryDenied=(agent,key)=>agent?.tools?.[key]!==true && (agent?.permission?.[key]==="deny" || agent?.tools?.[key]===false || agent?.tools?.["*"]===false)
@@ -1926,96 +1888,19 @@ function grokReachableSeatFailures(systematic, inventory, fallback, sourceModels
 // planner-handoff:begin
 function plannerHandoffFailures(agents,gp) {
   const failures=[]
-  const planner=agents?.["planner"]
-  const evidence=agents?.["planner-evidence"]
-  const advisors=[
-    "advisor-design-pre","advisor-integration-pre","advisor-testing-pre","advisor-security-pre",
-    "advisor-maintainability-pre","advisor-design-post","advisor-integration-post",
-    "advisor-testing-post","advisor-security-post","advisor-maintainability-post",
-    "advisor-spec-pre","advisor-spec-post",
-  ]
-  const writers=["odd-apply","gentle-ai-worker","gentle-ai-worker-local","gentle-ai-verify","gentle-ai-verify-routine","general","frontend-apply","frontend-apply-local","frontend-dev","systematic-implementer"]
-  const readTools=["read","codegraph_codegraph_explore","ast_grep_search","aft_outline","aft_zoom","aft_search","aft_callgraph","aft_inspect","sandbox_read","sandbox_list","sandbox_grep","sandbox_diff"]
-  const mutationTools=["bash","edit","write","sandbox_bash","sandbox_edit","sandbox_write","sandbox_apply_patch","sandbox_apply","sandbox_copy_in","sandbox_copy_out","sandbox_discard","sandbox_finish","aft_import","aft_safety","ast_grep_replace"]
-  const plannerCoordinators=["gentle-orchestrator"]
-  const sameMap=(value,expected)=>{
-    const actual=value && typeof value==="object" && !Array.isArray(value) ? value : {}
-    return Object.keys(actual).length===Object.keys(expected).length && Object.entries(expected).every(([key,val])=>actual[key]===val)
-  }
-  const readSurface=(name,agent)=>{
-    for (const tool of readTools) {
-      if (cfgTool(agent,tool)!==true) failures.push(`PLANNER_READ_TOOL_MISSING: ${name}.${tool}`)
-      if (cfgPerm(agent,tool)!=="allow") failures.push(`PLANNER_READ_PERMISSION_MISSING: ${name}.${tool}`)
-    }
-  }
-  if (!planner || typeof planner!=="object" || Array.isArray(planner)) failures.push("PLANNER_AGENT_MISSING: planner")
-  else {
-    if (planner.mode!=="subagent") failures.push(`PLANNER_MODE_MISMATCH: ${show(planner.mode)}`)
-    if (planner.hidden!==false) failures.push("PLANNER_NOT_VISIBLE")
-    // Owner seat (2026-11-20): opencode/hy4-flash-free at variant high.
-    if (planner.model!=="opencode/hy4-flash-free") failures.push(`PLANNER_MODEL_MISMATCH: ${show(planner.model)}`)
-    if (planner.variant!=="high") failures.push(`PLANNER_VARIANT_MISMATCH: ${show(planner.variant)}`)
-    readSurface("planner",planner)
-    if (cfgTool(planner,"task")!==true) failures.push("PLANNER_TASK_TOOL_NOT_ENABLED")
-    const task=planner?.permission?.task
-    if (!task || typeof task!=="object" || Array.isArray(task)) failures.push("PLANNER_TASK_MAP_MISSING")
-    else {
-      if (task["*"]!=="deny") failures.push(`PLANNER_TASK_WILDCARD_NOT_DENIED: ${show(task["*"])}`)
-      for (const name of advisors) if (task[name]!=="allow") failures.push(`PLANNER_ADVISOR_LANE_MISSING: ${name}`)
-      for (const name of ["planner-evidence","explore"]) if (task[name]!=="allow") failures.push(`PLANNER_EVIDENCE_LANE_MISSING: ${name}`)
-      for (const name of writers) if (task[name]==="allow") failures.push(`PLANNER_WRITER_DISPATCH_GRANTED: ${name}`)
-      for (const [name,value] of Object.entries(task)) {
-        if (name==="*" || advisors.includes(name) || name==="planner-evidence" || name==="explore") continue
-        failures.push(`PLANNER_TASK_GRANT_UNDECLARED: ${name}=${show(value)}`)
-      }
-    }
-    for (const tool of mutationTools) {
-      if (cfgTool(planner,tool)===true) failures.push(`PLANNER_MUTATION_TOOL_EXPOSED: ${tool}`)
-      if (cfgPerm(planner,tool)!=="deny") failures.push(`PLANNER_MUTATION_EXPOSED: ${tool}`)
-    }
-    if (cfgTool(planner,"grep")!==false || cfgPerm(planner,"grep")!=="deny") failures.push("PLANNER_GREP_EXPOSED")
-    if (cfgTool(planner,"ctx_memory")!==false || cfgPerm(planner,"ctx_memory")!=="deny") failures.push("PLANNER_MEMORY_EXPOSED")
-    if (cfgTool(planner,"host_plan_write")!==true || cfgPerm(planner,"host_plan_write")!=="ask") failures.push(`PLANNER_HOST_PLAN_WRITE_NOT_ASK: ${show(cfgPerm(planner,"host_plan_write"))}`)
-    if (cfgTool(planner,"host_gate_verdict")!==true || cfgPerm(planner,"host_gate_verdict")!=="ask") failures.push(`PLANNER_HOST_GATE_VERDICT_NOT_ASK: ${show(cfgPerm(planner,"host_gate_verdict"))}`)
-    if (cfgTool(planner,"host_task_mark")===true || cfgPerm(planner,"host_task_mark")!=="deny") failures.push(`PLANNER_HOST_TASK_MARK_NOT_DENY: ${show(cfgPerm(planner,"host_task_mark"))}`)
-  }
-  if (!evidence || typeof evidence!=="object" || Array.isArray(evidence)) failures.push("PLANNER_EVIDENCE_AGENT_MISSING: planner-evidence")
-  else {
-    if (evidence.mode!=="subagent") failures.push(`PLANNER_EVIDENCE_MODE_MISMATCH: ${show(evidence.mode)}`)
-    if (evidence.hidden!==false) failures.push("PLANNER_EVIDENCE_NOT_VISIBLE")
-    if (evidence.model!=="openai/gpt-6-luna") failures.push(`PLANNER_EVIDENCE_MODEL_MISMATCH: ${show(evidence.model)}`)
-    if (evidence.variant!=="high") failures.push(`PLANNER_EVIDENCE_VARIANT_MISMATCH: ${show(evidence.variant)}`)
-    readSurface("planner-evidence",evidence)
-    if (cfgTool(evidence,"task")!==false || !sameMap(evidence?.permission?.task,{"*":"deny"})) failures.push("PLANNER_EVIDENCE_TASK_EXPOSED")
-    for (const tool of mutationTools) {
-      if (cfgTool(evidence,tool)===true) failures.push(`PLANNER_EVIDENCE_MUTATION_EXPOSED: ${tool}`)
-      if (cfgPerm(evidence,tool)!=="deny") failures.push(`PLANNER_EVIDENCE_MUTATION_EXPOSED: ${tool}`)
-    }
-    if (cfgTool(evidence,"grep")!==false || cfgPerm(evidence,"grep")!=="deny") failures.push("PLANNER_EVIDENCE_GREP_EXPOSED")
-    if (cfgTool(evidence,"ctx_memory")!==false || cfgPerm(evidence,"ctx_memory")!=="deny") failures.push("PLANNER_EVIDENCE_MEMORY_EXPOSED")
-    for (const host of ["host_plan_write","host_gate_verdict","host_task_mark"]) {
-      if (cfgPerm(evidence,host)!=="deny") failures.push(`PLANNER_EVIDENCE_HOST_EXPOSED: ${host}`)
-    }
-  }
-  for (const name of plannerCoordinators) {
-    if (agents?.[name]?.permission?.task?.planner!=="allow") failures.push(`PLANNER_NOT_DISPATCHABLE: ${name}`)
-  }
-  for (const [name,agent] of Object.entries(agents??{})) {
-    if (plannerCoordinators.includes(name)) continue
-    if (agent?.permission?.task?.planner==="allow") failures.push(`PLANNER_DISPATCH_GRANT_OUTSIDE_COORDINATORS: ${name}`)
-  }
   if (gp?.host_plan_write!=="deny" || gp?.host_gate_verdict!=="deny" || gp?.host_task_mark!=="deny") failures.push("PLANNER_GLOBAL_HOST_DENY_CHANGED")
   return failures
 }
 // planner-handoff:end
 {
   for (const failure of plannerHandoffFailures(deployedAgents,gp)) fail(failure)
-  const control=plannerHandoffFailures({}, {})
-  if (!control.includes("PLANNER_AGENT_MISSING: planner") || !control.includes("PLANNER_EVIDENCE_AGENT_MISSING: planner-evidence")) {
-    fail(`PLANNER_HANDOFF_POSITIVE_CONTROL_FAILED: ${JSON.stringify(control)}`)
-  } else {
-    console.log("   ok: Planner handoff models, read-only surface, task lanes and gate host acts")
+  for (const key of ["host_plan_write","host_gate_verdict","host_task_mark"]) {
+    const control=plannerHandoffFailures({}, {host_plan_write:"deny",host_gate_verdict:"deny",host_task_mark:"deny",[key]:"ask"})
+    if (!control.includes("PLANNER_GLOBAL_HOST_DENY_CHANGED")) {
+      fail(`PLANNER_HANDOFF_POSITIVE_CONTROL_FAILED: ${key}=${JSON.stringify(control)}`)
+    }
   }
+  console.log("   ok: global host_plan_write, host_gate_verdict and host_task_mark defaults remain deny")
 }
 const ordinaryMemoryAgents=new Set([
   "explore","frontend-apply","frontend-apply-local","frontend-dev","frontend-dev-premium","general",
@@ -2031,7 +1916,6 @@ const isolatedMemoryAgents=new Set([
   "advisor-design-post","advisor-integration-post","advisor-testing-post",
   "advisor-security-post","advisor-maintainability-post",
   "advisor-evidence",
-  "planner","planner-evidence",
   "advisor-spec-pre","advisor-spec-post",
   "asi-review-risk","asi-review-resilience","asi-review-readability",
   "asi-review-reliability","asi-review-refuter","asi-review-validator",

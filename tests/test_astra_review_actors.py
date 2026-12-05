@@ -28,7 +28,7 @@ const mod = await import(%s)
 const plugin = mod.default
 const names = JSON.parse(process.argv[1])
 const config = [{ id: "gentle-orchestrator", mode: "primary", model: { providerID: "x", id: "y" }, permissions: [] },
-  { id: "planner", mode: "subagent", model: { providerID: "openai", id: "gpt-6.2-sol" }, permissions: [] }]
+  { id: "frontend-dev-premium", mode: "subagent", model: { providerID: "openai", id: "gpt-6.2-sol" }, permissions: [] }]
 for (const n of names) config.push({ id: n, mode: "subagent", model: { providerID: "openai", id: "gpt-6.2-sol" }, permissions: [] })
 const builtin = [{ id: "build", permissions: [] }]
 const created = new Map()
@@ -60,11 +60,11 @@ class AstraReviewActors(unittest.TestCase):
                              text=True, check=True, cwd=str(REPO)).stdout
         return json.loads(out.strip().splitlines()[-1])
 
-    def test_positive_control_a_sol_planner_still_gets_an_alias(self):
-        self.assertEqual(self.aliases([]), ["planner-astra"])
+    def test_positive_control_a_sol_subagent_still_gets_an_alias(self):
+        self.assertEqual(self.aliases([]), ["frontend-dev-premium-astra"])
 
     def test_no_review_actor_on_sol_gets_an_alias(self):
-        self.assertEqual(self.aliases(ACTORS), ["planner-astra"])
+        self.assertEqual(self.aliases(ACTORS), ["frontend-dev-premium-astra"])
 
     def test_verifier_uses_the_same_exclusion(self):
         pattern = r"(asi-)?review-(risk|resilience|readability|reliability|refuter|validator)"

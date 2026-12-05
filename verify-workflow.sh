@@ -111,7 +111,7 @@ VERIFY_MODULES=(
   "checkers/check-parallel-dispatch.py d970c748791710131a667b6cc1cd08ea280494c021d9b2bde520b1620208447e"
   "checkers/check-prompt-references.py 42171a0e2859e216c85e3efdb30c3e8553838bf75074cad8ae9421d34f13dce1"
   "checkers/check-q182-v2.cjs 8f79441f0b8e83c026f21a8b75c6f24e991dfe3385acc31fa3ceae13aa6b46d7"
-  "checkers/check-runtime-agents.cjs f028ad3484c3a10c73e3a0becd041de2c6d302f5d088dcbe2d3c81e159d931f9"
+  "checkers/check-runtime-agents.cjs f39ab0498cf45353c22eba4df8f84cdc35ba32aec472b013f2e3e1b42b9f8cf0"
   "checkers/check-systematic-resolution.cjs ec8997e05b9b5cc390529abc62bb7608e11cf8885155ef7ea0606ac47bd16499"
   "checkers/oc-probe.sh e5b2ba64cad39b90ef5702dfb00c527bd67a275799b9f5542c5c9f25af117301"
   "checkers/routing-canonical.md 29ec1dc51e3e75885b0b1511cd9ea8fc1b9b5c1e3117d663a3ca5c2a623f8e6b"

@@ -1,7 +1,7 @@
 """Two-tier independent verifier: routine (Haiku on the Claude Agent provider) and high-risk (Sol).
 
 ``gentle-ai-verify-routine`` is a copy of ``gentle-ai-verify`` on a different model family
-from the Planner, the writers and the orchestrator. The orchestrator and both PMs may
+from the writers and the orchestrator. The orchestrator may
 dispatch it; no leaf agent may. WORKFLOW.md states when each tier is used.
 """
 
@@ -45,8 +45,7 @@ class RoutineVerifier(unittest.TestCase):
                          and agent["permission"]["task"].get(ROUTINE) == "allow")
         self.assertEqual(allowed, ["gentle-orchestrator"])
 
-    def test_routine_tier_is_a_different_family_from_planner_and_writers(self):
-        self.assertNotIn("claude", AGENTS["planner"]["model"])
+    def test_routine_tier_is_a_different_family_from_writers(self):
         for writer in ("gentle-ai-worker", "odd-apply", "general", "gentle-orchestrator"):
             self.assertNotIn("claude", AGENTS[writer]["model"], writer)
 

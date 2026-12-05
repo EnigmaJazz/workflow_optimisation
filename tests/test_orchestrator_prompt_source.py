@@ -46,7 +46,8 @@ CURRENT_PROMPT_SHA256 = "f9f57ae5d46c1768f38f8646837efb9525df39c0cba07026fb9ecd9
 # Q182 U1b (A5) granted the orchestrator gentle-ai-worker, frontend-apply and frontend-apply-local.
 # Q182 U1b r1 (Codex): the digest keeps key order, so a task-map reorder moves the pin.
 # Q182 U3 removed pm-odd and pm-systematic definitions and orchestrator task grants.
-NONPROMPT_CONFIG_SHA256 = "80704a2d269d9bd166070a0b2962b68893eaa89a6a7fa2572fdfc31cfeeaee1d"
+# Q182 U4 removed planner and planner-evidence definitions and orchestrator task grant.
+NONPROMPT_CONFIG_SHA256 = "673a9f5eaefc102dc28ea2c5d1abaf3e5923311748f0901242c11e3740413c7d"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",

@@ -122,14 +122,6 @@ class AdvisorCheckerPolicy(unittest.TestCase):
             self.policy_failures(agents),
         )
 
-    def test_planner_advisor_dispatch_stays_permitted(self):
-        agents = copy.deepcopy(self.agents)
-        agents["planner"]["permission"]["task"]["advisor-design-pre"] = "allow"
-        self.assertNotIn(
-            "ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: planner->advisor-design-pre",
-            self.policy_failures(agents),
-        )
-
     def test_orchestrator_advisor_dispatch_grant_is_rejected(self):
         agents = copy.deepcopy(self.agents)
         agents["gentle-orchestrator"]["permission"]["task"]["advisor-design-pre"] = "allow"
@@ -179,15 +171,6 @@ class AdvisorCheckerPolicy(unittest.TestCase):
         ):
             with self.subTest(seat=name):
                 self.assertEqual(task.get(name), "deny", name)
-
-    def test_planner_wildcard_ask_does_not_flag_its_own_grants(self):
-        agents = copy.deepcopy(self.agents)
-        agents["planner"]["permission"]["task"]["*"] = "ask"
-        self.assertNotIn(
-            "ADVISOR_DISPATCH_OUTSIDE_ALLOWLIST: planner->advisor-design-pre",
-            self.policy_failures(agents),
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

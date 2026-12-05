@@ -77,7 +77,7 @@ await new Promise((r) => setTimeout(r, 150))
 await cleanup()
 out.reloads = reloads; out.disposed = disposed; out.closed = closed
 out.created = JSON.parse(JSON.stringify(Object.fromEntries(created)))
-const al = created.get("planner-astra"), src = config.find((c) => c.id === "planner")
+const al = created.get("frontend-dev-premium-astra"), src = config.find((c) => c.id === "frontend-dev-premium")
 if (al && src) { al.permissions.push("mutated"); out.sourceMutated = src.permissions.includes("mutated") }
 console.error = origError
 console.log(JSON.stringify(out))
@@ -154,35 +154,35 @@ class AstraV2Aliases(unittest.TestCase):
     transform; a plugin cannot amend a config-defined agent's permissions."""
 
     def test_v2_creates_an_alias_for_an_eligible_config_defined_sol_subagent(self):
-        r = run_aliases([orchestrator(), agent("planner", model=SOL)])
-        alias = r["created"]["planner-astra"]
+        r = run_aliases([orchestrator(), agent("frontend-dev-premium", model=SOL)])
+        alias = r["created"]["frontend-dev-premium-astra"]
         self.assertTrue(alias["hidden"])
         self.assertEqual(alias["mode"], "subagent")
         self.assertEqual(alias["model"], ASTRA)
-        self.assertEqual(alias["permissions"], agent("planner")["permissions"])
+        self.assertEqual(alias["permissions"], agent("frontend-dev-premium")["permissions"])
         self.assertIn("selectable Astra upgrade", alias["description"])
         self.assertEqual(r["errors"], [])
 
     def test_v2_skips_primary_implementation_review_and_non_sol_agents(self):
-        agents = [orchestrator(), agent("planner", model=SOL), agent("boss", "primary", SOL),
+        agents = [orchestrator(), agent("frontend-dev-premium", model=SOL), agent("boss", "primary", SOL),
                   agent("systematic-implementer", model=SOL), agent("jd-fix-agent", model=SOL),
                   agent("asi-review-risk", model=SOL), agent("review-refuter", model=SOL),
                   agent("cheap", model={"providerID": "openai", "id": "gpt-5-mini"}), agent("nomodel")]
         r = run_aliases(agents)
-        self.assertEqual(sorted(r["created"]), ["planner-astra"])
+        self.assertEqual(sorted(r["created"]), ["frontend-dev-premium-astra"])
 
     def test_v2_is_idempotent_one_reload_even_though_the_alias_triggers_another_event(self):
-        r = run_aliases([orchestrator(), agent("planner", model=SOL)])
+        r = run_aliases([orchestrator(), agent("frontend-dev-premium", model=SOL)])
         self.assertEqual(r["reloads"], 1)
 
     def test_v1_model_spelling_is_not_read_as_sol(self):
         v1_sol = {"providerID": "openai", "modelID": "gpt-6.2-sol"}
-        r = run_aliases([orchestrator(), agent("planner", model=SOL), agent("researcher", model=v1_sol)])
+        r = run_aliases([orchestrator(), agent("frontend-dev-premium", model=SOL), agent("researcher", model=v1_sol)])
         # Positive control: the V2 spelling of the same model still gets an alias in the same run.
-        self.assertEqual(sorted(r["created"]), ["planner-astra"])
+        self.assertEqual(sorted(r["created"]), ["frontend-dev-premium-astra"])
 
     def test_v2_never_touches_the_orchestrator(self):
-        r = run_aliases([orchestrator(), agent("planner", model=SOL)])
+        r = run_aliases([orchestrator(), agent("frontend-dev-premium", model=SOL)])
         self.assertNotIn("gentle-orchestrator", r["created"])
 
     def test_v2_no_eligible_agents_means_no_reload(self):
@@ -190,12 +190,12 @@ class AstraV2Aliases(unittest.TestCase):
         self.assertEqual((r["reloads"], r["created"]), (0, {}))
 
     def test_v2_foreign_alias_is_not_overwritten_and_is_reported(self):
-        r = run_aliases([orchestrator(), agent("planner", model=SOL), agent("planner-astra", model={"providerID": "x", "id": "y"})])
+        r = run_aliases([orchestrator(), agent("frontend-dev-premium", model=SOL), agent("frontend-dev-premium-astra", model={"providerID": "x", "id": "y"})])
         self.assertEqual(r["created"], {})
-        self.assertTrue(any("refusing to overwrite agent planner-astra" in e for e in r["errors"]), r["errors"])
+        self.assertTrue(any("refusing to overwrite agent frontend-dev-premium-astra" in e for e in r["errors"]), r["errors"])
 
     def test_v2_missing_orchestrator_is_reported_and_creates_nothing(self):
-        r = run_aliases([agent("planner", model=SOL)])
+        r = run_aliases([agent("frontend-dev-premium", model=SOL)])
         self.assertEqual(r["created"], {})
         self.assertTrue(any("gentle-orchestrator is missing" in e for e in r["errors"]), r["errors"])
 
@@ -204,7 +204,7 @@ class AstraV2Aliases(unittest.TestCase):
         self.assertEqual((r["disposed"], r["closed"]), (1, 1))
 
     def test_alias_does_not_alias_the_source_objects(self):
-        r = run_aliases([orchestrator(), agent("planner", model=SOL)])
+        r = run_aliases([orchestrator(), agent("frontend-dev-premium", model=SOL)])
         self.assertIn("sourceMutated", r)
         self.assertFalse(r["sourceMutated"])
 

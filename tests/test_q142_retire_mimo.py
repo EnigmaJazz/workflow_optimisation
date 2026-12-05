@@ -82,7 +82,7 @@ class RetireMimoTests(unittest.TestCase):
                     self.assertTrue(chain, f"empty fallback chain: {group_name}.{chain_name}")
         self.assertTrue(fallback["fallbackModel"], "empty global fallbackModel chain")
 
-    def test_advisor_and_planner_models_match_the_approved_seats(self):
+    def test_advisor_and_reviewer_models_match_the_approved_seats(self):
         agents = json.loads(CONFIG_FILES[0].read_text(encoding="utf-8"))["agent"]
         systematic = _load_jsonc(CONFIG_FILES[1])["agents"]
 
@@ -92,10 +92,6 @@ class RetireMimoTests(unittest.TestCase):
 
         reviewer = systematic["project-standards-reviewer"]
         self.assertEqual(reviewer["model"], "opencode-go/muse-spark-1.3-contributor")
-
-        planner = agents["planner"]
-        self.assertEqual(planner["model"], "opencode/hy4-flash-free")
-        self.assertEqual(planner.get("variant"), "high")
 
 
 if __name__ == "__main__":

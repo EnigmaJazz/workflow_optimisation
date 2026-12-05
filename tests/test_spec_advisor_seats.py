@@ -1,7 +1,7 @@
-"""Specification advisors, the planner's own explore, and independent pre/post model seats.
+"""Specification advisors and independent pre/post model seats.
 
-The planner calls `advisor-spec-pre` on the change's first planning unit before Gate 1 and `advisor-spec-post` on the final implementation unit before Gate 2; an intermediate unit consumes the change-level advice record. Specification,
-design and security advisors use distinct OpenCode Go models and gather missing facts through the shared evidence agent.
+Specification, design and security advisors use distinct OpenCode Go models and
+gather missing facts through the shared evidence agent.
 
 Run: python3 -m unittest tests/test_spec_advisor_seats.py -v
 """
@@ -29,44 +29,6 @@ MUTATION = ("edit", "write", "bash", "sandbox_apply", "sandbox_copy_in", "sandbo
 def allowed_mutations(name):
     permission = AGENTS[name].get("permission", {})
     return [tool for tool in MUTATION if permission.get(tool) not in (None, "deny")]
-
-
-EXPLORE_ORIENTATION_TERMS = ("`explore` is orientation only", "never for fact-gathering")
-EXPLORE_FACT_GATHERING_PHRASES = (
-    "For your own broad reading use `explore`",
-    "use `explore` for fact-gathering",
-    "use `explore` to gather the facts",
-)
-SPEC_ADVISOR_PHASE_HOST_TERMS = (
-    "`advisor-spec-pre` is compulsory only on the change's FIRST planning unit",
-    "`advisor-spec-post` is compulsory only on the change's FINAL implementation unit",
-    "An intermediate unit consumes the existing change-level advice record",
-)
-UNIT_WIDE_SPEC_ADVISOR_PHRASES = (
-    "compulsory for every code unit",
-    "on every code unit",
-    "for every code unit",
-)
-
-
-def explore_fact_gathering_gaps(prompt):
-    gaps = [term for term in EXPLORE_ORIENTATION_TERMS if term not in prompt]
-    gaps.extend(phrase for phrase in EXPLORE_FACT_GATHERING_PHRASES if phrase in prompt)
-    return gaps
-
-
-def spec_advisor_phase_host_gaps(prompt):
-    gaps = [
-        "missing phase-host clause: " + term
-        for term in SPEC_ADVISOR_PHASE_HOST_TERMS
-        if term not in prompt
-    ]
-    gaps.extend(
-        "unit-wide spec-advisor mandate: " + phrase
-        for phrase in UNIT_WIDE_SPEC_ADVISOR_PHRASES
-        if phrase in prompt
-    )
-    return gaps
 
 
 class SpecAdvisors(unittest.TestCase):
@@ -126,54 +88,6 @@ class MemoryPolicy(unittest.TestCase):
             self.assertEqual(AGENTS[name]["permission"]["ctx_memory"], "deny", name)
 
 
-class PlannerWiring(unittest.TestCase):
-    def test_planner_dispatches_the_spec_advisors_and_the_shared_explore(self):
-        task = AGENTS["planner"]["permission"]["task"]
-        for name in ("advisor-spec-pre", "advisor-spec-post", "explore", "planner-evidence"):
-            self.assertEqual(task.get(name), "allow", name)
-        self.assertNotIn("planner-explore", task)
-
-    def test_planner_prompt_makes_both_spec_advisors_compulsory(self):
-        prompt = AGENTS["planner"]["prompt"]
-        self.assertIn("`advisor-spec-pre` is compulsory", prompt)
-        self.assertIn("before Gate 1", prompt)
-        self.assertIn("`advisor-spec-post` is compulsory", prompt)
-        self.assertIn("before Gate 2", prompt)
-        self.assertIn("Gate 2 runs once on the cumulative candidate after the final fix cycle", prompt)
-        self.assertIn("`FIX_CYCLE_CAP = 2`", prompt)
-        self.assertIn("`explore` is orientation only", prompt)
-
-    def test_planner_prompt_uses_current_advisors_and_shared_gathering_lane(self):
-        prompt = AGENTS["planner"]["prompt"]
-        self.assertIn("`advisor-spec-pre` is compulsory", prompt)
-        self.assertIn("`advisor-spec-post` is compulsory", prompt)
-        self.assertIn("OpenCode Go models", prompt)
-        self.assertIn("advisor-evidence", prompt)
-        self.assertNotIn("Gemini", prompt)
-        self.assertNotIn("Argon", prompt)
-
-
-    def test_planner_scopes_spec_advisors_to_designated_phase_hosts(self):
-        prompt = AGENTS["planner"]["prompt"]
-        self.assertEqual(spec_advisor_phase_host_gaps(prompt), [])
-        for phrase in UNIT_WIDE_SPEC_ADVISOR_PHRASES:
-            with self.subTest(phrase=phrase):
-                mutated = prompt + " " + phrase + "."
-                self.assertTrue(
-                    any(phrase in gap for gap in spec_advisor_phase_host_gaps(mutated)),
-                    "restored unit-wide spec-advisor wording must be rejected: %r"
-                    % spec_advisor_phase_host_gaps(mutated),
-                )
-
-    def test_planner_explore_is_orientation_only_and_rejects_fact_gathering(self):
-        prompt = AGENTS["planner"]["prompt"]
-        self.assertEqual(explore_fact_gathering_gaps(prompt), [])
-        for phrase in EXPLORE_FACT_GATHERING_PHRASES:
-            with self.subTest(phrase=phrase):
-                mutated = prompt + " " + phrase + "."
-                self.assertIn(phrase, explore_fact_gathering_gaps(mutated))
-
-
 class OpenCodeGoPreSeats(unittest.TestCase):
     def test_design_and_security_pre_use_their_seats_and_shared_evidence(self):
         seats = {"advisor-design-pre": "opencode-go/qwen3.8-flash",
@@ -211,14 +125,11 @@ class OpenCodeGoPreSeats(unittest.TestCase):
                 self.assertNotEqual(pre, post)
 
     def test_the_spec_advisor_and_the_argon_seats_are_different_families(self):
-        planner = model_family(AGENTS["planner"]["model"])
         spec_pre = model_family(AGENTS["advisor-spec-pre"]["model"])
         spec_post = model_family(AGENTS["advisor-spec-post"]["model"])
         evidence = model_family(AGENTS["advisor-evidence"]["model"])
-        for family in (planner, spec_pre, spec_post, evidence):
+        for family in (spec_pre, spec_post, evidence):
             self.assertIsNotNone(family, "advisor independence is not proven for an unrecognized family")
-        self.assertNotEqual(spec_pre, planner)
-        self.assertNotEqual(spec_post, planner)
         self.assertNotEqual(spec_post, spec_pre)
         self.assertNotEqual(evidence, spec_pre)
 
@@ -238,9 +149,8 @@ class SeatsRevertedFromClaudeAgent(unittest.TestCase):
     def claude_agent_users(agents):
         return [n for n, a in agents.items() if str(a.get("model", "")).startswith("claude-agent/")]
 
-    def test_orchestrator_and_planner_use_the_current_seats(self):
+    def test_orchestrator_uses_the_current_seat(self):
         self.assertEqual(self.seat("gentle-orchestrator"), ("opencode-go/deepseek-v4.1-flash", "high"))
-        self.assertEqual(self.seat("planner"), ("opencode/hy4-flash-free", "high"))
 
     def test_routine_verifier_is_haiku_again(self):
         seat = AGENTS["gentle-ai-verify-routine"]
@@ -254,9 +164,9 @@ class SeatsRevertedFromClaudeAgent(unittest.TestCase):
 
     def test_positive_control_a_second_claude_agent_seat_is_detected(self):
         agents = copy.deepcopy(AGENTS)
-        agents["planner"]["model"] = "claude-agent/sonnet"
+        agents["gentle-orchestrator"]["model"] = "claude-agent/sonnet"
         self.assertNotEqual(self.claude_agent_users(agents), list(self.CLAUDE_AGENT_PERMITTED))
-        self.assertIn("planner", self.claude_agent_users(agents))
+        self.assertIn("gentle-orchestrator", self.claude_agent_users(agents))
 
     def test_only_the_routine_verifier_claude_agent_fallback_chain_exists(self):
         self.assertEqual([k for k in FALLBACK["fallbackModels"] if k.startswith("claude-agent/")],
@@ -273,10 +183,6 @@ INVENTORY_NEEDLES = {
         "make ONE `advisor-evidence` request that searches all occurrences",
         "within at most 2 requests per advice request",
     ),
-    "planner": (
-        "supply the occurrence inventory",
-        "each occurrence path and line across the relevant surfaces",
-    ),
 }
 
 
@@ -292,11 +198,6 @@ class OccurrenceInventory(unittest.TestCase):
         self.assertEqual(inventory_gaps(prompt, INVENTORY_NEEDLES["advisor-spec-pre"]), [])
         for preserved in ("advisor-evidence", "at most 2", "Advice is evidence, never approval"):
             self.assertIn(preserved, prompt)
-
-    def test_planner_prompt_supplies_the_inventory(self):
-        self.assertEqual(
-            inventory_gaps(AGENTS["planner"]["prompt"], INVENTORY_NEEDLES["planner"]), []
-        )
 
     def test_removing_an_inventory_needle_is_detected(self):
         for name, needles in INVENTORY_NEEDLES.items():
