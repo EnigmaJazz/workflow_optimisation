@@ -50,7 +50,7 @@ COMMAND_KEYS = {"CommandLine", "WaitMsBeforeAsync", "NotificationTimeoutSeconds"
 ADVICE_PREFIX = "tier3-advice-"
 # Per-mode model allowlists, first = default. scripts/dispatch-worker.sh keeps the same table (a test checks they agree).
 MODEL_ALLOW = {"draft": ("gemini-pro-orchestrator-neon", "claude-sonnet-5-5-high"),
-               "advise": ("claude-opus-5-5-high", "claude-opus-5-5-medium"),
+               "advise": ("claude-opus-5-5-high",),
                "implement": ("gemini-pro-orchestrator-neon",)}
 ADVISE_READ_ARGS = dict(READ_ARGS, read_file=("Path", {"StartLine", "EndLine", "ByteOffset"}))
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\Z")

@@ -2076,10 +2076,10 @@ class _Q189Models:
         self.assertTrue(spec.startswith((ROOT / "roles/tier-3-advise.md").read_text()))
         self.assertIn("Advice path: %s" % (self.home / "orca/advice/repo/chg-1.md"), spec)
         self.slot_path.unlink()
-        self.launch(self.AARGS + ["--model", "claude-opus-5-5-medium"], self.awt)
-        self.assertEqual(self.slot()["model"], "claude-opus-5-5-medium")
+        self.launch(self.AARGS + ["--model", "claude-opus-5-5-high"], self.awt)
+        self.assertEqual(self.slot()["model"], "claude-opus-5-5-high")
         self.slot_path.unlink()
-        for m in ("gemini-pro-orchestrator-neon", "claude-sonnet-5-5-high"):
+        for m in ("gemini-pro-orchestrator-neon", "claude-sonnet-5-5-high", "claude-opus-5-5-medium"):
             with self.subTest(m=m):
                 self.refused(*self.AARGS, "--model", m, wt=self.awt)
         plain = self.add_wt("tier3-plain", "adv/p")
@@ -2148,9 +2148,10 @@ class HookAdvise(HookBase):
     def test_model_must_be_in_the_allowlist_and_present(self):
         call = lambda: self.run_hook(self.payload("read_file", {"Path": str(self.wt / "a.txt")}))
         self.allow(call())
-        self.write_slot(tier3Mode="advise", model="claude-opus-5-5-medium")
+        self.write_slot(tier3Mode="advise", model="claude-opus-5-5-high")
         self.allow(call())
-        for over in ({"model": "gemini-pro-orchestrator-neon"}, {"model": "claude-sonnet-5-5-high"}, {}):
+        for over in ({"model": "gemini-pro-orchestrator-neon"}, {"model": "claude-sonnet-5-5-high"},
+                     {"model": "claude-opus-5-5-medium"}, {}):
             with self.subTest(over=over):
                 self.write_slot(tier3Mode="advise", **over)
                 self.deny(call())

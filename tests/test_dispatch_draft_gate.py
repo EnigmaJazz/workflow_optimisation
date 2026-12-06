@@ -115,6 +115,22 @@ class DraftGate(unittest.TestCase):
         self.assertEqual(r.returncode, 3, r.stderr)
         self.assertFalse(self.calls.exists())
 
+    def test_advice_file_is_not_a_plan_draft(self):
+        home = self.tmp / "home"
+        advice = home / "orca" / "advice" / "repo" / "c.md"
+        advice.parent.mkdir(parents=True)
+        advice.write_text("advice")
+        self.env["HOME"] = str(home)
+        r = self.run_script("--agent", "opencode2", "--plan-draft", str(advice), "--spec", "x")
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertIn("advice file", r.stderr)
+        self.assertFalse(self.calls.exists())
+        draft = home / "orca" / "plan-drafts" / "repo" / "c.md"  # positive control: same HOME, a real draft
+        draft.parent.mkdir(parents=True)
+        draft.write_text("draft")
+        r = self.run_script("--agent", "opencode2", "--run", "run_1", "--plan-draft", str(draft), "--spec", "x")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_empty_draft_file_is_refused(self):
         draft = self.tmp / "empty.md"
         draft.write_text("")

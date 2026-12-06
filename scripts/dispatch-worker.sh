@@ -71,6 +71,10 @@ if [ "$gated" = 1 ]; then
       exit 3
     fi
     choice="draft"; value=$(realpath "$plan_draft")
+    case $value in "$(realpath -m "$HOME/orca/advice")"/*)
+      echo "dispatch-worker: D42: --plan-draft $plan_draft is a Tier 3 advice file, not a plan draft; dispatch refused" >&2
+      exit 3 ;;
+    esac
   elif [ -n "$(printf '%s' "$routine" | tr -d '[:space:]')" ]; then
     choice="routine"; value=$(printf '%s' "$routine" | tr '\t\n' '  ')
   else
@@ -115,7 +119,7 @@ import importlib.util, json, os, re, stat, subprocess, sys
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\Z")  # \Z, not $: a final newline is not part of an id
 # Per-mode model allowlists, first = default (the hook keeps the same table in MODEL_ALLOW; a test checks they agree).
 MODELS = {"draft": ("gemini-pro-orchestrator-neon", "claude-sonnet-5-5-high"),
-          "advise": ("claude-opus-5-5-high", "claude-opus-5-5-medium"),
+          "advise": ("claude-opus-5-5-high",),
           "implement": ("gemini-pro-orchestrator-neon",)}
 TRACKER_HOOK = ("/home/james/orca/workspaces/workflow_optimisation/multi-tier-orchestration-spec/"
                 "scripts/antigravity-tier3-hook.py")
