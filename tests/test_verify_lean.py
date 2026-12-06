@@ -23,9 +23,11 @@ CONFIG = json.loads((REPO / "global-config" / "opencode.json").read_text(encodin
 AGENTS = CONFIG["agent"]
 LEAN = "gentle-ai-verify-lean"
 EXPLORE = "gentle-ai-explore"
+WORKER = "gentle-ai-worker"
 LEAN_TASK_MAP = {"*": "deny", "explore": "allow", "stage-review": "deny"}
 EXPECTED_DISPATCHERS = {"gentle-orchestrator"}
 ADAPTER_MARKER = "## USER-OWNED MAGIC CONTEXT ADAPTER — HIGHER PRECEDENCE"
+SEARCH_MARKER = "<!-- user:subagent-search-contract -->"
 EXPECTED_LEAN_TOOLS = {
     "bash": False,
     "edit": False,
@@ -181,10 +183,24 @@ class PromptDuties(unittest.TestCase):
     def test_prompt_carries_the_shared_verifier_trailer_verbatim(self):
         lean_prompt = AGENTS[LEAN]["prompt"]
         explore_prompt = AGENTS[EXPLORE]["prompt"]
-        trailer = explore_prompt[explore_prompt.index(ADAPTER_MARKER):]
+        worker_prompt = AGENTS[WORKER]["prompt"]
+        search_trailer = explore_prompt[explore_prompt.index(SEARCH_MARKER):]
         self.assertTrue(
-            lean_prompt.endswith(trailer),
-            "the Magic Context adapter and search-contract trailers must be copied verbatim",
+            lean_prompt.endswith(search_trailer),
+            "the search-contract trailer must be copied verbatim from gentle-ai-explore",
+        )
+        lean_adapter = lean_prompt[lean_prompt.index(ADAPTER_MARKER):lean_prompt.index(SEARCH_MARKER)]
+        worker_adapter = worker_prompt[worker_prompt.index(ADAPTER_MARKER):worker_prompt.index(SEARCH_MARKER)]
+        explore_adapter = explore_prompt[explore_prompt.index(ADAPTER_MARKER):explore_prompt.index(SEARCH_MARKER)]
+        self.assertEqual(
+            lean_adapter,
+            worker_adapter,
+            "the non-reader Magic Context adapter must match gentle-ai-worker verbatim",
+        )
+        self.assertNotEqual(
+            lean_adapter,
+            explore_adapter,
+            "non-reader gentle-ai-verify-lean must differ from reader gentle-ai-explore adapter",
         )
 
 
