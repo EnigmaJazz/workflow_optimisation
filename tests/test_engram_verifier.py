@@ -77,13 +77,18 @@ class EngramVerifierV2Tests(unittest.TestCase):
         self.assertTrue(any(f.startswith(code_prefix) for f in failures), f"{msg}: {failures}")
         return failures
 
-    def test_good_config_passes_with_and_without_debug_dir_and_allows_reader_astra_alias(self):
+    def test_good_config_passes_with_and_without_debug_dir(self):
         cfg, rt = self.derived_fixture()
         self.assertEqual(self.run_checker(cfg, rt)[:2], (0, []))
         self.assertEqual(self.run_checker(cfg, None)[:2], (0, []))
+
+    def test_reader_astra_alias_is_not_a_reader(self):
+        # derive-v2-config.py never derives an alias of a reader, so a copied alias must fail (Codex R3 r2).
+        cfg, rt = self.derived_fixture()
         cfg["agent"]["explore-astra"] = copy.deepcopy(cfg["agent"]["explore"])
+        self.assert_fails_with(cfg, None, "ENGRAM_READER_SET_INVALID", "config alias")
         rt["explore-astra"] = make_debug_agent("explore-astra", cfg["agent"]["explore-astra"], cfg["permission"])
-        self.assertEqual(self.run_checker(cfg, rt)[:2], (0, []))
+        self.assert_fails_with(cfg, rt, "ENGRAM_READER_SET_INVALID", "runtime alias")
 
     def test_engram_mcp_invalid_mutations(self):
         mutations = [

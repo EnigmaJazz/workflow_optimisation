@@ -2341,7 +2341,9 @@ function engramReaderSetFailures(config, runtimeAgents, allowAstra) {
       .filter((r)=>r && typeof r==="object" && isEngramKey(r.permission))
       .map((r)=>[r.permission,r.pattern,r.action])
   )
-  const aliasBase=(name)=>allowAstra && typeof name==="string" && name.endsWith("-astra") && baseReaders.has(name.slice(0,-6)) ? name.slice(0,-6) : undefined
+  // No reader can have a derived Astra alias (derive-v2-config.py astra_alias_wanted: gentle-orchestrator is primary and the
+  // explorers are not on the Sol model), so every "-astra" name is a non-reader (Codex R3 r2).
+  const aliasBase=()=>undefined
   const isConfigReader=(name,agent)=>{
     if (baseReaders.has(name)) return true
     const baseName=aliasBase(name)
