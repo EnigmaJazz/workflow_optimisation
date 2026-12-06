@@ -360,3 +360,4 @@ D40 direct-route rows (Tier 2 or Codex implementing on the host) write `<class> 
 | 06/12/26 | R3 plan Codex r2 (ctx_30412a072325, msg_c75690d4b427) | APPROVE; notes folded in plan r4. U2 -> Antigravity implementer ctx_c3f171e367e4 (route implement: antigravity). U1/U1b -> orca-7f |
 | 06/12/26 | R3 workflow diff Codex r1 (ctx_86730e999e2a, msg_0c75c4eb228e) | CHANGES REQUIRED: 4 verifier predicate gaps. Fix cycle to Antigravity implementer ctx_eefa90ec93be |
 | 06/12/26 | R3 workflow diff Codex r2 (ctx_358854aa7456, msg_d84ae531ad2d) | CHANGES REQUIRED: 1 blocker (reader -astra alias accepted). D40 direct fix 43e369b + pin b026a8d by Tier 2 (red/green shown). D43 cap reached; owner asked about round 3 |
+| 06/12/26 | R3 workflow diff round 3 | Owner: accept on Tier 2 checks; no round 3. Branch feat/r3-u2-engram-config at b026a8d ready; merge after sandbox U1/U1b |
