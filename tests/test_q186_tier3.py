@@ -1014,7 +1014,7 @@ class DispatchTier3(DispatchBase):
         self.assertIn(str(self.home / "orca/plan-drafts/repo/chg-1.md"), spec)
         seen = json.loads(json.loads((self.home / "orca.log.slot").read_text().splitlines()[0]))
         self.assertEqual(seen, {"worktree": str(self.wt), "runId": "run_x", "dispatchId": None,
-                                "repo": "repo", "changeId": "chg-1"})
+                                "repo": "repo", "changeId": "chg-1", "model": "gemini-pro-orchestrator-neon"})
         self.assertEqual(self.slot(), dict(seen, dispatchId="ctx_new1"))
         self.assertEqual(stat.S_IMODE(self.slot_path.stat().st_mode), 0o600)
         self.assertEqual(self.calls("worker-retain"), [])
@@ -1841,6 +1841,7 @@ class DispatchImpl(DispatchBase):
         self.IARGS = ["--environment", "local", "--agent", "antigravity", "--run", "run_x", "--change-id", "chg-1",
                       "--task-title", "T", "--spec", "DO IT", "--base-commit", self.base, "--tier3-mode", "implement",
                       "--tier3-impl-live", "--routine", "D42 gate: test dispatch"]
+        self.q189_setup()
 
     def g(self, cwd, *a):
         return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=cwd, check=True,
@@ -1876,7 +1877,8 @@ class DispatchImpl(DispatchBase):
         self.assertTrue(spec.endswith("## Task\nDO IT"))
         seen = json.loads(json.loads((self.home / "orca.log.slot").read_text().splitlines()[0]))
         self.assertEqual(seen, {"worktree": str(self.iwt), "runId": "run_x", "dispatchId": None, "repo": "repo",
-                                "changeId": "chg-1", "tier3Mode": "implement"})
+                                "changeId": "chg-1", "tier3Mode": "implement",
+                                "model": "gemini-pro-orchestrator-neon"})
         self.assertEqual(self.slot(), dict(seen, dispatchId="ctx_new1"))
 
     def test_implement_dispatch_is_off_until_the_live_flag_is_given(self):
@@ -2026,3 +2028,174 @@ class ImplementerRole(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+
+class _Q189Models:
+    """Q189: per-mode model allowlists and the advise mode (mixed into DispatchImpl below)."""
+
+    def q189_setup(self):
+        self.awt = self.add_wt("tier3-advice-a", "adv/a")
+        # ARGS carries the plain worktree's own head; the linked worktrees sit at self.base.
+        self.DARGS = [self.base if x == self.head else x for x in self.ARGS]
+        self.AARGS = self.DARGS + ["--tier3-mode", "advise"]
+
+    def model(self):
+        (argv,) = self.starts()
+        return argv[argv.index("--model") + 1]
+
+    def launch(self, args, wt):
+        self.slot_path.unlink(missing_ok=True)
+        done = self.dispatch(*args, wt=wt)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done
+
+    def test_draft_models(self):
+        self.launch(self.ARGS, self.wt)
+        self.assertEqual(self.model(), "gemini-pro-orchestrator-neon")
+        self.assertEqual(self.slot()["model"], "gemini-pro-orchestrator-neon")
+        self.slot_path.unlink()
+        self.launch(self.ARGS + ["--model", "claude-sonnet-5-5-high"], self.wt)
+        self.assertEqual(self.slot()["model"], "claude-sonnet-5-5-high")
+        self.slot_path.unlink()
+        for m in ("claude-opus-5-5-high", "gemini-3-pro"):
+            with self.subTest(m=m):
+                done = self.refused(*self.ARGS, "--model", m)
+                self.assertIn("model must be one of", done.stderr)
+
+    def test_draft_refuses_an_advice_worktree_but_advise_takes_it(self):
+        self.refused(*self.DARGS, wt=self.awt, why="draft in advice worktree")
+        self.launch(self.AARGS, self.awt)  # control
+
+    def test_advise_models_worktree_and_flags(self):
+        self.launch(self.AARGS, self.awt)
+        self.assertEqual(self.model(), "claude-opus-5-5-high")
+        slot = self.slot()
+        self.assertEqual((slot["tier3Mode"], slot["model"]), ("advise", "claude-opus-5-5-high"))
+        (argv,) = self.starts()
+        spec = argv[argv.index("--spec") + 1]
+        self.assertTrue(spec.startswith((ROOT / "roles/tier-3-advise.md").read_text()))
+        self.assertIn("Advice path: %s" % (self.home / "orca/advice/repo/chg-1.md"), spec)
+        self.slot_path.unlink()
+        self.launch(self.AARGS + ["--model", "claude-opus-5-5-medium"], self.awt)
+        self.assertEqual(self.slot()["model"], "claude-opus-5-5-medium")
+        self.slot_path.unlink()
+        for m in ("gemini-pro-orchestrator-neon", "claude-sonnet-5-5-high"):
+            with self.subTest(m=m):
+                self.refused(*self.AARGS, "--model", m, wt=self.awt)
+        plain = self.add_wt("tier3-plain", "adv/p")
+        self.refused(*self.AARGS, wt=plain, why="advise in a plain tier3 worktree")
+        self.refused(*self.AARGS, wt=self.iwt, why="advise in an impl worktree")
+        for f in ("--tier3-impl-live", "--tier3-impl-probe"):
+            with self.subTest(f=f):
+                self.refused(*self.AARGS, f, wt=self.awt)
+
+    def test_implement_refuses_claude_models(self):
+        for m in ("claude-sonnet-5-5-high", "claude-opus-5-5-high"):
+            with self.subTest(m=m):
+                self.refused(*self.IARGS, "--model", m, wt=self.iwt)
+        self.ok(*self.IARGS, "--model", "gemini-pro-orchestrator-neon")  # control
+
+    def test_hook_and_dispatch_allowlists_agree(self):
+        hook = load(HOOK, "hook_models")
+        src = (DISPATCH).read_text()
+        for mode, models in hook.MODEL_ALLOW.items():
+            for m in models:
+                self.assertIn('"%s"' % m, src, (mode, m))
+        self.assertEqual(set(hook.MODEL_ALLOW), {"draft", "advise", "implement"})
+
+
+class HookAdvise(HookBase):
+    def setUp(self):
+        super().setUp()
+        self.wt = self.home / "ai-workspace/worktrees/repo/tier3-advice-a"
+        (self.wt / "sub").mkdir(parents=True)
+        (self.wt / "a.txt").write_text("alpha\n")
+        self.advice_dir = self.home / "orca/advice/repo"
+        self.advice_dir.mkdir(parents=True)
+        self.advice = self.advice_dir / "chg-1.md"
+        self.write_slot(tier3Mode="advise", model="claude-opus-5-5-high")
+
+    def write(self, path, tool="write_file", key="Path"):
+        return self.run_hook(self.payload(tool, {key: str(path), "Content": "x"}))
+
+    def test_allowed_calls_with_controls(self):
+        self.allow(self.run_hook(self.payload("read_file", {"Path": str(self.wt / "a.txt")})))
+        self.allow(self.run_hook(self.payload("view_file", {"AbsolutePath": str(self.wt / "a.txt")})))
+        self.allow(self.write(self.advice))
+        self.allow(self.cmd(send_line(extra=" --report-path %s" % self.advice)))
+        self.allow(self.write(self.advice, "write_to_file", "TargetFile"))
+
+    def test_denials(self):
+        self.deny(self.run_hook(self.payload("read_file", {"Path": str(self.home / "outside.txt")})))
+        self.deny(self.write(self.wt / "a.txt"))
+        self.deny(self.write(self.home / "orca/plan-drafts/repo/chg-1.md"))
+        self.deny(self.write(self.advice_dir / "other.md"))
+        self.deny(self.cmd(send_line(extra=" --report-path %s" % (self.drafts / "chg-1.md"))))
+        self.deny(self.run_hook(self.payload("invoke_subagent", {"TypeName": "tier3_explorer", "Model": "inherit"})))
+        self.deny(self.run_hook(self.payload("mcp_engram_mem_search", {"query": "x"})))
+        self.deny(self.cmd("/x/scripts/tier3-run-tests.sh py"))
+        self.deny(self.run_hook(self.payload("bogus_tool", {})))
+
+    def test_symlink_and_hardlink_advice_targets_are_denied(self):
+        self.allow(self.write(self.advice))  # control
+        os.symlink(self.home / "outside.txt", self.advice)
+        self.deny(self.write(self.advice))
+        self.advice.unlink()
+        self.advice.write_text("x")
+        os.link(self.advice, self.advice_dir / "alias.md")
+        self.deny(self.write(self.advice))
+
+    def test_model_must_be_in_the_allowlist_and_present(self):
+        call = lambda: self.run_hook(self.payload("read_file", {"Path": str(self.wt / "a.txt")}))
+        self.allow(call())
+        self.write_slot(tier3Mode="advise", model="claude-opus-5-5-medium")
+        self.allow(call())
+        for over in ({"model": "gemini-pro-orchestrator-neon"}, {"model": "claude-sonnet-5-5-high"}, {}):
+            with self.subTest(over=over):
+                self.write_slot(tier3Mode="advise", **over)
+                self.deny(call())
+
+    def test_unknown_mode_and_wrong_worktree_names_are_denied(self):
+        call = lambda: self.run_hook(self.payload("read_file", {"Path": str(self.wt / "a.txt")}))
+        self.write_slot(tier3Mode="bogus", model="claude-opus-5-5-high")
+        self.deny(call())
+        # advise slot in a plain tier3 worktree
+        self.write_slot(tier3Mode="advise", model="claude-opus-5-5-high", worktree=str(self.other))
+        self.deny(self.run_hook(self.payload("view_file", {"AbsolutePath": str(self.other)}, cwd="other", paths="other")))
+        # a draft slot in a tier3-advice-* worktree
+        self.write_slot(model="gemini-pro-orchestrator-neon")
+        self.deny(self.run_hook(self.payload("view_file", {"AbsolutePath": str(self.wt / "a.txt")})))
+        # control: the same draft slot in a plain tier3 worktree
+        self.write_slot(model="gemini-pro-orchestrator-neon", worktree=str(self.other))
+        self.allow(self.run_hook(self.payload("view_file", {"AbsolutePath": str(self.other)}, cwd="other", paths="other")))
+
+    def test_draft_and_implement_slot_models(self):
+        call = lambda: self.run_hook(self.payload("view_file", {"AbsolutePath": str(self.other)}, cwd="other", paths="other"))
+        self.write_slot(worktree=str(self.other))
+        self.allow(call())  # no model recorded: still allowed (older slot)
+        self.write_slot(worktree=str(self.other), model="claude-sonnet-5-5-high")
+        self.allow(call())
+        self.write_slot(worktree=str(self.other), model="claude-opus-5-5-high")
+        self.deny(call())
+
+
+for _n in [n for n in vars(_Q189Models) if n.startswith("test_")]:
+    setattr(DispatchImpl, _n, vars(_Q189Models)[_n])
+for _n in ("q189_setup", "model", "launch"):
+    setattr(DispatchImpl, _n, vars(_Q189Models)[_n])
+
+
+class ReleaseAdviseSlot(FakeOrcaBase):
+    def test_advise_slot_is_valid_only_in_an_advice_worktree(self):
+        for wt, mode, cleared in (("/x/tier3-advice-a", "advise", True), ("/x/tier3-a", "advise", False),
+                                  ("/x/tier3-advice-a", "draft", False), ("/x/tier3-a", "draft", True)):
+            with self.subTest(wt=wt, mode=mode):
+                self.cfg.update(pages=[[row("ctx_e1")]], release={"ctx_e1": "released"})
+                self.save()
+                self.put_slot()
+                slot = dict(json.loads(self.slot_path.read_text()), worktree=wt, tier3Mode=mode)
+                self.slot_path.write_text(json.dumps(slot))
+                done = subprocess.run([sys.executable, str(RELEASE), "--run", "run_1"], env=self.env(),
+                                      capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(self.slot() is None, cleared)

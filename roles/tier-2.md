@@ -87,6 +87,9 @@ Live use starts only after the owner has passed S8 of `docs/specs/q186-spec.md`.
    - `antigravity`: follow steps 1-7 below. If a D42 check refuses (slot in use, S8 not passed), take the next pool.
    - `codex`: a Run-bound Codex worker writes the independent draft from the same brief (step 3 rules). If the
      Codex slot is in use, take the next pool.
+   - `antigravity-claude`: a D42 draft by `--tier3-mode draft --model claude-sonnet-5-5-high`. Use it only
+     when Gemini and Codex are not eligible. Gemini stays first because the draft must come from another
+     model family than Tier 2.
    - `claude`: a Claude subagent writes the independent draft from the same brief.
    If `ranked` is empty or every pool refuses, write no independent draft. Your own plan and the D1 Codex
    plan review do not change.
@@ -116,6 +119,18 @@ Live use starts only after the owner has passed S8 of `docs/specs/q186-spec.md`.
    commit of the brief, and `git status --porcelain` must show nothing except `.codegraph/`. If either check
    fails or errors, reject the draft. Body-only delivery is owner scope (S8): the installed hook is in file
    mode and no decode helper ships. Then run `scripts/release-settled-workers.py --run <run>` and read its exit status.
+
+## Advice on Antigravity (Q189)
+
+For advisor-ladder step 1, run `usage_ledger.py route --task advise --json` (paths as in "Repository questions").
+
+- `antigravity-claude`: create `~/ai-workspace/worktrees/<repo>/tier3-advice-<name>` at the base commit. Run
+  `scripts/dispatch-worker.sh <worktree> --environment local --agent antigravity --tier3-mode advise --run <run>
+  --change-id <id> --base-commit <full sha> --task-title ... --spec ...`. The default model is
+  `claude-opus-5-5-high`. Put one bounded question in the brief. Do not pass `--plan-draft`.
+- The worker writes `~/orca/advice/<repo>/<change-id>.md` and reports it with `worker_done --report-path`.
+  Treat the advice as evidence, not approval.
+- `claude`: use the Claude Code Opus subagent.
 
 ## Implementation routing (Q188, owner 05/12/26)
 

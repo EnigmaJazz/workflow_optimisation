@@ -138,6 +138,17 @@ class DraftGate(unittest.TestCase):
         self.assertNotIn("--routine", calls)
         self.assertEqual(self.log.read_text().strip().split("\t")[2], "routine")
 
+    def test_advise_dispatch_is_not_gated_and_implement_is_the_control(self):
+        r = self.run_script("--agent", "antigravity", "--tier3-mode", "advise", "--run", "run_1", "--spec", "q")
+        self.assertNotEqual(r.returncode, 3, r.stderr)  # refused later by tier3 checks, not by the D42 gate
+        self.assertNotIn("D42", r.stderr)
+        self.assertFalse(self.log.exists())
+        r = self.run_script("--agent", "antigravity", "--tier3-mode", "implement", "--run", "run_1", "--spec", "q")
+        self.assertEqual(r.returncode, 3, r.stderr)  # control: the gate does fire for implement
+        self.assertIn("D42", r.stderr)
+        r = self.run_script("--agent", "antigravity", "--tier3-mode", "advise", "--routine", "x", "--spec", "q")
+        self.assertEqual(r.returncode, 2, r.stderr)  # the flags stay implementation-only
+
 
 if __name__ == "__main__":
     unittest.main()

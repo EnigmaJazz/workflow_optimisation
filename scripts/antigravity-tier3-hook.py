@@ -12,7 +12,11 @@ Everything else is denied, never `ask`, because a cached grant such as `command(
 
 Implement mode (Q188): a slot with `tier3Mode: "implement"` and a `tier3-impl-*` worktree adds writes inside the
 worktree, `read_file`, the pinned test wrapper and a lock-free `git status`. Its reasons start with `tier3-impl:`.
-A slot without `tier3Mode`, or with `"draft"`, keeps the rules above, and draft mode refuses a `tier3-impl-*` worktree.
+A slot without `tier3Mode`, or with `"draft"`, keeps the rules above, and draft mode refuses a `tier3-impl-*` or
+`tier3-advice-*` worktree.
+Advise mode (Q189): a slot with `tier3Mode: "advise"` and a `tier3-advice-*` worktree follows the draft rules, with
+the write target and the worker_done --report-path both the exact advice file ~/orca/advice/<repo>/<cid>.md, plus
+`read_file`; `invoke_subagent` is denied. A slot `model`, if present, must be in the mode allowlist (required for advise).
 """
 import json
 import os
@@ -43,6 +47,12 @@ EXPLORER_KEYS = {"TypeName", "Model", "Prompt", "Task", "Description", "toolSumm
 CWD_KEYS = ("Cwd", "cwd", "WorkingDirectory", "workdir")
 BG_KEYS = ("Background", "IsBackground", "RunInBackground")
 COMMAND_KEYS = {"CommandLine", "WaitMsBeforeAsync", "NotificationTimeoutSeconds", "toolSummary", *CWD_KEYS, *BG_KEYS}
+ADVICE_PREFIX = "tier3-advice-"
+# Per-mode model allowlists, first = default. scripts/dispatch-worker.sh keeps the same table (a test checks they agree).
+MODEL_ALLOW = {"draft": ("gemini-pro-orchestrator-neon", "claude-sonnet-5-5-high"),
+               "advise": ("claude-opus-5-5-high", "claude-opus-5-5-medium"),
+               "implement": ("gemini-pro-orchestrator-neon",)}
+ADVISE_READ_ARGS = dict(READ_ARGS, read_file=("Path", {"StartLine", "EndLine", "ByteOffset"}))
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 HANDLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]*\Z")
 DISPATCH_RE = re.compile(r"^ctx_[A-Za-z0-9]+\Z")
@@ -113,7 +123,9 @@ class Scope:
         self.home, self.slot = home, slot
         self.wt = slot["worktree"]
         self.bound = slot["dispatchId"] is not None
-        self.draft = os.path.join(home, "orca", "plan-drafts", slot["repo"], slot["changeId"] + ".md")
+        self.sub = "advice" if slot.get("tier3Mode") == "advise" else "plan-drafts"
+        self.advise = self.sub == "advice"
+        self.draft = os.path.join(home, "orca", self.sub, slot["repo"], slot["changeId"] + ".md")
 
     def resolve(self, p):
         if not isinstance(p, str) or not p or "\0" in p:
@@ -265,7 +277,7 @@ def check_write(sc, name, args, mode):
     key = WRITE_TOOLS[name]
     if args.get(key) != sc.draft:
         raise Deny("%s is not the registered draft path" % key)
-    base = os.path.join(os.path.realpath(sc.home), "orca", "plan-drafts")
+    base = os.path.join(os.path.realpath(sc.home), "orca", sc.sub)
     d = os.path.dirname(sc.draft)
     if os.path.realpath(d) != os.path.join(base, sc.slot["repo"]) or os.path.islink(d) \
             or not os.path.isdir(d) or os.path.islink(base):
@@ -355,8 +367,9 @@ def check_impl_tool(sc, name, args):
 def check_tool(sc, name, args, mode):
     if name == "run_command":
         return check_command(sc, args, mode)
-    if name in READ_ARGS:
-        path_key, others = READ_ARGS[name]
+    reads = ADVISE_READ_ARGS if sc.advise else READ_ARGS
+    if name in reads:
+        path_key, others = reads[name]
         only_keys(args, {path_key} | others)
         if path_key not in args:
             raise Deny("%s needs %s" % (name, path_key))
@@ -365,6 +378,8 @@ def check_tool(sc, name, args, mode):
     if name in WRITE_TOOLS:
         return check_write(sc, name, args, mode)
     if name == "invoke_subagent":
+        if sc.advise:
+            raise Deny("advise mode allows no subagent")
         only_keys(args, EXPLORER_KEYS)
         if args.get("TypeName") != EXPLORER or args.get("Model") not in EXPLORER_MODELS:
             raise Deny("only tier3_explorer with Model inherit (or omitted) may be invoked")
@@ -394,11 +409,17 @@ def _decide(payload, home=None, mode=None):
         paths = paths or []
         slot = load_slot(home)
         tier3_mode = slot.get("tier3Mode", "draft")
-        if tier3_mode not in ("draft", "implement"):
+        if tier3_mode not in MODEL_ALLOW:
             raise Deny("Tier 3 slot is malformed")
-        is_impl_wt = os.path.basename(slot["worktree"]).startswith(IMPL_PREFIX)
-        if tier3_mode == "draft" and is_impl_wt:
-            raise Deny("draft mode refuses a %s* worktree" % IMPL_PREFIX)
+        model = slot.get("model")
+        if ("model" in slot or tier3_mode == "advise") and model not in MODEL_ALLOW[tier3_mode]:
+            raise Deny("slot model is missing or not allowed for %s mode" % tier3_mode)
+        wt_name = os.path.basename(slot["worktree"])
+        is_impl_wt = wt_name.startswith(IMPL_PREFIX)
+        if tier3_mode == "draft" and (is_impl_wt or wt_name.startswith(ADVICE_PREFIX)):
+            raise Deny("draft mode refuses a %s* or %s* worktree" % (IMPL_PREFIX, ADVICE_PREFIX))
+        if tier3_mode == "advise" and not wt_name.startswith(ADVICE_PREFIX):
+            raise Deny("advise mode needs a %s* worktree" % ADVICE_PREFIX)
         if tier3_mode == "implement":
             tag = "tier3-impl"
             if not is_impl_wt:

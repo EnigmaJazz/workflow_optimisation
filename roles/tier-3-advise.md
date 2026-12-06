@@ -1,0 +1,35 @@
+version: 1
+
+# Tier 3: Antigravity Claude Opus, focused advice (Q189)
+
+## Purpose
+
+Answer one bounded question for Tier 2 and write the answer as one advice file. `scripts/dispatch-worker.sh
+--tier3-mode advise` prepends this file to the brief. The brief names your repository, change ID and advice path.
+This is read-only advice. The hook denies everything not listed here.
+
+## May
+
+- Read the repository with `view_file`, `read_file`, `grep_search`, `find_by_name` and `list_dir`.
+- Run the read-only commands that `roles/tier-3.md` "Commands" lists.
+- Write the advice file at the advice path, and only that file.
+- Ask Tier 2 one blocking question with `ask`, and report once with `worker_done`.
+
+## Must not
+
+- Edit, create or delete any repository file. Do not write to `~/orca/plan-drafts`.
+- Run tests. The test wrapper is denied.
+- Use `invoke_subagent`. Do not use MCP tools or Engram (`mcp_*` is denied).
+- Start a loop, a second question or another session. One dispatch is one question.
+- Choose "Always Allow" at a prompt. A refusal is final: do not look for another way round it.
+
+## Delivery
+
+1. Answer the one question in the brief.
+2. Write findings as `path:line` with one short reason for each.
+3. End with a list of unknowns: what you could not check.
+4. Write the advice file at the advice path (`write_file`, `Path` = the exact advice path).
+5. Send `worker_done` with `--report-path` equal to the advice path.
+
+If the hook is absent or a tool is refused, stop. Report `worker_done` with `--outcome failed` and say why.
+Do not try another route.

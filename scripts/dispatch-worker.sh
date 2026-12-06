@@ -113,7 +113,10 @@ fi
 read -r -d '' TIER3_PY <<'PY' || true
 import importlib.util, json, os, re, stat, subprocess, sys
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\Z")  # \Z, not $: a final newline is not part of an id
-MODEL = "gemini-pro-orchestrator-neon"
+# Per-mode model allowlists, first = default (the hook keeps the same table in MODEL_ALLOW; a test checks they agree).
+MODELS = {"draft": ("gemini-pro-orchestrator-neon", "claude-sonnet-5-5-high"),
+          "advise": ("claude-opus-5-5-high", "claude-opus-5-5-medium"),
+          "implement": ("gemini-pro-orchestrator-neon",)}
 TRACKER_HOOK = ("/home/james/orca/workspaces/workflow_optimisation/multi-tier-orchestration-spec/"
                 "scripts/antigravity-tier3-hook.py")
 TRACKER_WRAPPER = ("/home/james/orca/workspaces/workflow_optimisation/multi-tier-orchestration-spec/"
@@ -178,7 +181,7 @@ def git(d, *a):
     return p.stdout.strip("\n") if p.returncode == 0 else None
 
 def prepare(d, outfile, argv):
-    keep, brief, cid, base, model, seen = [], None, None, None, False, set()
+    keep, brief, cid, base, model, seen = [], None, None, None, None, set()
     mode, live, probe = "draft", False, False
     i = 0
     while i < len(argv):
@@ -211,9 +214,7 @@ def prepare(d, outfile, argv):
             brief = v
             keep.append("--spec"); keep.append(None)
         else:
-            if a == "--model":
-                if v != MODEL: refuse("model must be " + MODEL)
-                model = True
+            if a == "--model": model = v
             if a == "--environment" and v != "local": refuse("--environment must be local")
             if a == "--agent" and v != "antigravity": refuse("--agent must be antigravity")
             keep.append(a)
@@ -224,7 +225,10 @@ def prepare(d, outfile, argv):
     if "--environment" not in argv: refuse("--environment local is required")
     if not (cid and ID.match(cid)): refuse("--change-id must match [A-Za-z0-9][A-Za-z0-9._-]*")
     if not (brief and brief.strip()): refuse("a nonempty brief is required")
-    if mode not in ("draft", "implement"): refuse("--tier3-mode must be draft or implement")
+    if mode not in MODELS: refuse("--tier3-mode must be draft, advise or implement")
+    if model is not None and model not in MODELS[mode]:
+        refuse("model must be one of " + ", ".join(MODELS[mode]) + " (mode " + mode + ")")
+    model = model or MODELS[mode][0]
     if (live or probe) and mode != "implement":
         refuse("--tier3-impl-live and --tier3-impl-probe are only for --tier3-mode implement")
     if live and probe: refuse("--tier3-impl-live and --tier3-impl-probe are mutually exclusive")
@@ -235,14 +239,16 @@ def prepare(d, outfile, argv):
         name_re = r"^tier3-impl-u4probe-[A-Za-z0-9._-]+\Z"
     elif mode == "implement":  # production never takes a probe worktree
         name_re = r"^tier3-impl-(?!u4probe-)[A-Za-z0-9._-]+\Z"
+    elif mode == "advise":
+        name_re = r"^tier3-advice-[A-Za-z0-9._-]+\Z"
     else:
-        name_re = r"^tier3-(?!impl-)[A-Za-z0-9._-]+\Z"
+        name_re = r"^tier3-(?!impl-|advice-)[A-Za-z0-9._-]+\Z"
     home = os.path.realpath(HOME)
     parts = os.path.relpath(d, os.path.join(home, "ai-workspace", "worktrees")).split(os.sep) if d.startswith(home + os.sep) else []
     if (not os.path.isabs(d) or os.path.realpath(d) != d or len(parts) != 2 or not ID.match(parts[0])
             or not re.match(name_re, parts[1]) or parts[0] == ".."):
         refuse("checkout must be the canonical ~/ai-workspace/worktrees/<repo>/%s<name>"
-               % ("tier3-impl-u4probe-" if probe else "tier3-impl-<not u4probe-> " if mode == "implement" else "tier3-"))
+               % ("tier3-impl-u4probe-" if probe else "tier3-impl-<not u4probe-> " if mode == "implement" else "tier3-advice-" if mode == "advise" else "tier3-"))
     repo = parts[0]
     if os.path.realpath(git(d, "rev-parse", "--show-toplevel") or "/nonexistent") != d: refuse("checkout is not a git root")
     if not (base and re.match(r"^[0-9a-f]{40}\Z", base)): refuse("--base-commit <full sha> is required")
@@ -271,7 +277,8 @@ def prepare(d, outfile, argv):
         refuse("tier3-readonly hook entry is missing or invalid in ~/.gemini/config/hooks.json "
                "(Orca may have rewritten hooks.json); refusing to start")
     slot = {"worktree": d, "runId": run, "dispatchId": None, "repo": repo, "changeId": cid}
-    if mode == "implement": slot["tier3Mode"] = "implement"
+    if mode in ("implement", "advise"): slot["tier3Mode"] = mode
+    slot["model"] = model
     if probe: slot["tier3Probe"] = True
     if not rsw.reserve(slot):
         refuse("a Tier 3 slot already exists; settle and release that worker first", 11)
@@ -280,12 +287,17 @@ def prepare(d, outfile, argv):
         text = ("%s\n## Dispatch\nRepository: %s\nChange ID: %s\nWorktree: %s\nBranch: %s\nBase commit: %s\n"
                 "Test command: %s py\nStatus command: %s\n\n## Task\n%s"
                 % (role, repo, cid, d, branch, base, wrapper(), STATUS_IMPL, brief))
+    elif mode == "advise":
+        role = open(os.path.join(here, "..", "roles", "tier-3-advise.md"), encoding="utf-8").read()
+        advice = os.path.join(home, "orca", "advice", repo, cid + ".md")
+        os.makedirs(os.path.dirname(advice), exist_ok=True)
+        text = "%s\n## Dispatch\nRepository: %s\nChange ID: %s\nAdvice path: %s\n\n## Task\n%s" % (role, repo, cid, advice, brief)
     else:
         role = open(os.path.join(here, "..", "roles", "tier-3.md"), encoding="utf-8").read()
         draft = os.path.join(home, "orca", "plan-drafts", repo, cid + ".md")
         text = "%s\n## Dispatch\nRepository: %s\nChange ID: %s\nDraft path: %s\n\n## Task\n%s" % (role, repo, cid, draft, brief)
     keep[keep.index(None)] = text
-    if not model: keep += ["--model", MODEL]
+    if "--model" not in keep: keep += ["--model", model]
     with open(outfile, "wb") as f:
         f.write(b"\0".join(x.encode() for x in keep) + b"\0")
 
