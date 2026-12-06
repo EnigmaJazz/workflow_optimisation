@@ -237,6 +237,12 @@ The lean route has no advice phase and no planning seat: the orchestrator plans,
 - When a turn starts from an Orca dispatch, report to the coordinator only through `host_orca_report`, using the terminal, `taskId` and `dispatchId` the dispatch preamble supplies: `ask` for a question it must answer (needs `body`), `heartbeat` during long work (needs `subject` and `phase`), and `worker_done` exactly once when the dispatched work is finished, blocked or failed (needs `subject`, `body` and `outcome` `succeeded`, `blocked` or `failed`), before ending the turn. A result or question left only in chat never reaches the coordinator, so always send `worker_done`, even when the owner is also told in chat; never invent or guess the identifiers, and when a turn has no Orca dispatch preamble do not call `host_orca_report`.
 <!-- SECURE:END id=user:host-tools-relay -->
 
+<!-- SECURE:BEGIN id=user:stage-reads kind=add after=### Safety -->
+### Staged work reads
+
+Before staged work, confirm the chain and stage with `host_stage_list` and `host_stage_show` (read-only). Never call a stage decision tool (`host_stage_approve`, `host_stage_reject`, `host_stage_apply`, `host_stage_reconcile`). Stage decisions belong to the owner in a `stage-review` session.
+<!-- SECURE:END id=user:stage-reads -->
+
 <!-- SECURE:BEGIN id=user:project-registration kind=add after=## ODD Orchestrator -->
 ### Secure Project Registration — Pre-Routing Gate
 

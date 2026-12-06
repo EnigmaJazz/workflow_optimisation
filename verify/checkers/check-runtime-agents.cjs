@@ -2320,6 +2320,7 @@ for (const t of ["context7_query-docs","context7_resolve-library-id","codegraph_
 }
 
 const STAGE_REVIEW_AGENT="stage-review"
+const STAGE_REVIEW_ORCHESTRATOR="gentle-orchestrator"
 const STAGE_REVIEW_READ_TOOLS=["host_stage_list","host_stage_show"]
 const STAGE_REVIEW_DECISION_TOOLS=["host_stage_approve","host_stage_reject","host_stage_apply","host_stage_reconcile"]
 const STAGE_REVIEW_HOST_STAGE_TOOLS=["host_stage_list","host_stage_show","host_stage_approve","host_stage_reject","host_stage_apply","host_stage_reconcile"]
@@ -2447,7 +2448,10 @@ function stageReviewHostStageFailures(config, runtimeAgents) {
     for (const toolName of STAGE_REVIEW_HOST_STAGE_TOOLS) {
       const eff=configEffectivePermission(gp, agent.permission, toolName)
       const enabled=configToolEnabled(agent.tools, toolName)
-      if (eff!=="deny" || enabled) failures.push(`STAGE_REVIEW_HOST_STAGE_EXPOSED: ${name}.${toolName}`)
+      if (name===STAGE_REVIEW_ORCHESTRATOR && STAGE_REVIEW_READ_TOOLS.includes(toolName)) {
+        // Q102 R1c: the two read tools are allowed and enabled for the orchestrator.
+        if (eff!=="allow" || !enabled) failures.push(`STAGE_REVIEW_ORCHESTRATOR_READ_TOOL_NOT_ALLOW: ${toolName}=${show(eff)}`)
+      } else if (eff!=="deny" || enabled) failures.push(`STAGE_REVIEW_HOST_STAGE_EXPOSED: ${name}.${toolName}`)
     }
   }
   if (Array.isArray(runtimeAgents)) {
@@ -2468,7 +2472,9 @@ function stageReviewHostStageFailures(config, runtimeAgents) {
       if (!dbg || typeof dbg!=="object" || dbg.name===STAGE_REVIEW_AGENT) continue
       for (const toolName of STAGE_REVIEW_HOST_STAGE_TOOLS) {
         const eff=permissionActionForValue(dbg, toolName, "*")
-        if (eff!=="deny" || dbg.tools?.[toolName]===true) failures.push(`STAGE_REVIEW_RUNTIME_HOST_STAGE_EXPOSED: ${dbg.name}.${toolName}`)
+        if (dbg.name===STAGE_REVIEW_ORCHESTRATOR && STAGE_REVIEW_READ_TOOLS.includes(toolName)) {
+          if (eff!=="allow") failures.push(`STAGE_REVIEW_RUNTIME_ORCHESTRATOR_READ_TOOL_NOT_ALLOW: ${toolName}=${show(eff)}`)
+        } else if (eff!=="deny" || dbg.tools?.[toolName]===true) failures.push(`STAGE_REVIEW_RUNTIME_HOST_STAGE_EXPOSED: ${dbg.name}.${toolName}`)
       }
     }
   }
@@ -2584,7 +2590,8 @@ function stageReviewPositiveControlFailures() {
       host_stage_reconcile:"deny",
     },
     agent:{
-      "gentle-orchestrator":{mode:"primary",permission:{task:{"*":"ask","stage-review":"deny"}}},
+      "gentle-orchestrator":{mode:"primary",tools:{host_stage_list:true,host_stage_show:true},permission:{host_stage_list:"allow",host_stage_show:"allow",task:{"*":"ask","stage-review":"deny"}}},
+      "other-agent":{mode:"subagent",permission:{task:{"stage-review":"deny"}}},
       "stage-review":{
         mode:"primary",
         tools:{"*":false,read:true,grep:true,glob:true,host_stage_list:true,host_stage_show:true,host_stage_approve:true,host_stage_reject:true,host_stage_apply:true,host_stage_reconcile:true},
@@ -2594,7 +2601,7 @@ function stageReviewPositiveControlFailures() {
   }
   const baseFallback={noFallbackAgents:["stage-review"],agentFallbackModels:{}}
   const baseRuntime=[
-    {name:"gentle-orchestrator",mode:"primary",permission:[{permission:"task",pattern:"*",action:"ask"},{permission:"task",pattern:"stage-review",action:"deny"}],tools:{}},
+    {name:"gentle-orchestrator",mode:"primary",permission:[{permission:"host_stage_approve",pattern:"*",action:"deny"},{permission:"host_stage_reject",pattern:"*",action:"deny"},{permission:"host_stage_apply",pattern:"*",action:"deny"},{permission:"host_stage_reconcile",pattern:"*",action:"deny"},{permission:"host_stage_list",pattern:"*",action:"allow"},{permission:"host_stage_show",pattern:"*",action:"allow"},{permission:"task",pattern:"*",action:"ask"},{permission:"task",pattern:"stage-review",action:"deny"}],tools:{}},
     {name:"plugin-agent",mode:"subagent",permission:[{permission:"task",pattern:"stage-review",action:"deny"}],tools:{}},
     {name:"stage-review",mode:"primary",permission:[{permission:"*",pattern:"*",action:"deny"},{permission:"task",pattern:"*",action:"deny"},{permission:"read",pattern:"*",action:"allow"},{permission:"grep",pattern:"*",action:"allow"},{permission:"glob",pattern:"*",action:"allow"},{permission:"host_stage_list",pattern:"*",action:"allow"},{permission:"host_stage_show",pattern:"*",action:"allow"},{permission:"host_stage_approve",pattern:"*",action:"ask"},{permission:"host_stage_reject",pattern:"*",action:"ask"},{permission:"host_stage_apply",pattern:"*",action:"ask"},{permission:"host_stage_reconcile",pattern:"*",action:"ask"}],tools:{}},
   ]
@@ -2617,8 +2624,17 @@ function stageReviewPositiveControlFailures() {
   if (!stageReviewHostStageFailures(decisionAllow, baseRuntime).some((f)=>f.includes("STAGE_REVIEW_DECISION_TOOL_NOT_ASK: host_stage_approve"))) failures.push("STAGE_REVIEW_POSITIVE_CONTROL_FAILED: decision_allow")
 
   const otherHostStage=clone(baseConfig)
-  otherHostStage.agent["gentle-orchestrator"].permission.host_stage_list="allow"
-  if (!stageReviewHostStageFailures(otherHostStage, baseRuntime).some((f)=>f.includes("STAGE_REVIEW_HOST_STAGE_EXPOSED: gentle-orchestrator.host_stage_list"))) failures.push("STAGE_REVIEW_POSITIVE_CONTROL_FAILED: other_host_stage")
+  otherHostStage.agent["other-agent"].permission.host_stage_list="allow"
+  if (!stageReviewHostStageFailures(otherHostStage, baseRuntime).some((f)=>f.includes("STAGE_REVIEW_HOST_STAGE_EXPOSED: other-agent.host_stage_list"))) failures.push("STAGE_REVIEW_POSITIVE_CONTROL_FAILED: other_host_stage")
+
+  // Q102 R1c: the orchestrator gains a decision tool; the orchestrator reads must not be flagged.
+  if (stageReviewHostStageFailures(baseConfig, baseRuntime).some((f)=>f.includes("gentle-orchestrator")||f.includes("ORCHESTRATOR"))) failures.push("STAGE_REVIEW_POSITIVE_CONTROL_FAILED: orchestrator_reads_flagged")
+  const orchDecision=clone(baseConfig)
+  orchDecision.agent["gentle-orchestrator"].permission.host_stage_approve="allow"
+  if (!stageReviewHostStageFailures(orchDecision, baseRuntime).some((f)=>f.includes("STAGE_REVIEW_HOST_STAGE_EXPOSED: gentle-orchestrator.host_stage_approve"))) failures.push("STAGE_REVIEW_POSITIVE_CONTROL_FAILED: orchestrator_decision")
+  const orchReadLost=clone(baseConfig)
+  delete orchReadLost.agent["gentle-orchestrator"].permission.host_stage_show
+  if (!stageReviewHostStageFailures(orchReadLost, baseRuntime).some((f)=>f.includes("STAGE_REVIEW_ORCHESTRATOR_READ_TOOL_NOT_ALLOW: host_stage_show"))) failures.push("STAGE_REVIEW_POSITIVE_CONTROL_FAILED: orchestrator_read_lost")
 
   const bashLeak=clone(baseConfig)
   bashLeak.agent["stage-review"].permission.bash="allow"

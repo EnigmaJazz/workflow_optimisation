@@ -68,6 +68,7 @@ const shared=[
   ].map((name)=>topLevelFunction(`function ${name}(`)),
   ...[
     "STAGE_REVIEW_AGENT",
+    "STAGE_REVIEW_ORCHESTRATOR",
     "STAGE_REVIEW_READ_TOOLS",
     "STAGE_REVIEW_DECISION_TOOLS",
     "STAGE_REVIEW_HOST_STAGE_TOOLS",

@@ -227,12 +227,23 @@ class StageReviewConfigShape(unittest.TestCase):
         for forbidden in ("task", "edit", "write", "bash", *SANDBOX_TOOLS):
             self.assertIs(tools.get(forbidden), False, forbidden)
 
-    def test_global_host_stage_denied_and_orchestrator_untouched(self):
+    def test_global_host_stage_denied_and_orchestrator_reads_only(self):
         for tool in ALL_STAGE_TOOLS:
             self.assertEqual(self.global_perm.get(tool), "deny", tool)
         orch_perm = self.agents["gentle-orchestrator"].get("permission", {})
-        for tool in ALL_STAGE_TOOLS:
-            self.assertNotIn(tool, orch_perm, f"R1c non-goal: gentle-orchestrator must not carry {tool}")
+        orch_tools = self.agents["gentle-orchestrator"].get("tools", {})
+        for tool in READ_TOOLS:
+            self.assertEqual(orch_perm.get(tool), "allow", tool)
+            self.assertIs(orch_tools.get(tool), True, tool)
+        for tool in DECISION_TOOLS:
+            self.assertNotIn(tool, orch_perm)  # global deny applies
+            self.assertNotIn(tool, orch_tools)
+        for name, agent in self.agents.items():
+            if name in (STAGE_REVIEW, "gentle-orchestrator"):
+                continue
+            for tool in ALL_STAGE_TOOLS:
+                self.assertNotIn(tool, agent.get("permission") or {}, f"{name}.{tool}")
+                self.assertNotIn(tool, agent.get("tools") or {}, f"{name}.{tool}")
 
 
 class StageReviewTaskDenies(unittest.TestCase):
@@ -441,11 +452,28 @@ class StageReviewV2CheckerControls(unittest.TestCase):
     def test_planted_host_stage_scoping_violations_fail(self):
         # 5a. Configured other agent granted host_stage_list
         cfg, fb, rt = self.derived_fixture()
-        cfg["agent"]["gentle-orchestrator"]["permission"]["host_stage_list"] = "allow"
+        cfg["agent"]["frontend-dev"]["permission"]["host_stage_list"] = "allow"
         code, failures, _ = self.run_checker(cfg, fb, rt)
         self.assertEqual(code, 1)
-        self.assertTrue(any(f.startswith("STAGE_REVIEW_HOST_STAGE_EXPOSED: gentle-orchestrator.host_stage_list") for f in failures), failures)
+        self.assertTrue(any(f.startswith("STAGE_REVIEW_HOST_STAGE_EXPOSED: frontend-dev.host_stage_list") for f in failures), failures)
 
+        # 5c. R1c: orchestrator gains a decision tool (configured and runtime)
+        for tool in DECISION_TOOLS:
+            cfg, fb, rt = self.derived_fixture()
+            cfg["agent"]["gentle-orchestrator"]["permission"][tool] = "ask"
+            rt["gentle-orchestrator"] = make_debug_agent("gentle-orchestrator", cfg["agent"]["gentle-orchestrator"], cfg["permission"])
+            code, failures, _ = self.run_checker(cfg, fb, rt)
+            self.assertEqual(code, 1, tool)
+            self.assertTrue(any(f.startswith(f"STAGE_REVIEW_HOST_STAGE_EXPOSED: gentle-orchestrator.{tool}") for f in failures), failures)
+            self.assertTrue(any(f.startswith(f"STAGE_REVIEW_RUNTIME_HOST_STAGE_EXPOSED: gentle-orchestrator.{tool}") for f in failures), failures)
+
+        # 5d. R1c: orchestrator loses a read tool
+        cfg, fb, rt = self.derived_fixture()
+        del cfg["agent"]["gentle-orchestrator"]["permission"]["host_stage_show"]
+        rt["gentle-orchestrator"] = make_debug_agent("gentle-orchestrator", cfg["agent"]["gentle-orchestrator"], cfg["permission"])
+        code, failures, _ = self.run_checker(cfg, fb, rt)
+        self.assertEqual(code, 1)
+        self.assertTrue(any(f.startswith("STAGE_REVIEW_ORCHESTRATOR_READ_TOOL_NOT_ALLOW: host_stage_show") for f in failures), failures)
         # 5b. Runtime plugin agent granted host_stage_*
         cfg, fb, rt = self.derived_fixture()
         rt["correctness-reviewer"]["permission"].append({"permission": "host_stage_approve", "pattern": "*", "action": "ask"})

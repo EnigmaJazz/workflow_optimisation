@@ -33,7 +33,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "f9f57ae5d46c1768f38f8646837efb9525df39c0cba07026fb9ecd9039de99cb"
+CURRENT_PROMPT_SHA256 = "fa5690961ee67cccab1783d44fa4be1f55c6ba2c6f3f284508876a4a74b7ce52"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -50,7 +50,8 @@ CURRENT_PROMPT_SHA256 = "f9f57ae5d46c1768f38f8646837efb9525df39c0cba07026fb9ecd9
 # Q182 U5 removed the 13 advisor seats and their task-map entries.
 # Q182 U6 removed gentle-ai-verify, gentle-ai-verify-routine and odd-apply, and removed frontend-lane writer grants.
 # Q102 R1a added the stage-review primary agent, global task deny, and explicit stage-review task denies on all other agents.
-NONPROMPT_CONFIG_SHA256 = "08a85f52452e4fc771ccbc06a56f26f36ba64384bfe761a6aa4e8988aaf4f3b3"
+# Q102 R1c gave the orchestrator host_stage_list and host_stage_show (allow, enabled) and its stage-read overlay rule.
+NONPROMPT_CONFIG_SHA256 = "079c57b306ce1796ad3c1b63c85d704243041b8ceae755eef5636473b242ac9b"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",
