@@ -12,8 +12,10 @@ apply come from the task class in `WORKFLOW.md`, not from the brief.
 ## Flow
 
 1. **Route.** Classify the phase and take the route its class requires (`WORKFLOW.md`). Dispatch the writer
-   directly: `gentle-ai-worker`, or `frontend-apply` for frontend work. Verify with `gentle-ai-verify-lean`.
-   Tier 2 and Codex check the plan before the writer starts; there is no PM, Planner or advice seat.
+   directly: `gentle-ai-worker`, or `frontend-apply` for frontend work. The plan check (Tier 2 and Codex)
+   and the `gentle-ai-verify-lean` pass follow the budget for the actual diff in `WORKFLOW.md`
+   "Verification and advice budget by task type"; a passive tiny fix or simple docs unit needs neither.
+   There is no PM, Planner or advice seat.
 2. **Change.** Implement in the sandbox, test first, staged and unapplied (S17: no worker commits to
    protected paths).
 3. **Assess.** Run `gentle-ai review assess` on the candidate and report the result. Never start a
