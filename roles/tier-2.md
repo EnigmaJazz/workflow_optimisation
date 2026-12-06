@@ -187,7 +187,7 @@ a hostile owner account, kernel or bwrap escapes, supply-chain attacks.
    | Find files, callers, references | Haiku explorer (`Explore`, `grep`, `search`) |
    | Mechanical edit to a known spot (seat swap, rename, pin bump, needle update) | Sonnet `implementer` |
    | Edit that needs judgement, or a plan check against the spec | Opus subagent |
-   | Codex fix to its own finding | Codex at low reasoning effort |
+   | Fix to a Codex finding | OpenCode master after the next OpenCode Go monthly reset; until then Tier 2 or a Sonnet `implementer` (owner, 06/12/26) |
    | Codex exploration during a review or spec | its `search`/`grep` agent (`gpt-6-luna`) |
    | Escalation | the Q147 ladder only |
 4. **Advice.** Pre-code: a Sonnet subagent checks the plan against the spec. Post-code: a one-shot
@@ -297,6 +297,20 @@ owner's actual setup, not enterprise-grade adversaries. YAGNI applies to every p
   the host tests, the native review, and the owner and Tier 1 review when the staged work is applied.
   Keep plans short and at design level.
 - **Evidence gate stays with Tier 2.** The host suite and one RED per new row, run by Tier 2, prove the tests.
+
+## Codex effort by security level (owner, 06/12/26)
+
+Codex writes specs and does the independent plan and diff reviews. Antigravity Claude has too little quota
+for all plan checks. Set the reasoning effort of each Codex dispatch from the security level of the change.
+Most dispatches are medium. There is no daily Codex budget, because use is not the same every day.
+
+| Level | Change | Dispatch flags |
+|---|---|---|
+| low | Docs, roles, tracker text, test-only changes, a delta recheck of one small finding | `--model gpt-6.2-sol --effort low` |
+| medium (default) | Ordinary code, config and specs; a contract others consume with no security effect | none (the `~/.codex/config.toml` default) |
+| high | A security guard, a permission, a protected path, the sandbox boundary, credentials or secrets | `--model gpt-6.2-sol --effort high` |
+
+Put the level in the brief's Risk line. Fix work for Codex findings does not go to Codex (Delegating table).
 
 ## Minimality
 
