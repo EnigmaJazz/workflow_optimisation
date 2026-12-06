@@ -1,4 +1,4 @@
-# Q189 plan r1: use the Antigravity Claude quota (Tier 2, 06/12/26)
+# Q189 plan r2: use the Antigravity Claude quota (Tier 2, 06/12/26)
 
 ## Owner decision (06/12/26, verbatim)
 
@@ -17,6 +17,21 @@ fall back when the bucket is empty; the ledger reads the bucket.
   any other `--model`. Modes: `draft`, `implement`.
 - `scripts/antigravity-tier3-hook.py` accepts slot modes `draft` and `implement`; the draft write target is
   `~/orca/plan-drafts/<repo>/<cid>.md`. `tier3_explorer` keeps `Model: inherit` (its agent file sets Hydrogen).
+
+## Revision 2 (06/12/26): Tier 3 Gemini draft folded in
+
+Draft: `~/orca/plan-drafts/workflow_optimisation/q189-agy-claude.md` (ctx_1383d0b2d806, Gemini 4 Neon). Taken:
+- **A1 Unused-bucket ranking.** Checked live: `antigravity-3p` has headroom 100, state 0, pace `None`, so `pace_class` is
+  `rest` and an eligible `claude` (steady) ranks first. U1 treats a bucket with no reset sample (1970 marker) and
+  `used_pct == 0` as `steady` with projected 0, so the unused bucket ranks first.
+- **A2 Separate advice directory** `~/orca/advice/<repo>/<cid>.md`, so an advice file can never satisfy `--plan-draft`.
+- **A3 Worktree prefix** `tier3-advice-<name>`; `draft` refuses it; `advice` refuses any other prefix.
+- **A4 Defense in depth.** `dispatch-worker.sh` writes `model` into the slot; the hook checks it against the mode allowlist.
+- **A5** `advice` allows `read_file` and denies repo writes, `plan-drafts/` writes, the test wrapper, `invoke_subagent`, `mcp_*`.
+- **A6** `antigravity-3p` thresholds: `skip_tier3_at` 85 (small bucket reserve).
+Not taken: Antigravity Claude in `implement` (the owner chose option 1, not option 2; a small weekly bucket can run out
+mid-unit). Kept from r1 against the draft: Sonnet as the `plan` pool after Gemini and Codex, in place of the
+Claude Code subagent drafter, which is the same model family; Gemini and Codex stay first.
 
 ## Design
 
