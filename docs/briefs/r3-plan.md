@@ -97,7 +97,9 @@ bans from blanket `engram`/`mem_` to write primitives, with a positive control t
 
 ### U5 (live check, after owner install, merge, derive and restart)
 
-From a master: `engram_mem_search` returns a known memory; no Engram write tool is listed. Record
+From a master: `engram_mem_search` returns a known memory; no Engram write tool is listed.
+The call passes the V2 broker guard (tool-admission log shows `RESEARCH_EXTERNAL` allow). From a
+writer (`gentle-ai-worker`), `engram_mem_search` is denied (negative control). Record
 the transcript (S91, S92, S114).
 
 ## Order and review
