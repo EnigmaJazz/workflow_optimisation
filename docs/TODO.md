@@ -1062,7 +1062,7 @@ Status 05/12/26: PLANNING (Opus check, Tier 3 independent draft ctx_159be7d040a9
 
 ### Q182. Make the lean route the deployed default (owner, 28/11/26)
 
-**Status 06/12/26: IN PROGRESS.** Plan r4 `docs/briefs/q182-plan.md`. Deploy 1 done (`d63780a`). U3-U6 merged (`main` `5f7e986`). U7 (docs) dispatched to Antigravity; absorbed PM, planner and advisor items closed (P7). Then Deploy 2 (owner).
+**Status 06/12/26: DONE.** Plan r4 `docs/briefs/q182-plan.md`. U1a-U7 merged (`main` `97330f4`). Deploy 2 done by the owner 06/12/26 06:55 UTC (derive --apply, retired skill folders removed, V2 restarted). Tier 2 check: derive dry-run clean, live config has no retired agent, guard loads, :4097 200. Not yet done: one real lean unit on the deployed default (smoke test).
 
 Owner decision 28/11/26: lean becomes the default route. Cheap step DONE the same day: Tier 2 briefing
 rule in `roles/tier-2.md` "Lean route (default)"; masters are briefed lean and opt in to
