@@ -349,3 +349,4 @@ D40 direct-route rows (Tier 2 or Codex implementing on the host) write `<class> 
 | 05/12/26 | Q182 U5 Codex r1 (ctx_46e1c981547e, msg_4e5551cea49f) | APPROVE b9c2080; NB EOF blank line fixed by amend (whitespace only) |
 | 05/12/26 | Q182 U6 Codex r1 (ctx_f2f1d45916d1, msg_a450b8e70a9a) | CHANGES REQUIRED: B1 sweep omits -astra aliases; NB V2 tool surface not proven by checker |
 | 05/12/26 | Q182 U6 Codex r2 (ctx_d462a31443c0, msg_97e3412306c8) | APPROVE 5f7e986: B1 closed (check-runtime-agents.cjs:1472, check-q182-v2.cjs:66); no NB |
+| 06/12/26 | Q182 U7 Codex r1 (ctx_14945f3d002f, msg_aa986396ad7f) | CHANGES REQUIRED 3dece29: B1 roles/tier-2.md PM delegation line; B2 roles/tier-5.md checks not budgeted. Fixed 0fc6dc6 (Tier 2 direct); r2 ctx_53bab292c2d6 |
