@@ -850,8 +850,8 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Staging critical path (sandbox Tier 2 owns):** Q178 relay slices (S3a in flight) → Q174 (Q108 S0, also covers P1e t4: native review on the stage clone) → Q175 (Q108 S1) → workflow S2w (`a1376d3`) after S2a activation, and Q108 W1 (`40e832f`) after Q174/Q175 install. Q176 waits for Q178.
 - **Remaining Q102 work:**
   - **R1 (workflow repo, READY):** the orchestrator routes on the five staged-result states (`staged-awaiting-review`, `approved-installed`, `rejected`, `stale`, `blocked`): state them in `roles/README.md` and the orchestrator overlay, with the names the broker emits (read the sandbox staging code first). Small unit; lean route; Codex diff review. Until it lands, Tier 2 commits an approved result as the stopgap.
-  - **R2 (owner fact):** confirm the P6 acceptance run sign-off (the sandbox tracker says pending; the 06/11/26 commit says "owner's acceptance run").
-  - **R3 (PARKED, YAGNI):** OPEN-11 Engram read reachability from `opencode-v2-secure`, then OPEN-4 read-only Engram for OpenCode. Masters use Magic Context; no current need. The Paperclip attach probe stays with Q119 (parked).
+  - **R2 DONE 06/12/26:** owner confirmed the P6 acceptance run sign-off.
+  - **R3 (READY after R1; owner 06/12/26: needed):** OpenCode agents must read the memories that the other agents (Claude Code, Codex, Antigravity) store in Engram. Steps: OPEN-11 probe of Engram read reachability from `opencode-v2-secure` (sandbox repo `nono/profile`), then OPEN-4 read-only Engram for OpenCode (workflow repo; `WORKFLOW.md` Engram line, `check-runtime-agents.cjs` Engram check). Writes stay with Tier 2 (D23). The Paperclip attach probe stays with Q119 (parked).
 - **Threat model (D41):** in scope: the orchestrator installs or reports a staged result in the wrong state, or treats a missing verdict as approval. Out of scope: a hostile same-user process, compromised credentials.
 
 ### Q103. Full OpenCode model assignment review
