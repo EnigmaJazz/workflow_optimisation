@@ -351,3 +351,4 @@ D40 direct-route rows (Tier 2 or Codex implementing on the host) write `<class> 
 | 05/12/26 | Q182 U6 Codex r2 (ctx_d462a31443c0, msg_97e3412306c8) | APPROVE 5f7e986: B1 closed (check-runtime-agents.cjs:1472, check-q182-v2.cjs:66); no NB |
 | 06/12/26 | Q182 U7 Codex r1 (ctx_14945f3d002f, msg_aa986396ad7f) | CHANGES REQUIRED 3dece29: B1 roles/tier-2.md PM delegation line; B2 roles/tier-5.md checks not budgeted. Fixed 0fc6dc6 (Tier 2 direct); r2 ctx_53bab292c2d6 |
 | 06/12/26 | Q182 U7 Codex r2 (ctx_53bab292c2d6, msg_373511cb6fb4) | CHANGES REQUIRED 0fc6dc6: B2 closed; new B tier-2 verifier dispatched in parallel with writer. D43 cap: Tier 2 fix by rule, no third round (verifier after writer returns, per budget) |
+| 06/12/26 | Q102 R1 plan Codex r1 (ctx_ae135c3aa1b0, msg_720813027d25) | CHANGES REQUIRED: B1 stage-review cannot see content diff; plan r2 adds bounded stage diff (R1b) |
