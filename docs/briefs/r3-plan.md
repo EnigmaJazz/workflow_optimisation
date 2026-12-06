@@ -1,4 +1,4 @@
-# R3 plan r3: read-only Engram for OpenCode agents (OPEN-4, OPEN-11)
+# R3 plan r4: read-only Engram for OpenCode agents (OPEN-4, OPEN-11)
 
 Owner decision (06/12/26): method "MCP read tools". OpenCode runs `engram mcp` with read tools only.
 Writes stay with Tier 2 (D23). r2 folds in the D42 Gemini draft
@@ -90,7 +90,7 @@ bans from blanket `engram`/`mem_` to write primitives, with a positive control t
    value, `ENGRAM_DATA_DIR` set, one `engram*` server, `codemode: false`, global denies, the three
    readers only, write probes (`engram_mem_save`, `engram_mem_update`, `engram_mem_delete`,
    `engram_mem_session_*`) denied for every agent in config and `debug agents` output.
-3. Positive controls, one per denial: `--tools=agent`; `mem_save` in `--tools`; a second engram
+3. Positive controls, one per denial: `codemode: true`; `ENGRAM_DATA_DIR` absent; a global `engram_*` or `mem_*` deny absent; `--tools=agent`; `mem_save` in `--tools`; a second engram
    server; `engram_*` allow late on `explore`; `engram_mem_search` granted to `stage-review`.
 4. `python3 scripts/verifier_manifest.py update`. Each U4 commit stays under about 400 lines; split
    predicates and runner wiring if needed.
@@ -98,7 +98,7 @@ bans from blanket `engram`/`mem_` to write primitives, with a positive control t
 ### U5 (live check, after owner install, merge, derive and restart)
 
 From a master: `engram_mem_search` returns a known memory; no Engram write tool is listed.
-The call passes the V2 broker guard (tool-admission log shows `RESEARCH_EXTERNAL` allow). From a
+The call passes the V2 broker guard. Capture the admission decision from a tool-admission request with the session id (the normal broker log omits it), for a bound orchestrator session and an unbound explorer session. From a
 writer (`gentle-ai-worker`), `engram_mem_search` is denied (negative control). Record
 the transcript (S91, S92, S114).
 
