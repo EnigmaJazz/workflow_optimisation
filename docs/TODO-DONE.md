@@ -1820,6 +1820,7 @@ Tier 4 F1 (MEDIUM) on the t3 merge `44825b1` (sandbox repo): `broker/src/sdd-ser
 ### Q56. PM layer: pilot `pm-odd`
 
 - **Triage 28/11/26 (owner approved):** MERGED into Q182 (lean route replaces it; owner 28/11/26).
+- **Closed 06/12/26 (Q182 P7):** the PM layer, the planner and the advisor seats are removed (Q182 U3-U6, `main` `5f7e986`).
 - **Status:** BLOCKED on Q55's remaining acceptance work, deployment, and owner disposition of the
   explicitly limited removal evidence.
 - **Prerequisites:** Q55 post-code advisory review is done; its other acceptance items remain open.
@@ -1855,6 +1856,7 @@ Tier 4 F1 (MEDIUM) on the t3 merge `44825b1` (sandbox repo): `broker/src/sdd-ser
 ### Q57. PM layer: slim the orchestrator
 
 - **Triage 28/11/26 (owner approved):** MERGED into Q182 (lean route replaces it; owner 28/11/26).
+- **Closed 06/12/26 (Q182 P7):** the PM layer, the planner and the advisor seats are removed (Q182 U3-U6, `main` `5f7e986`).
 - **Status:** PLANNED.
 - **Prerequisites:** Q56. Coordinate with Q29c (user-owned orchestrator prompt).
 - **Cap status (owner 2026-10-19):** the numeric orchestrator cap is DEFERRED to this item; the
@@ -1870,6 +1872,7 @@ Tier 4 F1 (MEDIUM) on the t3 merge `44825b1` (sandbox repo): `broker/src/sdd-ser
 ### Q60. PM layer: model assignment
 
 - **Triage 28/11/26 (owner approved):** MERGED into Q182 (lean route replaces it; owner 28/11/26).
+- **Closed 06/12/26 (Q182 P7):** the PM layer, the planner and the advisor seats are removed (Q182 U3-U6, `main` `5f7e986`).
 - **Status:** PLANNED — seats selected by Q90 (2026-10-23); remaining implementation OPEN. Model-ID existence and seat/independence readiness remain open.
 - **Prerequisites:** Q56.
 - **Description:** PMs on `openai/gpt-6.1-sol`; writers on DeepSeek; move `advisor-design-pre`
@@ -1896,6 +1899,7 @@ Tier 4 F1 (MEDIUM) on the t3 merge `44825b1` (sandbox repo): `broker/src/sdd-ser
 ### Q61. PM layer: remaining routes and close
 
 - **Triage 28/11/26 (owner approved):** MERGED into Q182 (lean route replaces it; owner 28/11/26).
+- **Closed 06/12/26 (Q182 P7):** the PM layer, the planner and the advisor seats are removed (Q182 U3-U6, `main` `5f7e986`).
 - **Status:** PLANNED.
 - **Prerequisites:** Q57, Q58, Q59, Q60.
 - **Description:** move the Systematic route to `pm-systematic` (SDD is retired by v4; `pm-sdd` was
@@ -1988,6 +1992,7 @@ Tier 4 F1 (MEDIUM) on the t3 merge `44825b1` (sandbox repo): `broker/src/sdd-ser
 ### Q71. PM-handoff prompt gaps (orchestrator brief schema + PM complete-memory read)
 
 - **Triage 28/11/26 (owner approved):** MERGED into Q182 (lean route replaces it; owner 28/11/26).
+- **Closed 06/12/26 (Q182 P7):** the PM layer, the planner and the advisor seats are removed (Q182 U3-U6, `main` `5f7e986`).
 - **Status:** PLANNED (source not yet written).
 - **Prerequisites:** none. Part of the Q56 pilot prerequisites.
 - **Source:** observed live `pm-odd` smoke tests 2026-10-15 (an incomplete `pm-unit-brief/v1`
@@ -2041,6 +2046,7 @@ Tier 4 F1 (MEDIUM) on the t3 merge `44825b1` (sandbox repo): `broker/src/sdd-ser
 ### Q77. PM mirror readback under Magic Context 0.46
 
 - **Triage 28/11/26 (owner approved):** MERGED into Q182 (lean route replaces it; owner 28/11/26).
+- **Closed 06/12/26 (Q182 P7):** the PM layer, the planner and the advisor seats are removed (Q182 U3-U6, `main` `5f7e986`).
 - **Status:** PLANNED.
 - **Prerequisites:** none. Part of the PM-layer completion work on `chore/pm-layer-completion`.
 - **Source:** owner-confirmed Magic Context 0.46 subagent tool surface and two live `pm-odd` BLOCKED results (2026-10-17); tracker `odd/tasks/q77-pm-mirror-readback.md`.
@@ -2049,6 +2055,7 @@ Tier 4 F1 (MEDIUM) on the t3 merge `44825b1` (sandbox repo): `broker/src/sdd-ser
 ### Q80. Guard: advisory-strategy unit C
 
 - **Triage 28/11/26 (owner approved):** MERGED into Q182 (lean route replaces it; owner 28/11/26).
+- **Closed 06/12/26 (Q182 P7):** the PM layer, the planner and the advisor seats are removed (Q182 U3-U6, `main` `5f7e986`).
 - **Status:** BLOCKED (resume after PM-layer completion).
 - **Prerequisites:** PM-layer completion (Q56-Q61).
 - **Source:** `odd/tasks/q72-tiny-fix-route.md:38` (currently listed only as out of scope); pre-code advisory findings recorded in the audit that identified this gap.
@@ -2057,6 +2064,7 @@ Tier 4 F1 (MEDIUM) on the t3 merge `44825b1` (sandbox repo): `broker/src/sdd-ser
 ### Q81. Guard: record skipped external-advisor use
 
 - **Triage 28/11/26 (owner approved):** MERGED into Q182 (lean route replaces it; owner 28/11/26).
+- **Closed 06/12/26 (Q182 P7):** the PM layer, the planner and the advisor seats are removed (Q182 U3-U6, `main` `5f7e986`).
 - **Status:** BLOCKED (resume after PM-layer completion; design required).
 - **Prerequisites:** PM-layer completion (Q56-Q61).
 - **Source:** `WORKFLOW.md:507-523,533`; the audit found no skip field in `odd/advice/**`, the brief schema, or the result envelope.
@@ -2081,6 +2089,7 @@ Tier 4 F1 (MEDIUM) on the t3 merge `44825b1` (sandbox repo): `broker/src/sdd-ser
 ### Q84. Reconcile post-code advice sequencing drift
 
 - **Triage 28/11/26 (owner approved):** MERGED into Q182 (lean route replaces it; owner 28/11/26).
+- **Closed 06/12/26 (Q182 P7):** the PM layer, the planner and the advisor seats are removed (Q182 U3-U6, `main` `5f7e986`).
 - **Status:** BLOCKED (resume after PM-layer completion).
 - **Prerequisites:** PM-layer completion (Q56-Q61).
 - **Source:** `WORKFLOW.md:471,520`; `docs/specs/pm-handoff.md:23`; `global-config/prompts/gentle-orchestrator/overlay.md:199`.
@@ -2111,6 +2120,7 @@ Tier 4 F1 (MEDIUM) on the t3 merge `44825b1` (sandbox repo): `broker/src/sdd-ser
 ### Q91. Planner tier (renumbered from the unmerged Q67 plan on docs/pm-planner-delegation, 9938cd1)
 
 - **Triage 28/11/26 (owner approved):** MERGED into Q182 (lean route replaces it; owner 28/11/26).
+- **Closed 06/12/26 (Q182 P7):** the PM layer, the planner and the advisor seats are removed (Q182 U3-U6, `main` `5f7e986`).
 - **Status:** PLANNED.
 - **Prerequisites:** Q90.
 - **Description:** Placeholder for the unmerged planner tier; Q90 owns the forward decisions.
@@ -2225,6 +2235,7 @@ Tier 4 F1 (MEDIUM) on the t3 merge `44825b1` (sandbox repo): `broker/src/sdd-ser
 ### Q144. `pm-odd` refuses commit-free proof units (ROUTE_DISPUTED)
 
 - **Triage 28/11/26 (owner approved):** MERGED into Q182 (lean route replaces it; owner 28/11/26).
+- **Closed 06/12/26 (Q182 P7):** the PM layer, the planner and the advisor seats are removed (Q182 U3-U6, `main` `5f7e986`).
 
 - **Reconciled 28/11/26 (git-checked):** OPEN, NOT STARTED.
 
