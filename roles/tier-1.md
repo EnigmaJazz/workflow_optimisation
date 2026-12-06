@@ -65,8 +65,9 @@ Flow (O3):
    and an opinion.
 3. The owner decides.
 4. The agent calls `host_stage_approve`, `host_stage_reject` (with a revision note) or
-   `host_stage_apply` only when Tier 1 asks for that call in the session. Each decision call shows the
-   owner a permission prompt. `host_stage_reconcile` is the fourth decision tool and follows the same rule.
+   `host_stage_apply` only when Tier 1 asks for that call in the session. Each decision call shows a
+   permission prompt. Only the owner answers it. Tier 1, Tier 2 and agents never answer it.
+   `host_stage_reconcile` is the fourth decision tool and follows the same rule.
 
 The broker refuses approve and apply when the diff is truncated, lossy (non-UTF-8) or opaque (binary).
 Then ask for a reject and a smaller rebuild. Do not page the diff.
@@ -81,10 +82,10 @@ Broker stage states:
 - `READY`: the stage can be reviewed. Review it.
 - `APPROVED`: the owner approved it. Apply it when the owner asks.
 - `REJECTED`: the stage needs a rebuild. Read the revision note.
-- `STALE`: the baseline changed. Reject and rebuild.
-- `APPLYING`: the broker applies the stage now. Wait.
+- `STALE`: an earlier stage was rejected or the baseline changed. The broker refuses a decision on it. Ask for a new build of the stage.
+- `APPLYING`: the broker applies the stage now. If the apply was interrupted, the stage stays `APPLYING` and blocks every later apply. Then the owner runs `host_stage_reconcile`.
 - `APPLIED`: the stage is in the project. No action.
-- Event `APPLY_REFUSED`: the broker refused the apply. Read the reason in the stage history.
+- Event `APPLY_REFUSED`: the broker refused the apply and changed nothing. The stage stays `APPROVED`. Read the reason in the stage history.
 
 ## Minimality
 
