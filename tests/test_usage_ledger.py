@@ -2489,15 +2489,29 @@ class Route(Case):
                                                       extra={"route_tasks": {task: ["antigravity-claude", "claude"]}}),
                          "--now", self.NOW, "--task", task, expect=3)
 
-    def test_antigravity_is_refused_in_advise_and_codex_is_allowed(self):
+    def test_plan_ranks_eligible_gemini_or_codex_before_steady_sonnet(self):
+        self.put("antigravity-3p", 0, resets=self.A3)  # unused: steady
+        self.put("antigravity", 60)  # pace unknown: rest, would rank after a steady pool
+        self.put("openai", 95)
+        self.put("claude", 95)
+        choice, rows = self.advise(task="plan")
+        self.assertEqual(rows["antigravity"]["pace_class"], "rest")
+        self.assertEqual((choice, self.ranked), ("antigravity", ["antigravity", "antigravity-claude"]))
+        self.put("antigravity", 95, ts="2026-12-04T05:30:00Z")  # positive control: no independent drafter left, Sonnet is chosen
+        self.assertEqual(self.advise(task="plan")[0], "antigravity-claude")
+
+    def test_antigravity_and_codex_are_refused_in_advise(self):
         for sub in ("claude", "antigravity", "openai"):
             self.put(sub, 20)
         self.advise(task="plan", extra={"route_tasks": {"plan": ["antigravity", "claude"]}})  # positive control
         self.run_cli("route", "--config", self.cfg(pools=self.AC, subs=self.AC_SUBS,
                                                   extra={"route_tasks": {"advise": ["antigravity", "claude"]}}),
                      "--now", self.NOW, "--task", "advise", expect=3)
-        self.advise(extra={"route_tasks": {"advise": ["codex", "claude"]}})
-        self.assertEqual(self.ranked[0], "codex")
+        self.run_cli("route", "--config", self.cfg(pools=self.AC, subs=self.AC_SUBS,
+                                                  extra={"route_tasks": {"advise": ["codex", "claude"]}}),
+                     "--now", self.NOW, "--task", "advise", expect=3)
+        self.advise(extra={"route_tasks": {"advise": ["claude"]}})  # positive control
+        self.assertEqual(self.ranked, ["claude"])
 
     def test_real_config_has_the_advise_route_and_plan_order(self):
         real = SCRIPT.parent / "usage-ledger.thresholds.json"

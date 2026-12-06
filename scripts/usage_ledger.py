@@ -1219,6 +1219,8 @@ ROUTE_TASKS = {"question": ("opencode", "codex", "claude"),
                "implement": ("antigravity", "claude", "opencode"), "advise": ("antigravity-claude", "claude")}
 ANTIGRAVITY_TASKS = ("plan", "implement")  # antigravity is legal only here; codex never implements
 ANTIGRAVITY_CLAUDE_TASKS = ("plan", "advise")  # antigravity-claude is legal only here
+ADVISE_POOLS = ("antigravity-claude", "claude")  # advisor-ladder step 1 is Opus only; Codex is step 2
+INDEPENDENT_PLAN_POOLS = ("antigravity", "codex")  # Q189: other model families than the Claude Tier 2
 WINDOW_HOURS = {"5h": 5, "7d": 168, "month": 720}  # fixed window lengths for the pace term (Q188 A3)
 PACE_RANK = {"expiring": 0, "steady": 1, "rest": 2}
 SAME_CYCLE = timedelta(hours=2)  # resets_at values this close belong to one window cycle
@@ -1371,14 +1373,16 @@ def route(db, a):
     if not isinstance(order, (list, tuple)) or set(order) - set(ROUTE_POOLS) or (
             "antigravity" in order and a.task not in ANTIGRAVITY_TASKS) or (
             "antigravity-claude" in order and a.task not in ANTIGRAVITY_CLAUDE_TASKS) or (
-            "codex" in order and a.task == "implement"):
+            "codex" in order and a.task == "implement") or (a.task == "advise" and set(order) - set(ADVISE_POOLS)):
         die(f"bad config: route_tasks.{a.task} must list pools from {ROUTE_POOLS}; "
             f"antigravity only in {ANTIGRAVITY_TASKS}; antigravity-claude only in {ANTIGRAVITY_CLAUDE_TASKS}; "
-            f"codex never in implement")
+            f"codex never in implement; advise only {ADVISE_POOLS}")
     rows = [{"pool": pool, **route_pool(db, cfg, pool, pools[pool], now)} for pool in order if pool in pools]
     best = [r for r in rows if r["eligible"]]  # rows are in tie order and sorted() is stable
     ranked = [r["pool"] for r in sorted(best, key=lambda r: (
         PACE_RANK[r["pace_class"]], *((r["hours_left"], -r["surplus"]) if r["expiring"] else (-r["headroom"], 0))))]
+    if a.task == "plan":  # owner condition (Q189): an eligible Gemini or Codex drafter ranks before any Claude pool
+        ranked = [p for p in ranked if p in INDEPENDENT_PLAN_POOLS] + [p for p in ranked if p not in INDEPENDENT_PLAN_POOLS]
     choice = ranked[0] if ranked else None
     if a.json_out:
         print(json.dumps({"pools": rows, "ranked": ranked, "choice": choice}))
