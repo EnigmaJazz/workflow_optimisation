@@ -356,3 +356,4 @@ D40 direct-route rows (Tier 2 or Codex implementing on the host) write `<class> 
 | 06/12/26 | Q102 R1 D42 draft | MISSED: non-routine permission change planned with no Tier 3 (D42) draft. Owner: record and continue; enforcement to follow |
 | 06/12/26 | R3 D42 Tier 3 draft (ctx_67fe79d98c75, gemini-pro-orchestrator-neon, worktree tier3-r3-engram-read at 828946f) | Dispatched. Order note: Tier 2 plan r1 was written before the draft started (step 2 says draft first) |
 | 06/12/26 | R3 D42 draft settled (ctx_67fe79d98c75) | Accepted as advice: worktree at base, clean. Folded into plan r2 (HOME override, reader scope, V2 verifier wiring, global fail-closed). Codex plan r1 ctx_09469796283a high |
+| 06/12/26 | R3 plan Codex r1 (ctx_09469796283a, msg_fb3e603c3c88) | CHANGES REQUIRED: broker admission denies unclassified engram tools; grant proof; verifier controls. Plan r3 adds U1b. Codex r2 ctx_30412a072325 high |
