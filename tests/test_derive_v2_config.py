@@ -7,6 +7,7 @@ Permissions are NOT rewritten (the V1 policy denies the sandbox and host tools g
 V2 fragment would weaken that), but the V2 rule "a tool with no rule is silently allowed" is enforced as a check.
 """
 import contextlib
+import fnmatch
 import importlib.util
 import io
 import json
@@ -1035,6 +1036,250 @@ class Apply(unittest.TestCase):
     def test_apply_refuses_a_v1_root(self):
         r = self.run_script("--target", str(Path.home() / ".config/opencode"), "--apply")
         self.assertNotEqual(r.returncode, 0)
+
+
+def _effective_permission(global_perm, agent_perm, tool):
+    """Evaluate V2 last-match-wins permission across global and agent maps."""
+    value = None
+    for layer in (global_perm, agent_perm):
+        if not isinstance(layer, dict):
+            continue
+        for pattern, effect in layer.items():
+            if not fnmatch.fnmatchcase(tool, pattern):
+                continue
+            if isinstance(effect, dict):
+                sub_effect = None
+                for sub_pat, sub_val in effect.items():
+                    if sub_pat == "*":
+                        sub_effect = sub_val
+                value = sub_effect
+            else:
+                value = effect
+    return value
+
+
+class EngramReadOnlyConfig(unittest.TestCase):
+    """R3 U2: read-only Engram MCP in global-config/opencode.json and derived V2 output."""
+
+    READERS = ("gentle-orchestrator", "explore", "gentle-ai-explore")
+    READ_TOOLS = ("engram_mem_search", "engram_mem_get_observation", "engram_mem_context")
+    WRITE_TOOLS = ("engram_mem_save", "engram_mem_update", "engram_mem_delete")
+    EXPECTED_COMMAND = [
+        "/home/linuxbrew/.linuxbrew/bin/engram",
+        "mcp",
+        "--tools=mem_search,mem_get_observation,mem_context",
+    ]
+    EXPECTED_ENV = {
+        "ENGRAM_DATA_DIR": "/home/james/.engram",
+        "ENGRAM_NO_UPDATE_CHECK": "1",
+    }
+
+    @classmethod
+    def _derive_into_temp(cls, source_dir):
+        tmp_dir = tempfile.TemporaryDirectory()
+        root = Path(tmp_dir.name)
+        derive = load()
+
+        skills_dir = root / "gentle-skills"
+        for skill in derive.GENTLE_AI_SKILLS:
+            sd = skills_dir / "skills" / skill
+            sd.mkdir(parents=True)
+            (sd / "SKILL.md").write_text(f"# {skill}\n", encoding="utf-8")
+
+        fork_dir = root / "fork"
+        fork_dir.mkdir()
+        (fork_dir / "package.json").write_text(
+            json.dumps({"name": derive.FORK_NAME, "exports": "./index.ts"}),
+            encoding="utf-8",
+        )
+        (fork_dir / "index.ts").write_text("export default {}\n", encoding="utf-8")
+
+        if SANDBOX.exists():
+            sandbox_repo = SANDBOX
+        else:
+            sandbox_repo = root / "sandbox"
+            (sandbox_repo / "opencode" / "plugins" / "lib").mkdir(parents=True)
+
+        target = root / "v2-target"
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--source",
+                str(source_dir),
+                "--sandbox-repo",
+                str(sandbox_repo),
+                "--target",
+                str(target),
+                "--apply",
+                "--gentle-ai-skills-dir",
+                str(skills_dir),
+                "--rate-limit-fork-source",
+                str(fork_dir),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        return proc, target, tmp_dir
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp_dir = None
+        proc, target, tmp_dir = cls._derive_into_temp(REPO / "global-config")
+        cls._tmp_dir = tmp_dir
+        if proc.returncode != 0:
+            raise AssertionError(f"derive failed ({proc.returncode}): {proc.stdout}\n{proc.stderr}")
+        cls.derived = json.loads((target / "opencode.json").read_text(encoding="utf-8"))
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls._tmp_dir is not None:
+            cls._tmp_dir.cleanup()
+
+    def _assert_reader_write_denies(self, derived):
+        for reader in self.READERS:
+            for tool in self.WRITE_TOOLS:
+                self.assertEqual(
+                    _effective_permission(
+                        derived.get("permission"),
+                        derived["agent"][reader].get("permission"),
+                        tool,
+                    ),
+                    "deny",
+                    f"{reader}.{tool}",
+                )
+
+    def test_derived_mcp_engram_keeps_command_environment_and_codemode_false(self):
+        self.assertIn("engram", self.derived["mcp"])
+        engram = self.derived["mcp"]["engram"]
+        self.assertEqual(engram.get("type"), "local")
+        self.assertIs(engram.get("enabled"), True)
+        self.assertEqual(engram.get("command"), self.EXPECTED_COMMAND)
+        self.assertEqual(engram.get("environment"), self.EXPECTED_ENV)
+        self.assertIs(engram.get("codemode"), False)
+        self.assertIs(self.derived["tools"].get("engram_*"), False)
+        self.assertEqual(self.derived["permission"].get("engram_*"), "deny")
+        self.assertEqual(self.derived["permission"].get("mem_*"), "deny")
+
+    def test_reader_agents_allow_only_the_three_read_tools_and_deny_writes_by_last_match(self):
+        for reader in self.READERS:
+            with self.subTest(reader=reader):
+                agent = self.derived["agent"][reader]
+                tools = agent.get("tools") or {}
+                for tool in self.READ_TOOLS:
+                    self.assertIs(tools.get(tool), True, f"{reader}.tools.{tool}")
+                self.assertIsNot(tools.get("engram_*"), True, f"{reader}.tools.engram_*")
+                enabled_engram = {
+                    k for k, v in tools.items() if k.startswith("engram_") and v is True
+                }
+                self.assertEqual(enabled_engram, set(self.READ_TOOLS), reader)
+
+                perm = agent.get("permission") or {}
+                keys = list(perm.keys())
+                self.assertIn("engram_*", perm, reader)
+                self.assertIn("mem_*", perm, reader)
+                self.assertEqual(perm["engram_*"], "deny", reader)
+                self.assertEqual(perm["mem_*"], "deny", reader)
+                deny_end = max(keys.index("engram_*"), keys.index("mem_*"))
+                allow_indices = [keys.index(t) for t in self.READ_TOOLS]
+                self.assertTrue(all(idx > deny_end for idx in allow_indices), reader)
+                self.assertEqual(allow_indices, sorted(allow_indices), reader)
+                for tool in self.READ_TOOLS:
+                    self.assertEqual(perm[tool], "allow", f"{reader}.{tool}")
+                    self.assertEqual(
+                        _effective_permission(self.derived.get("permission"), perm, tool),
+                        "allow",
+                        f"{reader}.{tool}",
+                    )
+        self._assert_reader_write_denies(self.derived)
+
+    def test_non_readers_astra_aliases_and_systematic_mirrors_deny_engram_mem_search(self):
+        agents = self.derived["agent"]
+        self.assertIn("stage-review", agents)
+        self.assertIn("gentle-ai-worker", agents)
+        self.assertEqual(
+            _effective_permission(
+                self.derived.get("permission"),
+                agents["stage-review"].get("permission"),
+                "engram_mem_search",
+            ),
+            "deny",
+        )
+        self.assertEqual(
+            _effective_permission(
+                self.derived.get("permission"),
+                agents["gentle-ai-worker"].get("permission"),
+                "engram_mem_search",
+            ),
+            "deny",
+        )
+
+        astra_non_readers = sorted(
+            n for n in agents if n.endswith("-astra") and n[: -len("-astra")] not in self.READERS
+        )
+        self.assertTrue(astra_non_readers)
+        for name in astra_non_readers:
+            self.assertEqual(
+                _effective_permission(
+                    self.derived.get("permission"),
+                    agents[name].get("permission"),
+                    "engram_mem_search",
+                ),
+                "deny",
+                name,
+            )
+
+        mirrors = sorted(load().ACCESS_MIRRORS)
+        self.assertTrue(mirrors)
+        for name in mirrors:
+            self.assertIn(name, agents)
+            self.assertEqual(
+                _effective_permission(
+                    self.derived.get("permission"),
+                    agents[name].get("permission"),
+                    "engram_mem_search",
+                ),
+                "deny",
+                name,
+            )
+
+        for name, agent in agents.items():
+            if name in self.READERS:
+                continue
+            self.assertEqual(
+                _effective_permission(
+                    self.derived.get("permission"),
+                    agent.get("permission"),
+                    "engram_mem_search",
+                ),
+                "deny",
+                name,
+            )
+            tools = agent.get("tools") or {}
+            for key, value in tools.items():
+                if key.startswith("engram_"):
+                    self.assertIsNot(value, True, f"{name}.tools.{key}")
+
+    def test_positive_control_engram_wildcard_allow_last_on_explore_fails_write_deny(self):
+        with tempfile.TemporaryDirectory() as src_tmp:
+            mutated_src = Path(src_tmp) / "global-config"
+            shutil.copytree(REPO / "global-config", mutated_src)
+            cfg_path = mutated_src / "opencode.json"
+            data = json.loads(cfg_path.read_text(encoding="utf-8"))
+            explore_perm = data["agent"]["explore"]["permission"]
+            explore_perm.pop("engram_*", None)
+            explore_perm["engram_*"] = "allow"
+            cfg_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+            proc, target, out_tmp = self._derive_into_temp(mutated_src)
+            try:
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                mutated_derived = json.loads((target / "opencode.json").read_text(encoding="utf-8"))
+            finally:
+                out_tmp.cleanup()
+
+        with self.assertRaises(AssertionError):
+            self._assert_reader_write_denies(mutated_derived)
 
 
 if __name__ == "__main__":

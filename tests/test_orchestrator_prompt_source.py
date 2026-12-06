@@ -51,7 +51,8 @@ CURRENT_PROMPT_SHA256 = "fa5690961ee67cccab1783d44fa4be1f55c6ba2c6f3f284508876a4
 # Q182 U6 removed gentle-ai-verify, gentle-ai-verify-routine and odd-apply, and removed frontend-lane writer grants.
 # Q102 R1a added the stage-review primary agent, global task deny, and explicit stage-review task denies on all other agents.
 # Q102 R1c gave the orchestrator host_stage_list and host_stage_show (allow, enabled) and its stage-read overlay rule.
-NONPROMPT_CONFIG_SHA256 = "079c57b306ce1796ad3c1b63c85d704243041b8ceae755eef5636473b242ac9b"
+# R3 U2 added the read-only engram MCP server, global engram/mem denies, and reader-only engram read allows.
+NONPROMPT_CONFIG_SHA256 = "02f8bb65a58f366adbac7f2f52b9e94dbcf9dde6eda06603047b81c16ae23fe5"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",
