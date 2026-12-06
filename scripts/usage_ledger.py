@@ -1213,10 +1213,12 @@ def check(db, a):
 
 # --------------------------------------------------------------------------- route
 
-ROUTE_POOLS = ("opencode", "codex", "claude", "antigravity")  # the pools a route config may name
-ROUTE_TASKS = {"question": ("opencode", "codex", "claude"), "plan": ("antigravity", "codex", "claude"),
-               "implement": ("antigravity", "claude", "opencode")}
+ROUTE_POOLS = ("opencode", "codex", "claude", "antigravity", "antigravity-claude")  # the pools a route config may name
+ROUTE_TASKS = {"question": ("opencode", "codex", "claude"),
+               "plan": ("antigravity", "codex", "antigravity-claude", "claude"),
+               "implement": ("antigravity", "claude", "opencode"), "advise": ("antigravity-claude", "claude")}
 ANTIGRAVITY_TASKS = ("plan", "implement")  # antigravity is legal only here; codex never implements
+ANTIGRAVITY_CLAUDE_TASKS = ("plan", "advise")  # antigravity-claude is legal only here
 WINDOW_HOURS = {"5h": 5, "7d": 168, "month": 720}  # fixed window lengths for the pace term (Q188 A3)
 PACE_RANK = {"expiring": 0, "steady": 1, "rest": 2}
 SAME_CYCLE = timedelta(hours=2)  # resets_at values this close belong to one window cycle
@@ -1301,13 +1303,15 @@ def long_window_pace(db, cfg, sub, now):
     window = (cfg.get("long_window") or {}).get(sub)
     t = (cfg.get("quota_thresholds", {}).get(sub) or {}).get(window)
     latest = latest_sample(db, sub, window, now) if t and window in WINDOW_HOURS else None
-    if not latest or now - latest[0] > timedelta(hours=t["max_age_hours"]) or not latest[3]:
+    if not latest or now - latest[0] > timedelta(hours=t["max_age_hours"]):
         return None
     try:
-        reset = parse_ts(latest[3])
+        reset = parse_ts(latest[3]) if latest[3] else None
     except (ValueError, TypeError, OverflowError, OSError):
         return None
-    if reset <= now:
+    if latest[2] == 0 and (reset is None or reset <= parse_ts(AGY_UNUSED_RESET)):
+        return 0, False  # an unused bucket (Q189): pace known, projected 0
+    if reset is None or reset <= now:
         return None
     span, left_at_sample = WINDOW_HOURS[window], (reset - latest[0]).total_seconds() / 3600
     projected = latest[2] * span / max(span - left_at_sample, cfg.get("min_elapsed_hours", 12))
@@ -1365,9 +1369,12 @@ def route(db, a):
     if order is None:
         die(f"unknown task {a.task!r}: use {sorted(tasks)}")
     if not isinstance(order, (list, tuple)) or set(order) - set(ROUTE_POOLS) or (
-            "antigravity" in order and a.task not in ANTIGRAVITY_TASKS) or ("codex" in order and a.task == "implement"):
+            "antigravity" in order and a.task not in ANTIGRAVITY_TASKS) or (
+            "antigravity-claude" in order and a.task not in ANTIGRAVITY_CLAUDE_TASKS) or (
+            "codex" in order and a.task == "implement"):
         die(f"bad config: route_tasks.{a.task} must list pools from {ROUTE_POOLS}; "
-            f"antigravity only in {ANTIGRAVITY_TASKS}; codex never in implement")
+            f"antigravity only in {ANTIGRAVITY_TASKS}; antigravity-claude only in {ANTIGRAVITY_CLAUDE_TASKS}; "
+            f"codex never in implement")
     rows = [{"pool": pool, **route_pool(db, cfg, pool, pools[pool], now)} for pool in order if pool in pools]
     best = [r for r in rows if r["eligible"]]  # rows are in tie order and sorted() is stable
     ranked = [r["pool"] for r in sorted(best, key=lambda r: (

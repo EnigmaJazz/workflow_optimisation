@@ -74,12 +74,12 @@
     "antigravity-3p": {
       "5h": {
         "downgrade_at": 70,
-        "skip_tier3_at": 90,
+        "skip_tier3_at": 85,
         "max_age_hours": 6
       },
       "7d": {
         "downgrade_at": 70,
-        "skip_tier3_at": 90,
+        "skip_tier3_at": 85,
         "max_age_hours": 24
       }
     }
@@ -106,6 +106,11 @@
       "members": [
         "antigravity"
       ]
+    },
+    "antigravity-claude": {
+      "members": [
+        "antigravity-3p"
+      ]
     }
   },
   "peak_hours": {
@@ -130,12 +135,17 @@
     "plan": [
       "antigravity",
       "codex",
+      "antigravity-claude",
       "claude"
     ],
     "implement": [
       "antigravity",
       "claude",
       "opencode"
+    ],
+    "advise": [
+      "antigravity-claude",
+      "claude"
     ]
   },
   "long_window": {
@@ -143,7 +153,8 @@
     "openai": "7d",
     "antigravity": "7d",
     "opencode-go": "month",
-    "opencode-cc": "month"
+    "opencode-cc": "month",
+    "antigravity-3p": "7d"
   },
   "use_before_reset_hours": {
     "7d": 48,

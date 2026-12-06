@@ -1926,8 +1926,8 @@ class Route(Case):
              "codex": {"members": ["openai"]}, "claude": {"members": ["claude"]}}
     PEAK_CFG = {"days": ["mon", "tue", "wed", "thu", "fri"], "utc": ["01:00-04:00", "06:00-10:00"]}
 
-    UBR = dict(long_window={"claude": "7d", "openai": "7d", "antigravity": "7d", "opencode-go": "month",
-                            "opencode-cc": "month"},
+    UBR = dict(long_window={"claude": "7d", "openai": "7d", "antigravity": "7d", "antigravity-3p": "7d",
+                            "opencode-go": "month", "opencode-cc": "month"},
                use_before_reset_hours={"7d": 48, "month": 168}, min_surplus=10)
 
     def cfg(self, pools=None, subs=None, extra=None):
@@ -2419,6 +2419,99 @@ class Route(Case):
         lines = out.splitlines()
         self.assertEqual(lines[0].split("\t"), ["codex", "yes", "50", "ok", "no", "-", "-", "rest:unknown"])
         self.assertEqual(lines[-1], "choice codex")
+
+    # ---- Q189 U1: antigravity-claude pool and the advise task -------------------------------------------
+
+    A3 = "1970-01-02T00:00:00Z"  # an unused Claude-and-GPT bucket reports this reset
+    AC = {**POOLS, "antigravity": {"members": ["antigravity"]}, "antigravity-claude": {"members": ["antigravity-3p"]}}
+    AC_SUBS = ("opencode-go", "opencode-cc", "openai", "claude", "antigravity", "antigravity-3p")
+
+    def advise(self, task="advise", **kw):
+        return self.route(pools=self.AC, subs=self.AC_SUBS, task=task, **kw)
+
+    def test_advise_picks_antigravity_claude_when_unused_and_claude_is_steady(self):
+        self.seed("claude", 20, "2026-12-09T08:00:00Z")
+        self.put("antigravity-3p", 0, resets=self.A3)
+        choice, rows = self.advise()
+        self.assertEqual((choice, self.ranked), ("antigravity-claude", ["antigravity-claude", "claude"]))
+        r = rows["antigravity-claude"]
+        self.assertEqual((r["pace_class"], r["projected"], r["over_pace"], r["expiring"]), ("steady", 0, False, False))
+        self.assertEqual(rows["claude"]["pace_class"], "steady")
+        self.assertEqual(sorted(rows), ["antigravity-claude", "claude"])
+
+    def test_unused_bucket_with_no_reset_is_also_steady(self):
+        self.seed("claude", 20, "2026-12-09T08:00:00Z")
+        self.put("antigravity-3p", 0)
+        _, rows = self.advise()
+        self.assertEqual(rows["antigravity-claude"]["pace_class"], "steady")
+
+    def test_used_bucket_with_old_reset_is_not_treated_as_unused(self):
+        self.put("antigravity-3p", 30, resets=self.A3)  # positive control: used > 0 keeps pace unknown
+        _, rows = self.route(pools=self.AC, subs=self.AC_SUBS, task="advise")
+        self.assertEqual(rows["antigravity-claude"]["pace_class"], "rest")
+
+    def test_advise_falls_back_to_claude_when_antigravity_claude_is_skip_or_stale(self):
+        self.seed("claude", 20, "2026-12-09T08:00:00Z")
+        self.put("antigravity-3p", 0, resets=self.A3)
+        self.assertEqual(self.advise()[0], "antigravity-claude")  # positive control
+        self.put("antigravity-3p", 95, ts="2026-12-04T05:00:00Z", resets="2026-12-09T08:00:00Z")
+        choice, rows = self.advise()
+        self.assertEqual((choice, rows["antigravity-claude"]["eligible"], self.ranked), ("claude", False, ["claude"]))
+        self.put("antigravity-3p", 0, ts="2026-12-01T00:00:00Z", resets=self.A3)  # stale: older than 48 h
+        db = sqlite3.connect(self.db)
+        db.execute("delete from quota where subscription='antigravity-3p' and ts > '2026-12-02'")
+        db.commit()
+        db.close()
+        choice, rows = self.advise()
+        self.assertEqual((choice, rows["antigravity-claude"]["eligible"]), ("claude", False))
+
+    def test_advise_with_both_ineligible_exits_2_with_choice_none(self):
+        self.put("claude", 95)
+        self.put("antigravity-3p", 90)
+        choice, _ = self.advise(expect=2)
+        self.assertEqual((choice, self.ranked), (None, []))
+
+    def test_plan_ranks_antigravity_before_antigravity_claude_at_equal_pace(self):
+        self.seed("claude", 20, "2026-12-09T08:00:00Z")
+        for sub in ("antigravity", "antigravity-3p"):
+            self.put(sub, 0, resets=self.A3)
+        self.put("openai", 95)
+        choice, _ = self.advise(task="plan")
+        self.assertEqual((choice, self.ranked), ("antigravity", ["antigravity", "antigravity-claude", "claude"]))
+
+    def test_antigravity_claude_is_legal_only_in_plan_and_advise(self):
+        for sub in ("claude", "antigravity-3p"):
+            self.put(sub, 20)
+        for task in ("advise", "plan"):  # positive controls
+            self.advise(task=task, extra={"route_tasks": {task: ["antigravity-claude", "claude"]}})
+        for task in ("question", "implement"):
+            self.run_cli("route", "--config", self.cfg(pools=self.AC, subs=self.AC_SUBS,
+                                                      extra={"route_tasks": {task: ["antigravity-claude", "claude"]}}),
+                         "--now", self.NOW, "--task", task, expect=3)
+
+    def test_antigravity_is_refused_in_advise_and_codex_is_allowed(self):
+        for sub in ("claude", "antigravity", "openai"):
+            self.put(sub, 20)
+        self.advise(task="plan", extra={"route_tasks": {"plan": ["antigravity", "claude"]}})  # positive control
+        self.run_cli("route", "--config", self.cfg(pools=self.AC, subs=self.AC_SUBS,
+                                                  extra={"route_tasks": {"advise": ["antigravity", "claude"]}}),
+                     "--now", self.NOW, "--task", "advise", expect=3)
+        self.advise(extra={"route_tasks": {"advise": ["codex", "claude"]}})
+        self.assertEqual(self.ranked[0], "codex")
+
+    def test_real_config_has_the_advise_route_and_plan_order(self):
+        real = SCRIPT.parent / "usage-ledger.thresholds.json"
+        full = json.loads(real.read_text())
+        self.assertEqual(full["route_pools"]["antigravity-claude"], {"members": ["antigravity-3p"]})
+        self.assertEqual(full["route_tasks"]["advise"], ["antigravity-claude", "claude"])
+        self.assertEqual(full["route_tasks"]["plan"], ["antigravity", "codex", "antigravity-claude", "claude"])
+        self.assertEqual(full["long_window"]["antigravity-3p"], "7d")
+        for w in ("5h", "7d"):
+            t = full["quota_thresholds"]["antigravity-3p"][w]
+            self.assertEqual((t["downgrade_at"], t["skip_tier3_at"]), (70, 85))
+        p = self.run_proc("route", "--task", "advise", "--json", "--config", real, "--now", self.NOW)
+        self.assertIn(p.returncode, (0, 2), p.stderr)
+        self.assertIn("pools", json.loads(p.stdout))
 
     def test_real_config_loads_and_matches_live_v2_and_proxy(self):
         real = SCRIPT.parent / "usage-ledger.thresholds.json"
