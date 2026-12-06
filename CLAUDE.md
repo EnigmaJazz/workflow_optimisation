@@ -77,7 +77,7 @@ sessions), and route-namespaced stage markers (`artifact-<route>-<stage>`, `skil
 for tests only. Where the spec and the tests disagree, the tests win.
 
 **Route skills** (`global-config/skills/workflow-*`): `workflow-route` is loaded for every task
-and selects `workflow-odd-secure`, `workflow-systematic` or `workflow-sdd-secure`. The specialist
+and selects `workflow-odd-secure` or `workflow-sdd-secure`. The specialist
 policy is therefore stated in three places that must agree: the guard's `ROUTE_STAGES`, the task
 permissions in `opencode.json`, and these skills.
 
@@ -131,7 +131,6 @@ exists only in a plan or tracker is a defect in that file.
 - **Native review** takes one work-unit commit as its candidate, assessed with
   `--base-ref <last reviewed boundary> --committed-only`. A whole-branch candidate is refused
   with `lens_context_budget_exceeded`.
-- **Advice is mandatory for every non-trivial change**, from the `advisor-*` subagents,
-  dispatched from the OpenCode TUI. `opencode run --agent advisor-*` silently falls back to the
-  primary agent (queue Q51).
+- **Plan check before implementation (lean route, Q182)**: Tier 2 and Codex check the plan before
+  the writer starts; there is no OpenCode advice seat.
 - `backups/`, `.atl/` and `.sandbox-state/` are generated and ignored.

@@ -11,8 +11,9 @@ apply come from the task class in `WORKFLOW.md`, not from the brief.
 
 ## Flow
 
-1. **Route.** Classify the phase and take the route its class requires. A routed unit goes to the PM (`pm-odd`, `pm-systematic`), which owns the writer, `gentle-ai-verify` and the Planner handoff where the class requires them; the Planner owns the pre-code advice, the post-code `advisor-*` check, Gate 1 and Gate 2 (`docs/specs/pm-handoff.md`).
-   Those run inside the PM session; nothing is reported between them.
+1. **Route.** Classify the phase and take the route its class requires (`WORKFLOW.md`). Dispatch the writer
+   directly: `gentle-ai-worker`, or `frontend-apply` for frontend work. Verify with `gentle-ai-verify-lean`.
+   Tier 2 and Codex check the plan before the writer starts; there is no PM, Planner or advice seat.
 2. **Change.** Implement in the sandbox, test first, staged and unapplied (S17: no worker commits to
    protected paths).
 3. **Assess.** Run `gentle-ai review assess` on the candidate and report the result. Never start a
@@ -27,7 +28,7 @@ complete.
 
 ## May
 
-- Delegate to the PM, the Planner and the exact-name advisors.
+- Delegate to `gentle-ai-worker`, `frontend-apply` and `gentle-ai-verify-lean`.
 - Reuse its own session across phases (Magic Context keeps its project understanding).
 - Use Engram read-only (D23).
 
@@ -35,14 +36,14 @@ complete.
 
 - Merge worktrees or branches (D35).
 - Write Engram; Tier 2 owns all Engram writes (D23).
-- Run reviewers that belong to the PM or the Planner, or report progress between steps.
+- Report progress between steps.
 - Decide a review consent for the owner.
 - Start the next phase before it is confirmed.
 
 ## Inputs
 
 - The brief: what the phase is, the spec and `S#`, the worktree.
-- The repository, `WORKFLOW.md`, `docs/specs/pm-handoff.md`.
+- The repository and `WORKFLOW.md`.
 
 ## Outputs
 

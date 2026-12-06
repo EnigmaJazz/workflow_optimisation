@@ -16,6 +16,7 @@ Run: python3 -m unittest tests/test_q182_no_retired_agents.py -v
 """
 
 import json
+import re
 import shutil
 import subprocess
 import unittest
@@ -31,6 +32,44 @@ VENDORED_UPSTREAM = (
     "global-config/prompts/gentle-orchestrator/base.md",
     "global-config/prompts/gentle-orchestrator/upstream/orchestrator.template.md",
 )
+BACKTICK_NAME_RE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
+
+
+def doc_and_prompt_surfaces():
+    """Return {relative path: text} for WORKFLOW.md, CLAUDE.md, roles/*.md, and prompts."""
+    candidates = [
+        REPO / "WORKFLOW.md",
+        REPO / "CLAUDE.md",
+        *sorted((REPO / "roles").glob("*.md")),
+        *sorted(
+            p
+            for p in (REPO / "global-config" / "prompts").rglob("*")
+            if p.is_file() and "__pycache__" not in p.parts
+        ),
+    ]
+    surfaces = {}
+    for path in candidates:
+        relative = path.relative_to(REPO).as_posix()
+        if relative in VENDORED_UPSTREAM or not path.is_file():
+            continue
+        try:
+            surfaces[relative] = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+    return surfaces
+
+
+def backtick_retired_agent_failures(names, surfaces):
+    """Return failures for any backtick-quoted retired agent name in surfaces."""
+    retired = set(names)
+    failures = []
+    for relative, text in sorted(surfaces.items()):
+        for line_no, line in enumerate(text.splitlines(), 1):
+            for match in BACKTICK_NAME_RE.finditer(line):
+                name = match.group(1)
+                if name in retired:
+                    failures.append(f"RETIRED_AGENT_BACKTICK: {relative}:{line_no}: `{name}`")
+    return failures
 
 
 def extract_function(source, signature):
@@ -175,6 +214,43 @@ class PositiveControl(SweepHarness):
             self.sweep([], {"missing": None}),
             ["RETIRED_AGENT_SURFACE_UNREADABLE: missing"],
         )
+
+
+class DocAndPromptRetiredAgentSweep(SweepHarness):
+    """Final absence sweep over docs, roles, and prompts for backtick-quoted retired names."""
+
+    def test_doc_and_prompt_surfaces_cover_all_required_roots(self):
+        surfaces = doc_and_prompt_surfaces()
+        for required in (
+            "WORKFLOW.md",
+            "CLAUDE.md",
+            "roles/tier-5.md",
+            "global-config/prompts/gentle-orchestrator/overlay.md",
+        ):
+            self.assertIn(required, surfaces)
+
+    def test_no_backtick_quoted_retired_name_in_docs_roles_and_prompts(self):
+        self.assertEqual(backtick_retired_agent_failures(self.names, doc_and_prompt_surfaces()), [])
+
+    def test_positive_control_planted_backtick_quoted_name_fails(self):
+        failures = backtick_retired_agent_failures(
+            self.names,
+            {"probe.md": "Use `pm-odd` and `gentle-ai-verify`."},
+        )
+        self.assertEqual(
+            failures,
+            [
+                "RETIRED_AGENT_BACKTICK: probe.md:1: `pm-odd`",
+                "RETIRED_AGENT_BACKTICK: probe.md:1: `gentle-ai-verify`",
+            ],
+        )
+
+    def test_negative_control_prose_words_and_lean_verifier_pass(self):
+        failures = backtick_retired_agent_failures(
+            self.names,
+            {"probe.md": "The planner and advisor hand off to `gentle-ai-verify-lean` and `gentle-ai-worker`."},
+        )
+        self.assertEqual(failures, [])
 
 
 if __name__ == "__main__":
