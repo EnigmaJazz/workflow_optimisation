@@ -50,6 +50,12 @@ or `orca orchestration send` creates none. The PM-only review showed it: the ses
   treat every blocked report as ending its dispatch and answer with a NEW dispatch to the same terminal.
 - `orca terminal send --enter` is a last resort to wake a session; it gives the session no dispatch.
 
+## Stage review
+
+Tier 1 and the owner review staged work in an OpenCode `stage-review` session. The agent shows each
+READY stage with a summary and an opinion. The owner decides. `host_stage_reconcile` is the fourth
+decision tool, after approve, reject and apply. See "Stage review (Q102)" in `tier-1.md`.
+
 ## Waiting for workers
 
 A manager that has dispatched workers waits with `scripts/orca-watch.py` run in the background (it

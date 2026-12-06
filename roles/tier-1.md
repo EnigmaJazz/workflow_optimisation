@@ -1,4 +1,4 @@
-version: 2
+version: 3
 
 # Tier 1: Antigravity, cross-project (owner-driven, D38)
 
@@ -52,6 +52,39 @@ expires at the end of the broker local day and unused capacity does not carry fo
 top-up is a revoke followed by a fresh record with the full new N, never an increment. Only the
 owner runs, signs or records that statement; agents never execute, sign or record it.
 Presenting the day plan is not consent.
+
+## Stage review (Q102)
+
+Tier 1 and the owner review staged work in an OpenCode `stage-review` session. Open it with the
+owner. The orchestrator can list and show stages. It never decides.
+
+Flow (O3):
+
+1. List the chain and its stages (`host_stage_list`).
+2. For each READY stage, the agent shows the content diff from `host_stage_show`. It gives a summary
+   and an opinion.
+3. The owner decides.
+4. The agent calls `host_stage_approve`, `host_stage_reject` (with a revision note) or
+   `host_stage_apply` only when Tier 1 asks for that call in the session. Each decision call shows the
+   owner a permission prompt. `host_stage_reconcile` is the fourth decision tool and follows the same rule.
+
+The broker refuses approve and apply when the diff is truncated, lossy (non-UTF-8) or opaque (binary).
+Then ask for a reject and a smaller rebuild. Do not page the diff.
+
+On a client timeout, read the stage history (`host_stage_show`) before you retry.
+
+S17 (protected path) stages are never applied in this session.
+
+Broker stage states:
+
+- `BUILDING`: the stage is not ready. Wait.
+- `READY`: the stage can be reviewed. Review it.
+- `APPROVED`: the owner approved it. Apply it when the owner asks.
+- `REJECTED`: the stage needs a rebuild. Read the revision note.
+- `STALE`: the baseline changed. Reject and rebuild.
+- `APPLYING`: the broker applies the stage now. Wait.
+- `APPLIED`: the stage is in the project. No action.
+- Event `APPLY_REFUSED`: the broker refused the apply. Read the reason in the stage history.
 
 ## Minimality
 
