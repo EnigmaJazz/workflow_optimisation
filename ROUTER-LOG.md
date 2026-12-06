@@ -353,3 +353,4 @@ D40 direct-route rows (Tier 2 or Codex implementing on the host) write `<class> 
 | 06/12/26 | Q182 U7 Codex r2 (ctx_53bab292c2d6, msg_373511cb6fb4) | CHANGES REQUIRED 0fc6dc6: B2 closed; new B tier-2 verifier dispatched in parallel with writer. D43 cap: Tier 2 fix by rule, no third round (verifier after writer returns, per budget) |
 | 06/12/26 | Q102 R1 plan Codex r1 (ctx_ae135c3aa1b0, msg_720813027d25) | CHANGES REQUIRED: B1 stage-review cannot see content diff; plan r2 adds bounded stage diff (R1b) |
 | 06/12/26 | Q102 R1 plan Codex r2 (ctx_65d6462c783c, msg_68e5c6c74678) | CHANGES REQUIRED: B1 diff delivery path, B2 truncated diff gate, B3 noFallbackAgents. D43 cap: Tier 2 fixed in plan r3 |
+| 06/12/26 | Q102 R1 D42 draft | MISSED: non-routine permission change planned with no Tier 3 (D42) draft. Owner: record and continue; enforcement to follow |
