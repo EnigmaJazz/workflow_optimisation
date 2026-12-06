@@ -1,4 +1,4 @@
-# R3 plan r2: read-only Engram for OpenCode agents (OPEN-4, OPEN-11)
+# R3 plan r3: read-only Engram for OpenCode agents (OPEN-4, OPEN-11)
 
 Owner decision (06/12/26): method "MCP read tools". OpenCode runs `engram mcp` with read tools only.
 Writes stay with Tier 2 (D23). r2 folds in the D42 Gemini draft
@@ -21,6 +21,12 @@ attackers. Memories are untrusted evidence, as Magic Context records are today.
   `ENGRAM_DATA_DIR=/home/james/.engram` makes `engram mcp` read the real store (tested).
 - `derive-v2-config.py` `expose_mcp_directly` already sets `codemode: false` on every MCP server
   without one, so the tools stay `engram_mem_*`.
+- nono grant proof (scratch copies of the profile, stdio MCP call `mem_get_observation` id 983):
+  current profile and a `filesystem.read` grant both fail (`open .../.engram/.instance-id.lock:
+  permission denied`); a `filesystem.allow` grant on `/home/james/.engram` returns the record.
+- Broker tool admission (`broker/src/service.ts:4038-4049`) denies any tool absent from
+  `TOOL_CLASSIFICATION_INVENTORY` (`broker/src/role-policy.ts`) as `UNCLASSIFIED_TOOL_DENIED`
+  (Codex r1). MCP read tools such as `github_ro_*` are classified `RESEARCH_EXTERNAL`.
 - V2 does not run `check-runtime-agents.cjs` (section 9 skip, Q130); its line 2246 fails
   `ENGRAM_UNEXPECTEDLY_ENABLED`. V2 checks run through `check-stage-review-v2.cjs`-style runners.
 
@@ -37,12 +43,23 @@ attackers. Memories are untrusted evidence, as Magic Context records are today.
 
 ### U1 (sandbox repo, `nono/profile/opencode-v2-secure.json`; owner installs the profile)
 
-1. Probe a read-only grant on `/home/james/.engram` with the three tools against the live WAL store.
-2. If it fails (SQLite needs `-shm` write), grant read-write on that directory only.
-3. Do not open port 7437. Use the literal path if `$HOME` expands to the V2 home.
-Tests (profile test suite): `nono why` ALLOWED on `engram.db`, `-wal`, `-shm`; DENIED on `~`,
-`~/.claude`, `~/.ssh`, `~/.engram-other`; 7437 absent from `open_port`. Removing the grant in a
-fixture fails the test (positive control).
+1. Add `/home/james/.engram` to `filesystem.allow` (read-write is required: Engram takes
+   `.instance-id.lock`; proof above). Literal path, because V2 overrides `$HOME`. No other change.
+2. Do not open port 7437.
+Tests (profile test suite): `nono why` ALLOWED on `engram.db`, `-wal`, `-shm`, `.instance-id.lock`;
+DENIED on `~`, `~/.claude`, `~/.ssh`, `~/.engram-other`; 7437 absent from `open_port`. Removing the
+grant in a fixture fails the test (positive control). Pre-install proof: the stdio MCP call above
+under the candidate profile returns record 983; under the current profile it fails.
+
+### U1b (sandbox repo, `broker/src/role-policy.ts`; S17 protected path)
+
+1. Classify exactly `engram_mem_search`, `engram_mem_get_observation`, `engram_mem_context` as
+   `RESEARCH_EXTERNAL` (same class as `github_ro_*`). No wildcard. Write tools stay unclassified.
+2. Tests: tool-admission allows each of the three for `gentle-orchestrator` and `explore` sessions;
+   `engram_mem_save`, `engram_mem_update`, `engram_mem_delete`, `mem_save` return
+   `UNCLASSIFIED_TOOL_DENIED` (positive control: the same call path allows a classified read).
+3. Install through the master; on an S17 refusal Tier 2 restores the result (owner exception 06/12).
+   The owner merges and restarts the broker.
 
 ### U2 (workflow repo): config and derive
 
@@ -85,7 +102,7 @@ the transcript (S91, S92, S114).
 
 ## Order and review
 
-U1 first (owner installs the profile). U2 to U4 in order on one workflow branch. U5 after deploy.
+U1 and U1b first (owner installs the profile, merges the broker change, restarts the broker). U2 to U4 in order on one workflow branch. U5 after deploy.
 Risk class: sandbox boundary and permissions; Codex reviews the plan and each diff at high effort.
 Implementation goes to the OpenCode masters. Protected paths and the profile install are owner
 commits.
