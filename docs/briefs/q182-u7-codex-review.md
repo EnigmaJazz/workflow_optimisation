@@ -1,0 +1,12 @@
+Q182 U7 diff review (Codex Tier 4, round 1 of 2, D43). Do not run tests. Do not change any file.
+
+Repository: this worktree, branch feat/q182-u7-docs. Candidate: `git diff 5f7e986..3dece29` (one commit). Read CLAUDE.md first.
+Plan: /home/james/orca/workspaces/workflow_optimisation/multi-tier-orchestration-spec/docs/briefs/q182-plan.md (r4), row U7, owner decision O2 (only added lines count; 113 added, 165 deleted).
+Content: Antigravity removed the legacy PM, Planner and advisor text from WORKFLOW.md (sections: Planner handoff, Pre-code advice (advisors), Interim lane, External lane, Advice record and route stage, Advisory evidence in the ODD tracker; legacy text in Lean default route, Mandatory ODD delegation, Task Classes, Tiny-fix passive boundary, Orchestrator Execution Boundary, Routing gate, Verification and advice budget). CLAUDE.md: workflow-systematic dropped from route skills; the advice rule replaced by the lean rule. tests/test_q182_no_retired_agents.py: final absence check over WORKFLOW.md, CLAUDE.md, roles/*.md and global-config/prompts (backtick-quoted exact names) with positive and negative controls. Tier 2 rewrote roles/tier-5.md for the lean route. The vendored prompt lines base.md:113 and upstream/orchestrator.template.md:72 still name gentle-ai-verify; overlay.md:45 replaces that section and the assembled prompt has no such line (Tier 2 checked). Specs in docs/specs/ are unchanged (none has a removed seat as its main subject). Absorbed queue items were closed in the tracker (P7).
+Tier 2 results: host python Ran 1204 OK (skipped=2); guard bun 68 pass; manifest check ok; git diff --check clean.
+
+Threat model (D41). In scope: WORKFLOW.md or CLAUDE.md loses a live rule that the lean route still needs (native review, consent, sandbox boundary, threat model, fix-cycle cap, tiny-fix, verifier); text still tells an agent to dispatch a removed agent; a verify/58 anchor or a test anchor breaks; the new absence check is vacuous or excludes a live surface without reason. Out of scope: wording style, history docs (odd/, docs/handoffs/, docs/TODO*.md), a hostile same-user process. Report a finding beyond it as OUT_OF_SCOPE, one line, never blocking.
+
+Blocker bar (D43): a BLOCKER only for a real-use failure inside the threat model or a break of the plan, with the scenario and path:line. A test-proof gap is NON-BLOCKING.
+
+Return findings under BLOCKER, NON-BLOCKING, OUT_OF_SCOPE, then "VERDICT — APPROVE" or "VERDICT — CHANGES REQUIRED". Send worker_done with the full report in the body.
