@@ -1017,6 +1017,13 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **First step:** an inventory of every V1-only path with its consumer, so nothing V2 depends on is removed (for example shared helpers in `verify/10-env.sh`, digest pins, `derive-v2-config.py` inputs read from V1-era files).
 - **Threat model:** to be set at plan time (D41). Risk: high (verifier and plugin logic, digest pins). Route: lean, sliced under ~400 lines per unit.
 
+### Q189. Use the Antigravity Claude quota (owner, 06/12/26)
+
+Owner 06/12/26, verbatim: "1 as long as we keep use of gemini models for independent plan where appropriate".
+Antigravity Opus takes advisor-ladder step 1 (route task `advise`); Antigravity Sonnet becomes a D42 drafter pool
+after Gemini and Codex; Gemini stays first for independent plans. Plan r1 `docs/briefs/q189-plan.md`
+(U1 workflow ledger routing, U2 tracker dispatch gate, hook and roles). Status 06/12/26: PLANNING (D42 draft, then Codex D1).
+
 ### Q187. Use quota before it resets: route repository questions and planning drafts (owner, 04/12/26)
 
 - **Status 05/12/26:** U2 (roles) committed. U1 on `feat/q187-use-before-reset` (`e0f0aff`, `96aa429`, last fix); Codex D43 two rounds done, last findings fixed by Tier 2 with tests; merged to `main` at `ad7962b` (owner, 05/12/26). Live `route --task plan` chose `antigravity`. DONE. Plan `docs/briefs/q187-plan.md` r3.
