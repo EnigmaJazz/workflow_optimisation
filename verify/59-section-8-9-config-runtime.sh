@@ -186,6 +186,13 @@ else
         else
           fail "STAGE_REVIEW_V2_POLICY_CHECK_FAILED"
         fi
+        # R3 U4: read-only Engram MCP, codemode, global denies, reader set and write blocks on V2.
+        if "${JS_RUNTIME:-node}" "$VERIFY_MODULE_DIR/checkers/check-engram-v2.cjs" "$RUNTIME_CONFIG_FILE" \
+        "$FALLBACK_POLICY_SOURCE" "$VERIFY_MODULE_DIR/checkers/check-runtime-agents.cjs" "$DEBUG_AGENT_DIR"; then
+          :
+        else
+          fail "ENGRAM_V2_POLICY_CHECK_FAILED"
+        fi
         skip "SECTION_9_RUNTIME_AGENT_CHECKER_NOT_RUN; the V1 checker is not V2-identity-safe (it rejects the -astra aliases and Systematic access mirrors derive-v2-config.py materialises, and entry erasure would hide identity-keyed grants); model/tool/GGA fallback coverage deferred to Q130"
       else
         if SYSTEMATIC_NODE_MODULES="$SYSTEMATIC_NODE_MODULES" "$JS_RUNTIME" "$RUNTIME_AGENT_CHECKER" \

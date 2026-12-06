@@ -2243,7 +2243,173 @@ const magicPlugins=plugins.filter((ref)=>typeof ref==="string" && ref.includes("
 if (magicPlugins.length!==1) fail(`MAGIC_CONTEXT_PLUGIN_INVALID: expected exactly one opencode-magic-context plugin, found ${magicPlugins.length}`)
 
 const mcp=deployed.mcp && typeof deployed.mcp==="object" ? deployed.mcp : {}
-if (mcp.engram?.enabled===true) fail("ENGRAM_UNEXPECTEDLY_ENABLED: normal workflow must not probe Engram")
+const ENGRAM_EXPECTED_COMMAND=["/home/linuxbrew/.linuxbrew/bin/engram","mcp","--tools=mem_search,mem_get_observation,mem_context"]
+const ENGRAM_EXPECTED_DATA_DIR="/home/james/.engram"
+const ENGRAM_READ_TOOLS=["engram_mem_search","engram_mem_get_observation","engram_mem_context"]
+const ENGRAM_WRITE_TOOLS=["engram_mem_save","engram_mem_update","engram_mem_delete","engram_mem_session_start","engram_mem_capture_passive","engram_mem_judge","mem_save"]
+const ENGRAM_READER_AGENTS=["gentle-orchestrator","explore","gentle-ai-explore"]
+
+function engramCandidateTools(sources) {
+  const out=new Set([...ENGRAM_READ_TOOLS,...ENGRAM_WRITE_TOOLS,"engram___probe__","mem___probe__"])
+  for (const source of sources) {
+    if (!source || typeof source!=="object") continue
+    const keys=Array.isArray(source)?source:Object.keys(source)
+    for (const key of keys) {
+      if (typeof key!=="string") continue
+      if (!key.startsWith("engram_") && !key.startsWith("mem_")) continue
+      out.add(key.includes("*")?key.replace(/\*/g,"__probe__"):key)
+    }
+  }
+  return [...out]
+}
+
+function engramMcpFailures(config) {
+  const failures=[]
+  const mcp=config?.mcp
+  if (!mcp || typeof mcp!=="object" || Array.isArray(mcp)) {
+    failures.push("ENGRAM_MCP_INVALID: config has no mcp map")
+    return failures
+  }
+  const engram=mcp.engram
+  if (!engram || typeof engram!=="object" || Array.isArray(engram) || engram.type!=="local" || engram.enabled!==true) {
+    failures.push(`ENGRAM_MCP_INVALID: mcp.engram must be local and enabled (got type=${show(engram?.type)} enabled=${show(engram?.enabled)})`)
+  } else {
+    const cmd=engram.command
+    const cmdOk=Array.isArray(cmd) && cmd.length===ENGRAM_EXPECTED_COMMAND.length &&
+      ENGRAM_EXPECTED_COMMAND.every((part,idx)=>cmd[idx]===part)
+    if (!cmdOk) failures.push(`ENGRAM_MCP_INVALID: mcp.engram.command=${show(cmd)}`)
+    const dataDir=engram.environment?.ENGRAM_DATA_DIR
+    if (dataDir!==ENGRAM_EXPECTED_DATA_DIR) failures.push(`ENGRAM_MCP_INVALID: mcp.engram.environment.ENGRAM_DATA_DIR=${show(dataDir)}`)
+  }
+  for (const [name,server] of Object.entries(mcp)) {
+    if (name==="engram") continue
+    const parts=Array.isArray(server?.command)?server.command:(typeof server?.command==="string"?[server.command]:[])
+    if (parts.some((part)=>typeof part==="string" && /engram/i.test(part))) {
+      failures.push(`ENGRAM_MCP_INVALID: duplicate engram MCP server ${name}`)
+    }
+  }
+  return failures
+}
+
+function engramCodemodeFailures(config) {
+  const failures=[]
+  const engram=config?.mcp?.engram
+  if (engram && typeof engram==="object" && !Array.isArray(engram) && engram.codemode!==false) {
+    failures.push(`ENGRAM_CODEMODE_ON: mcp.engram.codemode=${show(engram.codemode)}`)
+  }
+  return failures
+}
+
+function engramGlobalDenyFailures(config) {
+  const failures=[]
+  if (config?.tools?.["engram_*"]!==false) {
+    failures.push(`ENGRAM_GLOBAL_DENY_MISSING: tools["engram_*"]=${show(config?.tools?.["engram_*"])}`)
+  }
+  const gp=config?.permission
+  if (!gp || typeof gp!=="object" || Array.isArray(gp)) {
+    failures.push("ENGRAM_GLOBAL_DENY_MISSING: global permission map missing")
+    return failures
+  }
+  if (gp["engram_*"]!=="deny" || configEffectivePermission(gp,undefined,"engram___probe__")!=="deny") {
+    failures.push(`ENGRAM_GLOBAL_DENY_MISSING: permission["engram_*"]=${show(gp["engram_*"])}`)
+  }
+  if (gp["mem_*"]!=="deny" || configEffectivePermission(gp,undefined,"mem___probe__")!=="deny") {
+    failures.push(`ENGRAM_GLOBAL_DENY_MISSING: permission["mem_*"]=${show(gp["mem_*"])}`)
+  }
+  return failures
+}
+
+function engramReaderSetFailures(config, runtimeAgents, allowAstra) {
+  const failures=[]
+  const gp=config?.permission
+  const agents=config?.agent ?? {}
+  const readerSet=new Set(ENGRAM_READER_AGENTS)
+  if (allowAstra) for (const r of ENGRAM_READER_AGENTS) readerSet.add(`${r}-astra`)
+  const permitted=(action)=>action==="allow" || action==="ask"
+  const effFor=(agentPerm,toolName)=>typeof agentPerm==="string"?agentPerm:configEffectivePermission(gp,agentPerm,toolName)
+
+  for (const reader of ENGRAM_READER_AGENTS) {
+    const cfg=agents[reader]
+    if (!cfg || typeof cfg!=="object" || Array.isArray(cfg)) {
+      failures.push(`ENGRAM_READER_SET_INVALID: reader missing ${reader}`)
+    }
+  }
+  for (const [name,agent] of Object.entries(agents)) {
+    if (!agent || typeof agent!=="object" || Array.isArray(agent)) continue
+    if (readerSet.has(name)) {
+      for (const toolName of ENGRAM_READ_TOOLS) {
+        const eff=effFor(agent.permission,toolName)
+        const disabled=agent.tools && typeof agent.tools==="object" && !Array.isArray(agent.tools) && !configToolEnabled(agent.tools,toolName)
+        if (eff!=="allow" || disabled) {
+          failures.push(`ENGRAM_READER_SET_INVALID: reader ${name} missing ${toolName} (perm=${show(eff)})`)
+        }
+      }
+    } else {
+      for (const toolName of engramCandidateTools([gp,agent.permission,agent.tools])) {
+        const eff=effFor(agent.permission,toolName)
+        if (permitted(eff) || configToolEnabled(agent.tools,toolName)) {
+          failures.push(`ENGRAM_READER_SET_INVALID: ${name}.${toolName}=${show(eff)}`)
+        }
+      }
+    }
+  }
+  if (Array.isArray(runtimeAgents)) {
+    for (const reader of ENGRAM_READER_AGENTS) {
+      if (!runtimeAgents.some((a)=>a?.name===reader)) {
+        failures.push(`ENGRAM_READER_SET_INVALID: runtime reader missing ${reader}`)
+      }
+    }
+    for (const dbg of runtimeAgents) {
+      if (!dbg || typeof dbg!=="object") continue
+      if (readerSet.has(dbg.name)) {
+        for (const toolName of ENGRAM_READ_TOOLS) {
+          const eff=permissionActionForValue(dbg,toolName,"*")
+          if (eff!=="allow") failures.push(`ENGRAM_READER_SET_INVALID: runtime reader ${dbg.name} missing ${toolName} (perm=${show(eff)})`)
+        }
+      } else {
+        const rulePerms=permissionRules(dbg).map((r)=>r?.permission)
+        for (const toolName of engramCandidateTools([rulePerms,dbg.tools])) {
+          const eff=permissionActionForValue(dbg,toolName,"*")
+          if (permitted(eff) || dbg.tools?.[toolName]===true) {
+            failures.push(`ENGRAM_READER_SET_INVALID: runtime ${dbg.name}.${toolName}=${show(eff)}`)
+          }
+        }
+      }
+    }
+  }
+  return failures
+}
+
+function engramWriteAllowedFailures(config, runtimeAgents) {
+  const failures=[]
+  const gp=config?.permission
+  const permitted=(action)=>action==="allow" || action==="ask"
+  const effFor=(agentPerm,toolName)=>typeof agentPerm==="string"?agentPerm:configEffectivePermission(gp,agentPerm,toolName)
+  for (const [name,agent] of Object.entries(config?.agent ?? {})) {
+    if (!agent || typeof agent!=="object" || Array.isArray(agent)) continue
+    for (const toolName of ENGRAM_WRITE_TOOLS) {
+      const eff=effFor(agent.permission,toolName)
+      if (permitted(eff)) failures.push(`ENGRAM_WRITE_ALLOWED: ${name}.${toolName}=${show(eff)}`)
+    }
+  }
+  if (Array.isArray(runtimeAgents)) {
+    for (const dbg of runtimeAgents) {
+      if (!dbg || typeof dbg!=="object") continue
+      for (const toolName of ENGRAM_WRITE_TOOLS) {
+        const eff=permissionActionForValue(dbg,toolName,"*")
+        if (permitted(eff)) failures.push(`ENGRAM_WRITE_ALLOWED: runtime ${dbg.name}.${toolName}=${show(eff)}`)
+      }
+    }
+  }
+  return failures
+}
+
+for (const msg of [
+  ...engramMcpFailures(deployed),
+  ...engramGlobalDenyFailures(deployed),
+  ...engramReaderSetFailures(deployed,undefined,false),
+  ...engramWriteAllowedFailures(deployed,undefined),
+]) fail(msg)
 if (!mcp.context7 || mcp.context7.enabled!==true || mcp.context7.type!=="remote" ||
     typeof mcp.context7.url!=="string" || !mcp.context7.url.startsWith("https://mcp.context7.com/")) {
   fail("CONTEXT7_CONFIG_INVALID: expected enabled remote https://mcp.context7.com/ endpoint")
