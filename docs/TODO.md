@@ -1022,7 +1022,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 Owner 06/12/26, verbatim: "1 as long as we keep use of gemini models for independent plan where appropriate".
 Antigravity Opus takes advisor-ladder step 1 (route task `advise`); Antigravity Sonnet becomes a D42 drafter pool
 after Gemini and Codex; Gemini stays first for independent plans. Plan r1 `docs/briefs/q189-plan.md`
-(U1 workflow ledger routing, U2 tracker dispatch gate, hook and roles). Status 06/12/26: Codex r2 APPROVE (seq 1418). U1 `cb94892`+`25e4aa0` on `feat/q189-u1-route` (workflow), waiting owner merge; U2 `d2f5d30`+`6d095a9` on the tracker branch (live from the tracker checkout). Open: `~/.claude/rules/advisor.md` step 1 edit (owner confirms); first live advise probe; non-blocking: no test for Codex-before-Sonnet in `plan`.
+(U1 workflow ledger routing, U2 tracker dispatch gate, hook and roles). Status 06/12/26: Codex r2 APPROVE (seq 1418). U1 `cb94892`+`25e4aa0` merged to `main` by the owner 06/12; U2 `d2f5d30`+`6d095a9` on the tracker branch (live from the tracker checkout). `~/.claude/rules/advisor.md` step 1 edit applied (owner approved 06/12). Open: first live advise probe; non-blocking: no test for Codex-before-Sonnet in `plan`.
 
 ### Q187. Use quota before it resets: route repository questions and planning drafts (owner, 04/12/26)
 
