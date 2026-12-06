@@ -90,6 +90,7 @@ class EngramVerifierV2Tests(unittest.TestCase):
             ("tools=agent", lambda c: c["mcp"]["engram"]["command"].__setitem__(2, "--tools=agent")),
             ("mem_save in --tools", lambda c: c["mcp"]["engram"]["command"].__setitem__(2, "--tools=mem_search,mem_get_observation,mem_context,mem_save")),
             ("second engram server", lambda c: c["mcp"].__setitem__("engram-extra", {"type": "local", "command": ["/home/linuxbrew/.linuxbrew/bin/engram", "mcp"], "enabled": True})),
+            ("second server named engram-copy with unrelated command", lambda c: c["mcp"].__setitem__("engram-copy", {"type": "local", "command": ["/usr/bin/env", "true"], "enabled": True})),
             ("ENGRAM_DATA_DIR absent", lambda c: c["mcp"]["engram"]["environment"].pop("ENGRAM_DATA_DIR")),
             ("enabled false", lambda c: c["mcp"]["engram"].__setitem__("enabled", False)),
             ("type remote", lambda c: c["mcp"]["engram"].__setitem__("type", "remote")),
@@ -132,13 +133,57 @@ class EngramVerifierV2Tests(unittest.TestCase):
         rt["correctness-reviewer"]["permission"].append({"permission": "engram_mem_search", "pattern": "*", "action": "allow"})
         self.assert_fails_with(cfg, rt, "ENGRAM_READER_SET_INVALID", "runtime-only non-reader leak")
 
+        cfg, rt = self.derived_fixture()
+        cfg["agent"]["gentle-ai-worker-astra"] = copy.deepcopy(cfg["agent"]["gentle-ai-worker"])
+        cfg["agent"]["gentle-ai-worker-astra"]["permission"]["engram_mem_search"] = "allow"
+        rt["gentle-ai-worker-astra"] = make_debug_agent("gentle-ai-worker-astra", cfg["agent"]["gentle-ai-worker-astra"], cfg["permission"])
+        self.assert_fails_with(cfg, rt, "ENGRAM_READER_SET_INVALID", "non-reader -astra alias allows engram_mem_search")
+
+        cfg, rt = self.derived_fixture()
+        cfg["agent"]["explore-astra"] = copy.deepcopy(cfg["agent"]["explore"])
+        cfg["agent"]["explore-astra"]["permission"]["engram_extra"] = "allow"
+        rt["explore-astra"] = make_debug_agent("explore-astra", cfg["agent"]["explore-astra"], cfg["permission"])
+        self.assert_fails_with(cfg, rt, "ENGRAM_READER_SET_INVALID", "fake explore-astra with extra Engram allow")
+
+        cfg, rt = self.derived_fixture()
+        cfg["agent"]["explore-astra"] = copy.deepcopy(cfg["agent"]["explore"])
+        rt["explore-astra"] = make_debug_agent("explore-astra", cfg["agent"]["explore-astra"], cfg["permission"])
+        rt["explore-astra"]["permission"].append({"permission": "engram_extra", "pattern": "*", "action": "allow"})
+        self.assert_fails_with(cfg, rt, "ENGRAM_READER_SET_INVALID", "runtime-only fake explore-astra with extra Engram allow")
+
+        cfg, rt = self.derived_fixture()
+        rt["correctness-reviewer"] = {
+            "name": "correctness-reviewer",
+            "mode": "subagent",
+            "permission": [{"permission": "grep", "pattern": "*", "action": "deny"}],
+            "tools": {"grep": False},
+        }
+        self.assert_fails_with(cfg, rt, "ENGRAM_READER_SET_INVALID", "runtime non-reader missing engram rules")
+
+        cfg, rt = self.derived_fixture()
+        rt["correctness-reviewer"] = {
+            "name": "correctness-reviewer",
+            "mode": "subagent",
+            "permission": [
+                {"permission": "engram_*", "pattern": "*", "action": "unknown"},
+                {"permission": "mem_*", "pattern": "*", "action": "unknown"},
+            ],
+            "tools": {"grep": False},
+        }
+        self.assert_fails_with(cfg, rt, "ENGRAM_READER_SET_INVALID", "runtime non-reader unknown action on engram rules")
+
     def test_engram_write_allowed_mutations(self):
         cfg, rt = self.derived_fixture()
         cfg["agent"]["explore"]["permission"].pop("engram_*", None)
         cfg["agent"]["explore"]["permission"]["engram_*"] = "allow"
         rt["explore"] = make_debug_agent("explore", cfg["agent"]["explore"], cfg["permission"])
         self.assert_fails_with(cfg, rt, "ENGRAM_WRITE_ALLOWED", "explore wildcard allow last")
-        for agent_name, tool_name in [("gentle-orchestrator", "engram_mem_save"), ("explore", "mem_save")]:
+        for agent_name, tool_name in [
+            ("gentle-orchestrator", "engram_mem_save"),
+            ("explore", "mem_save"),
+            ("gentle-orchestrator", "engram_mem_session_end"),
+            ("gentle-orchestrator", "engram_mem_custom_write"),
+        ]:
             cfg, rt = self.derived_fixture()
             cfg["agent"][agent_name]["permission"][tool_name] = "allow"
             rt[agent_name] = make_debug_agent(agent_name, cfg["agent"][agent_name], cfg["permission"])

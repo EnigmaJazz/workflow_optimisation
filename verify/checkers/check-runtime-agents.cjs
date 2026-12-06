@@ -2246,7 +2246,7 @@ const mcp=deployed.mcp && typeof deployed.mcp==="object" ? deployed.mcp : {}
 const ENGRAM_EXPECTED_COMMAND=["/home/linuxbrew/.linuxbrew/bin/engram","mcp","--tools=mem_search,mem_get_observation,mem_context"]
 const ENGRAM_EXPECTED_DATA_DIR="/home/james/.engram"
 const ENGRAM_READ_TOOLS=["engram_mem_search","engram_mem_get_observation","engram_mem_context"]
-const ENGRAM_WRITE_TOOLS=["engram_mem_save","engram_mem_update","engram_mem_delete","engram_mem_session_start","engram_mem_capture_passive","engram_mem_judge","mem_save"]
+const ENGRAM_WRITE_TOOLS=["engram_mem_save","engram_mem_update","engram_mem_delete","engram_mem_session_start","engram_mem_session_end","engram_mem_session_summary","engram_mem_session_finalize","engram_mem_save_prompt","engram_mem_capture_passive","engram_mem_judge","engram_mem_judge_many","engram_mem_compare","engram_mem_pin","engram_mem_unpin","engram_mem_consolidate","engram_mem_review","mem_save"]
 const ENGRAM_READER_AGENTS=["gentle-orchestrator","explore","gentle-ai-explore"]
 
 function engramCandidateTools(sources) {
@@ -2284,7 +2284,7 @@ function engramMcpFailures(config) {
   for (const [name,server] of Object.entries(mcp)) {
     if (name==="engram") continue
     const parts=Array.isArray(server?.command)?server.command:(typeof server?.command==="string"?[server.command]:[])
-    if (parts.some((part)=>typeof part==="string" && /engram/i.test(part))) {
+    if (/engram/i.test(name) || parts.some((part)=>typeof part==="string" && /engram/i.test(part))) {
       failures.push(`ENGRAM_MCP_INVALID: duplicate engram MCP server ${name}`)
     }
   }
@@ -2323,8 +2323,43 @@ function engramReaderSetFailures(config, runtimeAgents, allowAstra) {
   const failures=[]
   const gp=config?.permission
   const agents=config?.agent ?? {}
-  const readerSet=new Set(ENGRAM_READER_AGENTS)
-  if (allowAstra) for (const r of ENGRAM_READER_AGENTS) readerSet.add(`${r}-astra`)
+  const baseReaders=new Set(ENGRAM_READER_AGENTS)
+  const isEngramKey=(key)=>typeof key==="string" && /^(engram_|mem_)/.test(key)
+  const configEngramEntries=(map)=>{
+    if (map===undefined) return "[]"
+    if (typeof map==="string") return JSON.stringify(["__string__",map])
+    if (!map || typeof map!=="object" || Array.isArray(map)) return JSON.stringify(["__invalid__",map])
+    return JSON.stringify(Object.entries(map).filter(([k])=>isEngramKey(k)))
+  }
+  const runtimeEngramTools=(tools)=>{
+    if (tools===undefined) return "[]"
+    if (!tools || typeof tools!=="object" || Array.isArray(tools)) return JSON.stringify(["__invalid__",tools])
+    return JSON.stringify(Object.entries(tools).filter(([k])=>isEngramKey(k)))
+  }
+  const runtimeEngramPerms=(dbg)=>JSON.stringify(
+    permissionRules(dbg)
+      .filter((r)=>r && typeof r==="object" && isEngramKey(r.permission))
+      .map((r)=>[r.permission,r.pattern,r.action])
+  )
+  const aliasBase=(name)=>allowAstra && typeof name==="string" && name.endsWith("-astra") && baseReaders.has(name.slice(0,-6)) ? name.slice(0,-6) : undefined
+  const isConfigReader=(name,agent)=>{
+    if (baseReaders.has(name)) return true
+    const baseName=aliasBase(name)
+    if (!baseName) return false
+    const base=agents[baseName]
+    if (!base || typeof base!=="object" || Array.isArray(base)) return false
+    return configEngramEntries(agent.tools)===configEngramEntries(base.tools) &&
+      configEngramEntries(agent.permission)===configEngramEntries(base.permission)
+  }
+  const isRuntimeReader=(dbg,runtimeByName)=>{
+    if (baseReaders.has(dbg.name)) return true
+    const baseName=aliasBase(dbg.name)
+    if (!baseName) return false
+    const base=runtimeByName.get(baseName)
+    if (!base || typeof base!=="object" || !Array.isArray(dbg.permission) || !Array.isArray(base.permission)) return false
+    return runtimeEngramTools(dbg.tools)===runtimeEngramTools(base.tools) &&
+      runtimeEngramPerms(dbg)===runtimeEngramPerms(base)
+  }
   const permitted=(action)=>action==="allow" || action==="ask"
   const effFor=(agentPerm,toolName)=>typeof agentPerm==="string"?agentPerm:configEffectivePermission(gp,agentPerm,toolName)
 
@@ -2336,7 +2371,7 @@ function engramReaderSetFailures(config, runtimeAgents, allowAstra) {
   }
   for (const [name,agent] of Object.entries(agents)) {
     if (!agent || typeof agent!=="object" || Array.isArray(agent)) continue
-    if (readerSet.has(name)) {
+    if (isConfigReader(name,agent)) {
       for (const toolName of ENGRAM_READ_TOOLS) {
         const eff=effFor(agent.permission,toolName)
         const disabled=agent.tools && typeof agent.tools==="object" && !Array.isArray(agent.tools) && !configToolEnabled(agent.tools,toolName)
@@ -2354,14 +2389,15 @@ function engramReaderSetFailures(config, runtimeAgents, allowAstra) {
     }
   }
   if (Array.isArray(runtimeAgents)) {
+    const runtimeByName=new Map(runtimeAgents.filter((a)=>a && typeof a==="object" && typeof a.name==="string").map((a)=>[a.name,a]))
     for (const reader of ENGRAM_READER_AGENTS) {
-      if (!runtimeAgents.some((a)=>a?.name===reader)) {
+      if (!runtimeByName.has(reader)) {
         failures.push(`ENGRAM_READER_SET_INVALID: runtime reader missing ${reader}`)
       }
     }
     for (const dbg of runtimeAgents) {
       if (!dbg || typeof dbg!=="object") continue
-      if (readerSet.has(dbg.name)) {
+      if (isRuntimeReader(dbg,runtimeByName)) {
         for (const toolName of ENGRAM_READ_TOOLS) {
           const eff=permissionActionForValue(dbg,toolName,"*")
           if (eff!=="allow") failures.push(`ENGRAM_READER_SET_INVALID: runtime reader ${dbg.name} missing ${toolName} (perm=${show(eff)})`)
@@ -2370,7 +2406,7 @@ function engramReaderSetFailures(config, runtimeAgents, allowAstra) {
         const rulePerms=permissionRules(dbg).map((r)=>r?.permission)
         for (const toolName of engramCandidateTools([rulePerms,dbg.tools])) {
           const eff=permissionActionForValue(dbg,toolName,"*")
-          if (permitted(eff) || dbg.tools?.[toolName]===true) {
+          if (eff!=="deny" || dbg.tools?.[toolName]===true) {
             failures.push(`ENGRAM_READER_SET_INVALID: runtime ${dbg.name}.${toolName}=${show(eff)}`)
           }
         }
@@ -2383,21 +2419,46 @@ function engramReaderSetFailures(config, runtimeAgents, allowAstra) {
 function engramWriteAllowedFailures(config, runtimeAgents) {
   const failures=[]
   const gp=config?.permission
+  const readSet=new Set(ENGRAM_READ_TOOLS)
   const permitted=(action)=>action==="allow" || action==="ask"
   const effFor=(agentPerm,toolName)=>typeof agentPerm==="string"?agentPerm:configEffectivePermission(gp,agentPerm,toolName)
+  const writeCandidates=(sources)=>{
+    const out=new Set(ENGRAM_WRITE_TOOLS)
+    for (const source of sources) {
+      if (!source || typeof source!=="object") continue
+      const keys=Array.isArray(source)?source:Object.keys(source)
+      for (const key of keys) {
+        if (typeof key!=="string" || !/^(engram_)?mem_/.test(key)) continue
+        const probe=key.includes("*")?key.replace(/\*/g,"__probe__"):key
+        if (!readSet.has(probe)) out.add(probe)
+      }
+    }
+    return [...out]
+  }
+  for (const toolName of writeCandidates([gp,config?.tools])) {
+    const eff=configEffectivePermission(gp,undefined,toolName)
+    if (permitted(eff) || configToolEnabled(config?.tools,toolName)) {
+      failures.push(`ENGRAM_WRITE_ALLOWED: global.${toolName}=${show(eff)}`)
+    }
+  }
   for (const [name,agent] of Object.entries(config?.agent ?? {})) {
     if (!agent || typeof agent!=="object" || Array.isArray(agent)) continue
-    for (const toolName of ENGRAM_WRITE_TOOLS) {
+    for (const toolName of writeCandidates([gp,agent.permission,agent.tools])) {
       const eff=effFor(agent.permission,toolName)
-      if (permitted(eff)) failures.push(`ENGRAM_WRITE_ALLOWED: ${name}.${toolName}=${show(eff)}`)
+      if (permitted(eff) || configToolEnabled(agent.tools,toolName)) {
+        failures.push(`ENGRAM_WRITE_ALLOWED: ${name}.${toolName}=${show(eff)}`)
+      }
     }
   }
   if (Array.isArray(runtimeAgents)) {
     for (const dbg of runtimeAgents) {
       if (!dbg || typeof dbg!=="object") continue
-      for (const toolName of ENGRAM_WRITE_TOOLS) {
+      const rulePerms=permissionRules(dbg).map((r)=>r?.permission)
+      for (const toolName of writeCandidates([rulePerms,dbg.tools])) {
         const eff=permissionActionForValue(dbg,toolName,"*")
-        if (permitted(eff)) failures.push(`ENGRAM_WRITE_ALLOWED: runtime ${dbg.name}.${toolName}=${show(eff)}`)
+        if (permitted(eff) || dbg.tools?.[toolName]===true) {
+          failures.push(`ENGRAM_WRITE_ALLOWED: runtime ${dbg.name}.${toolName}=${show(eff)}`)
+        }
       }
     }
   }
