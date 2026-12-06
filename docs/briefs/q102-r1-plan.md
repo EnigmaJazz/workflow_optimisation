@@ -1,4 +1,4 @@
-# Q102 R1 plan r2: stage-review agent and the Tier 1 review flow (06/12/26)
+# Q102 R1 plan r3: stage-review agent and the Tier 1 review flow (06/12/26)
 
 Owner decisions (06/12/26):
 - O1. Install the `stage-review` agent (the unfinished P2 handover, sandbox `docs/staging/plan.md:214-255,340`).
@@ -38,3 +38,10 @@ Done means: Tier 1 opens a `stage-review` session on a real staged chain, a deci
 - Deployment check: the active broker `BROKER_STAGE_REVIEW_AGENTS` includes `stage-review` (a set but empty value replaces the default, `broker/src/config.ts:445-448,505`).
 - Order: R1c after R1a and R1b deployment.
 - Done means (amended): one new stage with a visible content change; the agent shows its diff; a refused prompt writes no event; an allowed prompt records the exact pinned commit; the stage meets the approval gate (`staging-chain.ts:724-742`); the orchestrator lists stages and a decision call from it is refused.
+
+## r3 changes (Codex plan check r2, msg_68e5c6c74678; D43 cap reached, Tier 2 fix by rule, no third round)
+
+- B1: R1b (1) is a diff field on `host_stage_show` (`stageShow`), not a new tool. The broker fills it only for the broker-bound `stage-review` identity; `gentle-orchestrator` gets `stageShow` without the field. No new tool spec, derive rule, installer entry or V2 plugin install. The review flow (O3) is ready only when R1a and R1b are both deployed.
+- B2: the diff is complete or the stage cannot be decided. If the content diff exceeds the broker cap (one large file included), the field says `truncated`, and the broker refuses `approve` and `apply` for that stage, the same as for a cut path list (`staging-chain.ts:645-668`). Tier 1 then asks for the stage to be rejected and rebuilt smaller. No paging.
+- B3: R1a adds `stage-review` to `noFallbackAgents` in `rate-limit-fallback.json` (mandatory), with a verifier assert, so the shared Muse-to-DeepSeek chain never applies.
+- NB carried: decision tools must be effective `ask` on V2 (assert it); fix the `docs/threat-model.md:362` wording (the prompt shows commit and paths, not the diff) in R1b; prove Task exclusion of `stage-review` with a plugin agent and a positive target; test both O4 reads and all four decision denials; check the live `BROKER_STAGE_REVIEW_AGENTS`; on a client timeout, Tier 1 and the agent check stage history before a retry (state it in the prompt and `roles/tier-1.md`).
