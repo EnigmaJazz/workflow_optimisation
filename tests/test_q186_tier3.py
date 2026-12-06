@@ -1218,7 +1218,7 @@ class DispatchTier3(DispatchBase):
                 w = row("ctx_new1", handle="term_t", owner=owner)
                 self.cfg["pages"] = [[w]]
                 self.save()
-                done = self.dispatch("--terminal", "term_t", "--spec", "X", "--run", "run_x", wt=plain)
+                done = self.dispatch("--terminal", "term_t", "--spec", "X", "--run", "run_x", "--routine", "t", wt=plain)
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertEqual(len(self.calls("worker-retain")), 1 if retained else 0)
                 self.assertEqual(self.starts()[-1], ["orchestration", "worker-start", "--worktree", "path:%s" % plain,
@@ -1238,7 +1238,7 @@ class DispatchTier3(DispatchBase):
                                              "--agent", "codex", "--spec", policy + "\n\n## Task\nX", "--run", "run_x",
                                              "--json"])
         self.assertEqual(self.calls("worker-retain"), [])
-        done = self.dispatch("--agent", "opencode2", "--spec", "X", wt=plain)
+        done = self.dispatch("--agent", "opencode2", "--spec", "X", "--routine", "t", wt=plain)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, receipt), done.stderr)
         self.assertEqual(self.starts()[-1], ["orchestration", "worker-start", "--worktree", "path:%s" % plain,
                                              "--agent", "opencode2", "--spec", "X", "--json"])
@@ -1840,7 +1840,7 @@ class DispatchImpl(DispatchBase):
         self.wrapper.chmod(0o755)
         self.IARGS = ["--environment", "local", "--agent", "antigravity", "--run", "run_x", "--change-id", "chg-1",
                       "--task-title", "T", "--spec", "DO IT", "--base-commit", self.base, "--tier3-mode", "implement",
-                      "--tier3-impl-live"]
+                      "--tier3-impl-live", "--routine", "D42 gate: test dispatch"]
 
     def g(self, cwd, *a):
         return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=cwd, check=True,

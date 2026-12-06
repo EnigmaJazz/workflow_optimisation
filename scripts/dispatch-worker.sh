@@ -22,6 +22,69 @@ set -eu
 dir=${1:?usage: dispatch-worker.sh <worktree-dir> <worker-start args...>}
 shift
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+# D42 plan-draft gate (owner 06/12/26): an implementation dispatch (Tier 3 implement mode, an OpenCode 2
+# master, or a re-prompt of a master terminal) must name the change's Tier 3 plan draft with
+# `--plan-draft <file>` or say why it is routine with `--routine "<reason>"`. Both flags are consumed here
+# and never forwarded. Every gated choice is appended to the dispatch log. Codex and Tier 3 draft
+# dispatches are not gated.
+plan_draft=""
+routine=""
+have_draft=0
+have_routine=0
+gated=0
+kept=()
+# Scan by position: the argument after a value-taking flag is that flag's value, never a flag, so text
+# inside --spec or --task-title (even "--spec" itself) cannot hide or fake a gated flag.
+owner=""
+for a in "$@"; do
+  if [ -n "$owner" ]; then
+    case $owner in
+      --plan-draft) plan_draft=$a ;;
+      --routine) routine=$a ;;
+      *)
+        { [ "$owner" = "--tier3-mode" ] && [ "$a" = "implement" ]; } && gated=1
+        { [ "$owner" = "--agent" ] && [ "$a" = "opencode2" ]; } && gated=1
+        kept+=("$a") ;;
+    esac
+    owner=""
+    continue
+  fi
+  case $a in
+    --plan-draft) have_draft=1; owner=$a; continue ;;
+    --routine) have_routine=1; owner=$a; continue ;;
+    --terminal) gated=1; owner=$a ;;
+    --spec|--agent|--run|--tier3-mode|--task-title|--change-id|--base-commit|--environment|--model|--worktree|--profile)
+      owner=$a ;;
+  esac
+  kept+=("$a")
+done
+if [ "$have_draft" = 1 ] && [ "$have_routine" = 1 ]; then
+  echo "dispatch-worker: give --plan-draft or --routine, not both" >&2
+  exit 2
+fi
+if [ "$gated" = 1 ]; then
+  draft_log=${WORKFLOW_DISPATCH_DRAFT_LOG:-$HOME/orca/plan-drafts/dispatch-log.tsv}
+  if [ "$have_draft" = 1 ]; then
+    if [ ! -f "$plan_draft" ] || [ ! -s "$plan_draft" ]; then
+      echo "dispatch-worker: D42: --plan-draft $plan_draft is not a non-empty file; dispatch refused" >&2
+      exit 3
+    fi
+    choice="draft"; value=$(realpath "$plan_draft")
+  elif [ -n "$(printf '%s' "$routine" | tr -d '[:space:]')" ]; then
+    choice="routine"; value=$(printf '%s' "$routine" | tr '\t\n' '  ')
+  else
+    echo "dispatch-worker: D42: an implementation dispatch needs --plan-draft <file> or --routine \"<reason>\" (roles/tier-2.md \"Tier 3 draft (D42)\"); dispatch refused" >&2
+    exit 3
+  fi
+  mkdir -p "$(dirname "$draft_log")"
+  printf '%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$dir" "$choice" "$value" >> "$draft_log"
+elif [ "$have_draft$have_routine" != 00 ]; then
+  echo "dispatch-worker: --plan-draft and --routine apply only to implementation dispatches" >&2
+  exit 2
+fi
+set -- "${kept[@]}"
+
 "$here/codegraph-ensure.sh" "$dir" >/dev/null
 
 # Record profile and terminal metadata while preserving the worker-start argument vector.
