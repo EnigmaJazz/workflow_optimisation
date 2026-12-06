@@ -2493,9 +2493,14 @@ function stageReviewSurfaceLockdownFailures(config, runtimeAgents) {
       const eff=configEffectivePermission(gp, sr.permission, toolName)
       if (eff!=="deny") failures.push(`STAGE_REVIEW_FORBIDDEN_TOOL_EXPOSED: ${toolName}=${show(eff)}`)
     }
-    if (configEffectiveTaskPermission(gp, sr.permission, "*")!=="deny" || configEffectiveTaskPermission(gp, sr.permission, "gentle-ai-worker")!=="deny") {
-      failures.push("STAGE_REVIEW_FORBIDDEN_TOOL_EXPOSED: task")
+    // Every configured and runtime agent is a Task target; a scoped grant to any of them is a worker.
+    const taskTargets=new Set(["*", "gentle-ai-worker", STAGE_REVIEW_AGENT, ...Object.keys(config?.agent ?? {})])
+    for (const a of Array.isArray(runtimeAgents) ? runtimeAgents : []) if (typeof a?.name==="string") taskTargets.add(a.name)
+    for (const t of [gp?.task, sr.permission?.task]) {
+      if (t && typeof t==="object" && !Array.isArray(t)) for (const k of Object.keys(t)) taskTargets.add(k)
     }
+    const taskOpen=[...taskTargets].filter((t)=>configEffectiveTaskPermission(gp, sr.permission, t)!=="deny")
+    if (taskOpen.length) failures.push(`STAGE_REVIEW_FORBIDDEN_TOOL_EXPOSED: task (${taskOpen.join(",")})`)
     if (sr.tools && typeof sr.tools==="object" && !Array.isArray(sr.tools)) {
       if (sr.tools["*"]!==false) failures.push(`STAGE_REVIEW_FORBIDDEN_TOOL_ENABLED: *=${show(sr.tools["*"])}`)
       for (const [key, val] of Object.entries(sr.tools)) {
@@ -2520,9 +2525,13 @@ function stageReviewSurfaceLockdownFailures(config, runtimeAgents) {
         const eff=permissionActionForValue(srRuntime, toolName, "*")
         if (eff!=="deny") failures.push(`STAGE_REVIEW_RUNTIME_FORBIDDEN_TOOL_EXPOSED: ${toolName}=${show(eff)}`)
       }
-      if (permissionActionForValue(srRuntime, "task", "gentle-ai-worker")!=="deny" || permissionActionForValue(srRuntime, "task", STAGE_REVIEW_AGENT)!=="deny") {
-        failures.push("STAGE_REVIEW_RUNTIME_FORBIDDEN_TOOL_EXPOSED: task")
+      const rtTaskTargets=new Set(["*", "gentle-ai-worker", STAGE_REVIEW_AGENT, ...Object.keys(config?.agent ?? {})])
+      for (const a of runtimeAgents) if (typeof a?.name==="string") rtTaskTargets.add(a.name)
+      for (const rule of permissionRules(srRuntime)) {
+        if (rule?.permission==="task" && typeof rule.pattern==="string") rtTaskTargets.add(rule.pattern)
       }
+      const rtTaskOpen=[...rtTaskTargets].filter((t)=>permissionActionForValue(srRuntime, "task", t)!=="deny")
+      if (rtTaskOpen.length) failures.push(`STAGE_REVIEW_RUNTIME_FORBIDDEN_TOOL_EXPOSED: task (${rtTaskOpen.join(",")})`)
       if (permissionActionForValue(srRuntime, "read", "src/index.ts")!=="allow") {
         failures.push("STAGE_REVIEW_RUNTIME_READ_NOT_ALLOW: read")
       }
@@ -2618,6 +2627,10 @@ function stageReviewPositiveControlFailures() {
   const taskLeak=clone(baseConfig)
   taskLeak.agent["stage-review"].permission.task={"*":"allow"}
   if (!stageReviewSurfaceLockdownFailures(taskLeak, baseRuntime).some((f)=>f.includes("STAGE_REVIEW_FORBIDDEN_TOOL_EXPOSED: task"))) failures.push("STAGE_REVIEW_POSITIVE_CONTROL_FAILED: task_leak")
+
+  const scopedTaskLeak=clone(baseConfig)
+  scopedTaskLeak.agent["stage-review"].permission.task={"*":"deny","frontend-dev":"allow"}
+  if (!stageReviewSurfaceLockdownFailures(scopedTaskLeak, baseRuntime).some((f)=>f.includes("STAGE_REVIEW_FORBIDDEN_TOOL_EXPOSED: task") && f.includes("frontend-dev"))) failures.push("STAGE_REVIEW_POSITIVE_CONTROL_FAILED: scoped_task_leak")
 
   const missingNoFallback=clone(baseFallback)
   missingNoFallback.noFallbackAgents=[]

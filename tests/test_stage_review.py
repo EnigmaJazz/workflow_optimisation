@@ -508,6 +508,17 @@ class StageReviewV2CheckerControls(unittest.TestCase):
         self.assertTrue(any(f.startswith("STAGE_REVIEW_FORBIDDEN_TOOL_EXPOSED: task") for f in failures), failures)
         self.assertTrue(any(f.startswith("STAGE_REVIEW_RUNTIME_FORBIDDEN_TOOL_EXPOSED: task") for f in failures), failures)
 
+        # Scoped Task grant to one registered subagent (Codex R1a r1 B1)
+        cfg, fb, rt = self.derived_fixture()
+        cfg["agent"][STAGE_REVIEW]["permission"]["task"] = {"*": "deny", "frontend-dev": "allow"}
+        rt[STAGE_REVIEW] = make_debug_agent(STAGE_REVIEW, cfg["agent"][STAGE_REVIEW], cfg["permission"])
+        code, failures, _ = self.run_checker(cfg, fb, rt)
+        self.assertEqual(code, 1)
+        self.assertTrue(any(f.startswith("STAGE_REVIEW_FORBIDDEN_TOOL_EXPOSED: task") and "frontend-dev" in f
+                            for f in failures), failures)
+        self.assertTrue(any(f.startswith("STAGE_REVIEW_RUNTIME_FORBIDDEN_TOOL_EXPOSED: task") and "frontend-dev" in f
+                            for f in failures), failures)
+
     def test_planted_fallback_and_astra_violations_fail(self):
         # 10. Removed from noFallbackAgents
         cfg, fb, rt = self.derived_fixture()
