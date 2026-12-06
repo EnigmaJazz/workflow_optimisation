@@ -187,7 +187,7 @@ a hostile owner account, kernel or bwrap escapes, supply-chain attacks.
    | Find files, callers, references | Haiku explorer (`Explore`, `grep`, `search`) |
    | Mechanical edit to a known spot (seat swap, rename, pin bump, needle update) | Sonnet `implementer` |
    | Edit that needs judgement, or a plan check against the spec | Opus subagent |
-   | Fix to a Codex finding | OpenCode master after the next OpenCode Go monthly reset; until then Tier 2 or a Sonnet `implementer` (owner, 06/12/26) |
+   | Fix to a Codex finding | OpenCode master (owner, 06/12/26); while OpenCode Go is used up it falls back to Command Code |
    | Codex exploration during a review or spec | its `search`/`grep` agent (`gpt-6-luna`) |
    | Escalation | the Q147 ladder only |
 4. **Advice.** Pre-code: a Sonnet subagent checks the plan against the spec. Post-code: a one-shot
