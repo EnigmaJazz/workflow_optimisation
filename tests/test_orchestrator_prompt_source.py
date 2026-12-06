@@ -49,7 +49,8 @@ CURRENT_PROMPT_SHA256 = "f9f57ae5d46c1768f38f8646837efb9525df39c0cba07026fb9ecd9
 # Q182 U4 removed planner and planner-evidence definitions and orchestrator task grant.
 # Q182 U5 removed the 13 advisor seats and their task-map entries.
 # Q182 U6 removed gentle-ai-verify, gentle-ai-verify-routine and odd-apply, and removed frontend-lane writer grants.
-NONPROMPT_CONFIG_SHA256 = "72280c33d705458a9f6b47ce5eaae0c6a299ffe8f0ab665a5240a2628570c08c"
+# Q102 R1a added the stage-review primary agent, global task deny, and explicit stage-review task denies on all other agents.
+NONPROMPT_CONFIG_SHA256 = "08a85f52452e4fc771ccbc06a56f26f36ba64384bfe761a6aa4e8988aaf4f3b3"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",

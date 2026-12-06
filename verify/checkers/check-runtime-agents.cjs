@@ -1793,7 +1793,7 @@ const ordinaryMemoryAgents=new Set([
   "gentle-orchestrator","jd-fix-agent","vision",
 ])
 const isolatedMemoryAgents=new Set([
-  "jd-judge-a","jd-judge-b",
+  "jd-judge-a","jd-judge-b","stage-review",
   "review-risk","review-readability","review-reliability",
   "review-resilience","review-refuter","review-validator",
   "asi-review-risk","asi-review-resilience","asi-review-readability",
@@ -2317,6 +2317,317 @@ if (!githubCredentialInProbe) {
 }
 for (const t of ["context7_query-docs","context7_resolve-library-id","codegraph_codegraph_explore"]) {
   if (gp[t]!=="allow") fail(`CUSTOM_MCP_PERMISSION_NOT_ALLOW: permission.${t}=${show(gp[t])}`)
+}
+
+const STAGE_REVIEW_AGENT="stage-review"
+const STAGE_REVIEW_READ_TOOLS=["host_stage_list","host_stage_show"]
+const STAGE_REVIEW_DECISION_TOOLS=["host_stage_approve","host_stage_reject","host_stage_apply","host_stage_reconcile"]
+const STAGE_REVIEW_HOST_STAGE_TOOLS=["host_stage_list","host_stage_show","host_stage_approve","host_stage_reject","host_stage_apply","host_stage_reconcile"]
+const STAGE_REVIEW_ALLOWED_TOOLS=["read","grep","glob","host_stage_list","host_stage_show"]
+const STAGE_REVIEW_FORBIDDEN_TOOLS=["task","edit","write","apply_patch","bash","bash_status","bash_watch","bash_write","bash_kill","webfetch","ctx_memory","mem_save","engram_save","sandbox_read","sandbox_list","sandbox_grep","sandbox_diff","sandbox_bash","sandbox_edit","sandbox_write","sandbox_apply_patch","sandbox_apply","sandbox_copy_in","sandbox_copy_out","sandbox_discard","sandbox_finish","host_git_commit","host_git_push","host_register_project","host_review_start","host_review_persist","host_test_run","host_plan_write","host_sandbox_result_install","host_unknown_tool","__stage_review_default_probe__"]
+
+function configEffectivePermission(globalPerm, agentPerm, tool) {
+  let effect
+  for (const layer of [globalPerm, agentPerm]) {
+    if (!layer || typeof layer!=="object" || Array.isArray(layer)) continue
+    for (const [pattern, val] of Object.entries(layer)) {
+      if (!wildcardMatch(tool, pattern)) continue
+      if (val && typeof val==="object" && !Array.isArray(val)) {
+        let subEffect
+        for (const [subPat, subVal] of Object.entries(val)) {
+          if (subPat==="*") subEffect=subVal
+        }
+        effect=subEffect
+      } else {
+        effect=val
+      }
+    }
+  }
+  return effect
+}
+
+function configEffectiveTaskPermission(globalPerm, agentPerm, target) {
+  let effect
+  const globalTask=globalPerm?.task
+  if (typeof globalTask==="string") effect=globalTask
+  else if (globalTask && typeof globalTask==="object" && !Array.isArray(globalTask)) {
+    const rule=lastTaskRule(globalTask, target)
+    if (rule) effect=rule.value
+  }
+  if (typeof agentPerm==="string") return agentPerm
+  if (!agentPerm || typeof agentPerm!=="object" || Array.isArray(agentPerm)) return effect
+  for (const [key, val] of Object.entries(agentPerm)) {
+    if (key==="*" && typeof val==="string") effect=val
+    else if (key==="task") {
+      if (typeof val==="string") effect=val
+      else if (val && typeof val==="object" && !Array.isArray(val)) {
+        const rule=lastTaskRule(val, target)
+        if (rule) effect=rule.value
+      }
+    }
+  }
+  return effect
+}
+
+function configToolEnabled(agentTools, tool) {
+  if (!agentTools || typeof agentTools!=="object" || Array.isArray(agentTools)) return false
+  let enabled=false
+  for (const [pattern, val] of Object.entries(agentTools)) {
+    if (wildcardMatch(tool, pattern)) enabled=val===true
+  }
+  return enabled
+}
+
+function stageReviewTaskDenyFailures(config, runtimeAgents) {
+  const failures=[]
+  const gp=config?.permission
+  const globalTask=gp?.task
+  if (!globalTask || typeof globalTask!=="object" || Array.isArray(globalTask) || lastTaskRule(globalTask, STAGE_REVIEW_AGENT)?.value!=="deny") {
+    failures.push("STAGE_REVIEW_GLOBAL_TASK_DENY_MISSING")
+  }
+  for (const [name, agent] of Object.entries(config?.agent ?? {})) {
+    if (name===STAGE_REVIEW_AGENT) continue
+    if (!agent || typeof agent!=="object" || Array.isArray(agent)) {
+      failures.push(`STAGE_REVIEW_TASK_MAP_MALFORMED: ${name}`)
+      continue
+    }
+    const task=agent.permission?.task
+    if (task!==undefined) {
+      if (typeof task==="string") {
+        if (task!=="deny") failures.push(`STAGE_REVIEW_TASK_NOT_DENIED: ${name}`)
+      } else if (!task || typeof task!=="object" || Array.isArray(task)) {
+        failures.push(`STAGE_REVIEW_TASK_MAP_MALFORMED: ${name}`)
+        continue
+      } else if (!Object.prototype.hasOwnProperty.call(task, STAGE_REVIEW_AGENT) || task[STAGE_REVIEW_AGENT]!=="deny" || lastTaskRule(task, STAGE_REVIEW_AGENT)?.value!=="deny") {
+        failures.push(`STAGE_REVIEW_TASK_NOT_DENIED: ${name}`)
+        continue
+      }
+    } else if (agent.mode!==undefined) {
+      failures.push(`STAGE_REVIEW_TASK_NOT_DENIED: ${name}`)
+      continue
+    }
+    const eff=configEffectiveTaskPermission(gp, agent.permission, STAGE_REVIEW_AGENT)
+    if (eff!=="deny") failures.push(`STAGE_REVIEW_TASK_NOT_DENIED: ${name}`)
+  }
+  if (Array.isArray(runtimeAgents)) {
+    for (const dbg of runtimeAgents) {
+      if (!dbg || typeof dbg!=="object" || dbg.name===STAGE_REVIEW_AGENT) continue
+      const eff=permissionActionForValue(dbg, "task", STAGE_REVIEW_AGENT)
+      if (eff!=="deny") failures.push(`STAGE_REVIEW_RUNTIME_TASK_NOT_DENIED: ${dbg.name}=${show(eff)}`)
+    }
+  }
+  return failures
+}
+
+function stageReviewHostStageFailures(config, runtimeAgents) {
+  const failures=[]
+  const gp=config?.permission ?? {}
+  for (const toolName of STAGE_REVIEW_HOST_STAGE_TOOLS) {
+    if (gp[toolName]!=="deny") failures.push(`STAGE_REVIEW_GLOBAL_HOST_STAGE_NOT_DENY: ${toolName}=${show(gp[toolName])}`)
+  }
+  const agents=config?.agent ?? {}
+  const sr=agents[STAGE_REVIEW_AGENT]
+  if (!sr || typeof sr!=="object" || Array.isArray(sr)) {
+    failures.push("STAGE_REVIEW_AGENT_MISSING")
+  } else {
+    if (sr.mode!=="primary") failures.push(`STAGE_REVIEW_MODE_NOT_PRIMARY: ${show(sr.mode)}`)
+    for (const toolName of STAGE_REVIEW_READ_TOOLS) {
+      const eff=configEffectivePermission(gp, sr.permission, toolName)
+      const disabled=sr.tools && typeof sr.tools==="object" && !configToolEnabled(sr.tools, toolName)
+      if (eff!=="allow" || disabled) failures.push(`STAGE_REVIEW_READ_TOOL_NOT_ALLOW: ${toolName}=${show(eff)}`)
+    }
+    for (const toolName of STAGE_REVIEW_DECISION_TOOLS) {
+      const eff=configEffectivePermission(gp, sr.permission, toolName)
+      const disabled=sr.tools && typeof sr.tools==="object" && !configToolEnabled(sr.tools, toolName)
+      if (eff!=="ask" || disabled) failures.push(`STAGE_REVIEW_DECISION_TOOL_NOT_ASK: ${toolName}=${show(eff)}`)
+    }
+  }
+  for (const [name, agent] of Object.entries(agents)) {
+    if (name===STAGE_REVIEW_AGENT || !agent || typeof agent!=="object" || Array.isArray(agent)) continue
+    for (const toolName of STAGE_REVIEW_HOST_STAGE_TOOLS) {
+      const eff=configEffectivePermission(gp, agent.permission, toolName)
+      const enabled=configToolEnabled(agent.tools, toolName)
+      if (eff!=="deny" || enabled) failures.push(`STAGE_REVIEW_HOST_STAGE_EXPOSED: ${name}.${toolName}`)
+    }
+  }
+  if (Array.isArray(runtimeAgents)) {
+    const srRuntime=runtimeAgents.find((a)=>a?.name===STAGE_REVIEW_AGENT)
+    if (!srRuntime) {
+      failures.push("STAGE_REVIEW_RUNTIME_AGENT_MISSING")
+    } else {
+      for (const toolName of STAGE_REVIEW_READ_TOOLS) {
+        const eff=permissionActionForValue(srRuntime, toolName, "*")
+        if (eff!=="allow") failures.push(`STAGE_REVIEW_RUNTIME_READ_TOOL_NOT_ALLOW: ${toolName}=${show(eff)}`)
+      }
+      for (const toolName of STAGE_REVIEW_DECISION_TOOLS) {
+        const eff=permissionActionForValue(srRuntime, toolName, "*")
+        if (eff!=="ask") failures.push(`STAGE_REVIEW_RUNTIME_DECISION_TOOL_NOT_ASK: ${toolName}=${show(eff)}`)
+      }
+    }
+    for (const dbg of runtimeAgents) {
+      if (!dbg || typeof dbg!=="object" || dbg.name===STAGE_REVIEW_AGENT) continue
+      for (const toolName of STAGE_REVIEW_HOST_STAGE_TOOLS) {
+        const eff=permissionActionForValue(dbg, toolName, "*")
+        if (eff!=="deny" || dbg.tools?.[toolName]===true) failures.push(`STAGE_REVIEW_RUNTIME_HOST_STAGE_EXPOSED: ${dbg.name}.${toolName}`)
+      }
+    }
+  }
+  return failures
+}
+
+function stageReviewSurfaceLockdownFailures(config, runtimeAgents) {
+  const failures=[]
+  const gp=config?.permission ?? {}
+  const sr=config?.agent?.[STAGE_REVIEW_AGENT]
+  const allowedSet=new Set([...STAGE_REVIEW_ALLOWED_TOOLS, ...STAGE_REVIEW_DECISION_TOOLS])
+  if (sr && typeof sr==="object" && !Array.isArray(sr)) {
+    const candidates=new Set(STAGE_REVIEW_FORBIDDEN_TOOLS)
+    for (const source of [gp, sr.permission]) {
+      if (!source || typeof source!=="object" || Array.isArray(source)) continue
+      for (const key of Object.keys(source)) {
+        if (key!=="*" && !key.includes("*") && key!=="task" && !allowedSet.has(key)) candidates.add(key)
+      }
+    }
+    for (const toolName of candidates) {
+      if (toolName==="task") continue
+      const eff=configEffectivePermission(gp, sr.permission, toolName)
+      if (eff!=="deny") failures.push(`STAGE_REVIEW_FORBIDDEN_TOOL_EXPOSED: ${toolName}=${show(eff)}`)
+    }
+    if (configEffectiveTaskPermission(gp, sr.permission, "*")!=="deny" || configEffectiveTaskPermission(gp, sr.permission, "gentle-ai-worker")!=="deny") {
+      failures.push("STAGE_REVIEW_FORBIDDEN_TOOL_EXPOSED: task")
+    }
+    if (sr.tools && typeof sr.tools==="object" && !Array.isArray(sr.tools)) {
+      if (sr.tools["*"]!==false) failures.push(`STAGE_REVIEW_FORBIDDEN_TOOL_ENABLED: *=${show(sr.tools["*"])}`)
+      for (const [key, val] of Object.entries(sr.tools)) {
+        if (!allowedSet.has(key) && val===true) failures.push(`STAGE_REVIEW_FORBIDDEN_TOOL_ENABLED: ${key}`)
+      }
+    }
+  }
+  if (Array.isArray(runtimeAgents)) {
+    const srRuntime=runtimeAgents.find((a)=>a?.name===STAGE_REVIEW_AGENT)
+    if (srRuntime) {
+      const rtCandidates=new Set(STAGE_REVIEW_FORBIDDEN_TOOLS)
+      for (const rule of permissionRules(srRuntime)) {
+        if (typeof rule?.permission==="string" && rule.permission!=="*" && !rule.permission.includes("*") && rule.permission!=="task" && !allowedSet.has(rule.permission)) {
+          rtCandidates.add(rule.permission)
+        }
+      }
+      for (const key of Object.keys(gp)) {
+        if (key!=="*" && !key.includes("*") && key!=="task" && !allowedSet.has(key)) rtCandidates.add(key)
+      }
+      for (const toolName of rtCandidates) {
+        if (toolName==="task") continue
+        const eff=permissionActionForValue(srRuntime, toolName, "*")
+        if (eff!=="deny") failures.push(`STAGE_REVIEW_RUNTIME_FORBIDDEN_TOOL_EXPOSED: ${toolName}=${show(eff)}`)
+      }
+      if (permissionActionForValue(srRuntime, "task", "gentle-ai-worker")!=="deny" || permissionActionForValue(srRuntime, "task", STAGE_REVIEW_AGENT)!=="deny") {
+        failures.push("STAGE_REVIEW_RUNTIME_FORBIDDEN_TOOL_EXPOSED: task")
+      }
+      if (permissionActionForValue(srRuntime, "read", "src/index.ts")!=="allow") {
+        failures.push("STAGE_REVIEW_RUNTIME_READ_NOT_ALLOW: read")
+      }
+      for (const toolName of ["grep", "glob"]) {
+        if (permissionActionForValue(srRuntime, toolName, "*")!=="allow") {
+          failures.push(`STAGE_REVIEW_RUNTIME_READ_NOT_ALLOW: ${toolName}`)
+        }
+      }
+    }
+  }
+  return failures
+}
+
+function stageReviewFallbackAndAstraFailures(config, fallback, fallbackText, runtimeAgents) {
+  const failures=[]
+  const astraRx=/(?<![A-Za-z0-9_-])stage-review-astra(?![A-Za-z0-9_-])/
+  if (!fallback || typeof fallback!=="object" || Array.isArray(fallback)) {
+    failures.push("STAGE_REVIEW_FALLBACK_INVALID")
+  } else {
+    if (!Array.isArray(fallback.noFallbackAgents) || !fallback.noFallbackAgents.includes(STAGE_REVIEW_AGENT)) {
+      failures.push("STAGE_REVIEW_NO_FALLBACK_MISSING")
+    }
+    if (fallback.agentFallbackModels && typeof fallback.agentFallbackModels==="object" && Object.prototype.hasOwnProperty.call(fallback.agentFallbackModels, STAGE_REVIEW_AGENT)) {
+      failures.push("STAGE_REVIEW_FALLBACK_CHAIN_FORBIDDEN")
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(config?.agent ?? {}, "stage-review-astra") || astraRx.test(JSON.stringify(config ?? {}))) {
+    failures.push("STAGE_REVIEW_ASTRA_ALIAS_FORBIDDEN: config")
+  }
+  if (typeof fallbackText==="string" && astraRx.test(fallbackText)) {
+    failures.push("STAGE_REVIEW_ASTRA_ALIAS_FORBIDDEN: fallback")
+  }
+  if (Array.isArray(runtimeAgents) && runtimeAgents.some((a)=>a?.name==="stage-review-astra")) {
+    failures.push("STAGE_REVIEW_ASTRA_ALIAS_FORBIDDEN: runtime")
+  }
+  return failures
+}
+
+function stageReviewPositiveControlFailures() {
+  const failures=[]
+  const baseConfig={
+    permission:{
+      "*":"deny",
+      task:{"stage-review":"deny"},
+      host_stage_list:"deny",
+      host_stage_show:"deny",
+      host_stage_approve:"deny",
+      host_stage_reject:"deny",
+      host_stage_apply:"deny",
+      host_stage_reconcile:"deny",
+    },
+    agent:{
+      "gentle-orchestrator":{mode:"primary",permission:{task:{"*":"ask","stage-review":"deny"}}},
+      "stage-review":{
+        mode:"primary",
+        tools:{"*":false,read:true,grep:true,glob:true,host_stage_list:true,host_stage_show:true,host_stage_approve:true,host_stage_reject:true,host_stage_apply:true,host_stage_reconcile:true},
+        permission:{"*":"deny",task:{"*":"deny"},"host_*":"deny",read:"allow",grep:"allow",glob:"allow",host_stage_list:"allow",host_stage_show:"allow",host_stage_approve:"ask",host_stage_reject:"ask",host_stage_apply:"ask",host_stage_reconcile:"ask"},
+      },
+    },
+  }
+  const baseFallback={noFallbackAgents:["stage-review"],agentFallbackModels:{}}
+  const baseRuntime=[
+    {name:"gentle-orchestrator",mode:"primary",permission:[{permission:"task",pattern:"*",action:"ask"},{permission:"task",pattern:"stage-review",action:"deny"}],tools:{}},
+    {name:"plugin-agent",mode:"subagent",permission:[{permission:"task",pattern:"stage-review",action:"deny"}],tools:{}},
+    {name:"stage-review",mode:"primary",permission:[{permission:"*",pattern:"*",action:"deny"},{permission:"task",pattern:"*",action:"deny"},{permission:"read",pattern:"*",action:"allow"},{permission:"grep",pattern:"*",action:"allow"},{permission:"glob",pattern:"*",action:"allow"},{permission:"host_stage_list",pattern:"*",action:"allow"},{permission:"host_stage_show",pattern:"*",action:"allow"},{permission:"host_stage_approve",pattern:"*",action:"ask"},{permission:"host_stage_reject",pattern:"*",action:"ask"},{permission:"host_stage_apply",pattern:"*",action:"ask"},{permission:"host_stage_reconcile",pattern:"*",action:"ask"}],tools:{}},
+  ]
+  const clone=(v)=>JSON.parse(JSON.stringify(v))
+
+  const taskMissing=clone(baseConfig)
+  delete taskMissing.agent["gentle-orchestrator"].permission.task["stage-review"]
+  if (!stageReviewTaskDenyFailures(taskMissing, baseRuntime).some((f)=>f.includes("gentle-orchestrator"))) failures.push("STAGE_REVIEW_POSITIVE_CONTROL_FAILED: task_deny_missing")
+
+  const taskLateWildcard=clone(baseConfig)
+  taskLateWildcard.agent["gentle-orchestrator"].permission.task={"stage-review":"deny","*":"ask"}
+  if (!stageReviewTaskDenyFailures(taskLateWildcard, baseRuntime).some((f)=>f.includes("gentle-orchestrator"))) failures.push("STAGE_REVIEW_POSITIVE_CONTROL_FAILED: task_late_wildcard")
+
+  const pluginRuntimeLeak=clone(baseRuntime)
+  pluginRuntimeLeak[1].permission=[]
+  if (!stageReviewTaskDenyFailures(baseConfig, pluginRuntimeLeak).some((f)=>f.includes("STAGE_REVIEW_RUNTIME_TASK_NOT_DENIED: plugin-agent"))) failures.push("STAGE_REVIEW_POSITIVE_CONTROL_FAILED: plugin_runtime_task")
+
+  const decisionAllow=clone(baseConfig)
+  decisionAllow.agent["stage-review"].permission.host_stage_approve="allow"
+  if (!stageReviewHostStageFailures(decisionAllow, baseRuntime).some((f)=>f.includes("STAGE_REVIEW_DECISION_TOOL_NOT_ASK: host_stage_approve"))) failures.push("STAGE_REVIEW_POSITIVE_CONTROL_FAILED: decision_allow")
+
+  const otherHostStage=clone(baseConfig)
+  otherHostStage.agent["gentle-orchestrator"].permission.host_stage_list="allow"
+  if (!stageReviewHostStageFailures(otherHostStage, baseRuntime).some((f)=>f.includes("STAGE_REVIEW_HOST_STAGE_EXPOSED: gentle-orchestrator.host_stage_list"))) failures.push("STAGE_REVIEW_POSITIVE_CONTROL_FAILED: other_host_stage")
+
+  const bashLeak=clone(baseConfig)
+  bashLeak.agent["stage-review"].permission.bash="allow"
+  if (!stageReviewSurfaceLockdownFailures(bashLeak, baseRuntime).some((f)=>f.includes("STAGE_REVIEW_FORBIDDEN_TOOL_EXPOSED: bash"))) failures.push("STAGE_REVIEW_POSITIVE_CONTROL_FAILED: bash_leak")
+
+  const taskLeak=clone(baseConfig)
+  taskLeak.agent["stage-review"].permission.task={"*":"allow"}
+  if (!stageReviewSurfaceLockdownFailures(taskLeak, baseRuntime).some((f)=>f.includes("STAGE_REVIEW_FORBIDDEN_TOOL_EXPOSED: task"))) failures.push("STAGE_REVIEW_POSITIVE_CONTROL_FAILED: task_leak")
+
+  const missingNoFallback=clone(baseFallback)
+  missingNoFallback.noFallbackAgents=[]
+  if (!stageReviewFallbackAndAstraFailures(baseConfig, missingNoFallback, JSON.stringify(missingNoFallback), baseRuntime).includes("STAGE_REVIEW_NO_FALLBACK_MISSING")) failures.push("STAGE_REVIEW_POSITIVE_CONTROL_FAILED: no_fallback_missing")
+
+  const astraPlanted=clone(baseConfig)
+  astraPlanted.agent["stage-review-astra"]={mode:"subagent"}
+  if (!stageReviewFallbackAndAstraFailures(astraPlanted, baseFallback, JSON.stringify(baseFallback), baseRuntime).includes("STAGE_REVIEW_ASTRA_ALIAS_FORBIDDEN: config")) failures.push("STAGE_REVIEW_POSITIVE_CONTROL_FAILED: astra_alias")
+
+  return failures
 }
 
 if (failures) process.exit(1)

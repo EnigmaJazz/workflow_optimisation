@@ -195,7 +195,8 @@ class RealConfig(unittest.TestCase):
         # What the run must have removed, asserted on the derived file itself and not through the function under test.
         self.assertEqual(got["permission"]["grep"], "deny")  # asserted on the derived file, not through the function under test
         self.assertEqual(got["agent"]["gentle-orchestrator"]["permission"]["grep"], "allow")
-        self.assertTrue(all(a.get("permission", {}).get("grep") in (None, "deny") for n, a in got["agent"].items() if n != "gentle-orchestrator"))
+        self.assertEqual(got["agent"]["stage-review"]["permission"]["grep"], "allow")
+        self.assertTrue(all(a.get("permission", {}).get("grep") in (None, "deny") for n, a in got["agent"].items() if n not in ("gentle-orchestrator", "stage-review")))
         self.assertNotIn("subagent_depth", got)
         self.assertEqual(got["experimental"]["subagent_depth"], self.src.get("experimental", {}).get("subagent_depth", self.src.get("subagent_depth")))
         self.assertNotIn("prune", got.get("compaction", {}))

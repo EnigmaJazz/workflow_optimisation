@@ -64,7 +64,7 @@ else
     # here: github-scoped agents and the Systematic baseline reviewers. A missing
     # probe fails section 9.
     PROBE_NAMES=(
-      gentle-orchestrator general explore
+      gentle-orchestrator stage-review general explore
       frontend-dev frontend-dev-premium frontend-dev-premium-astra
       jd-judge-a jd-judge-b
       review-risk review-readability review-reliability review-resilience review-refuter review-validator
@@ -177,6 +177,14 @@ else
           :
         else
           fail "Q182_V2_POLICY_CHECK_FAILED"
+        fi
+        # Q102 R1a: stage-review task denies (plugin agents included), host_stage_*
+        # scoping, surface lockdown, noFallbackAgents and non-Astra checks on V2.
+        if "${JS_RUNTIME:-node}" "$VERIFY_MODULE_DIR/checkers/check-stage-review-v2.cjs" "$RUNTIME_CONFIG_FILE" \
+        "$FALLBACK_POLICY_SOURCE" "$VERIFY_MODULE_DIR/checkers/check-runtime-agents.cjs" "$DEBUG_AGENT_DIR"; then
+          :
+        else
+          fail "STAGE_REVIEW_V2_POLICY_CHECK_FAILED"
         fi
         skip "SECTION_9_RUNTIME_AGENT_CHECKER_NOT_RUN; the V1 checker is not V2-identity-safe (it rejects the -astra aliases and Systematic access mirrors derive-v2-config.py materialises, and entry erasure would hide identity-keyed grants); model/tool/GGA fallback coverage deferred to Q130"
       else

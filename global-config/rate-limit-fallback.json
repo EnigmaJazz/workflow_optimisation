@@ -887,7 +887,8 @@
   ],
   "noFallbackAgents": [
     "jd-judge-a",
-    "jd-judge-b"
+    "jd-judge-b",
+    "stage-review"
   ],
   "logging": true
 }
