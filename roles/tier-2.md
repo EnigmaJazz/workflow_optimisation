@@ -25,8 +25,9 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    retained OpenCode 2 master (one per repository, D36 worktrees under `~/ai-workspace/worktrees/<project>/`).
    Re-prompt it with `scripts/dispatch-worker.sh <its worktree> --terminal <handle> --run <run> --spec ...`.
    Launch a master with `orca agent launch --agent opencode2` only when the repository has none, then retain it.
-   Never start a fresh session per work item; the master dispatches the writer and the verifier directly
-   (lean route, no PM), in parallel and in the background.
+   Never start a fresh session per work item; the master dispatches the writer directly (lean route, no PM).
+   After the writer returns, it dispatches the verifier when the actual-diff budget needs one. It runs
+   independent work items in parallel and in the background.
 2. **Bind every dispatch to the Run** (`--run`), so `worker_done` and questions reach the watcher. A session
    started without a Run cannot report; read its terminal (`orca terminal read`) after launch and say so.
 3. **Brief what, not how.** Outcome, repository and worktree, the spec `S#` or queue item, constraints and
