@@ -1192,9 +1192,18 @@ class DispatchTier3(DispatchBase):
     def test_hook_command_must_name_the_tracker_checkout_not_the_callers(self):
         self.assertEqual(self.dispatch(*self.ARGS).returncode, 0)  # control: override names this checkout's hook
         self.slot_path.unlink()
-        self.hook_override = False  # the built-in constant is the stable tracker path, which differs here
+        # The caller's hook must never be the tracker path, wherever the suite runs (Q189 live advice): in the
+        # tracker checkout HOOK equals the built-in constant, so name a real file under the temp HOME instead.
+        caller = self.home / "caller/scripts/antigravity-tier3-hook.py"
+        caller.parent.mkdir(parents=True)
+        caller.write_text("#!/usr/bin/env python3\n")  # a real file, so only the path can fail the check
+        hooks = json.loads(self.hooks_path.read_text())
+        hooks["tier3-readonly"]["PreToolUse"][0]["hooks"][0]["command"] = "/usr/bin/python3 %s" % caller
+        self.hooks_path.write_text(json.dumps(hooks))
+        self.hook_override = False  # the guard falls back to its built-in tracker constant
         self.refused(*self.ARGS, why="caller checkout is not the tracker path")
         self.hook_override = True
+        self.write_hooks()
         self.assertEqual(self.dispatch(*self.ARGS).returncode, 0)
 
     def test_hook_lost_after_launch_is_reported_unguarded_and_the_slot_is_kept(self):
