@@ -2374,6 +2374,10 @@ function engramReaderSetFailures(config, runtimeAgents, allowAstra) {
   for (const [name,agent] of Object.entries(agents)) {
     if (!agent || typeof agent!=="object" || Array.isArray(agent)) continue
     if (isConfigReader(name,agent)) {
+      // V2 hides an exact tools name under the global tools["engram_*"]=false; only the wildcard shows it.
+      if (agent.tools?.["engram_*"]!==true) {
+        failures.push(`ENGRAM_READER_SET_INVALID: reader ${name} tools["engram_*"]=${show(agent.tools?.["engram_*"])}`)
+      }
       for (const toolName of ENGRAM_READ_TOOLS) {
         const eff=effFor(agent.permission,toolName)
         const disabled=agent.tools && typeof agent.tools==="object" && !Array.isArray(agent.tools) && !configToolEnabled(agent.tools,toolName)
@@ -2447,7 +2451,9 @@ function engramWriteAllowedFailures(config, runtimeAgents) {
     if (!agent || typeof agent!=="object" || Array.isArray(agent)) continue
     for (const toolName of writeCandidates([gp,agent.permission,agent.tools])) {
       const eff=effFor(agent.permission,toolName)
-      if (permitted(eff) || configToolEnabled(agent.tools,toolName)) {
+      // Reader tools["engram_*"]=true only shows tools; permission decides use. An exact write name set true still fails.
+      const toolOn=ENGRAM_READER_AGENTS.includes(name)?agent.tools?.[toolName]===true:configToolEnabled(agent.tools,toolName)
+      if (permitted(eff) || toolOn) {
         failures.push(`ENGRAM_WRITE_ALLOWED: ${name}.${toolName}=${show(eff)}`)
       }
     }

@@ -1166,13 +1166,15 @@ class EngramReadOnlyConfig(unittest.TestCase):
             with self.subTest(reader=reader):
                 agent = self.derived["agent"][reader]
                 tools = agent.get("tools") or {}
-                for tool in self.READ_TOOLS:
-                    self.assertIs(tools.get(tool), True, f"{reader}.tools.{tool}")
-                self.assertIsNot(tools.get("engram_*"), True, f"{reader}.tools.engram_*")
+                # V2 does not let an exact agent tools name override the global
+                # tools["engram_*"]=false: the reader must use the wildcard, as github_ro
+                # does (R3 live check 07/12/26). Writes stay blocked by the MCP --tools
+                # list, the permission denies below and the broker inventory.
+                self.assertIs(tools.get("engram_*"), True, f"{reader}.tools.engram_*")
                 enabled_engram = {
                     k for k, v in tools.items() if k.startswith("engram_") and v is True
                 }
-                self.assertEqual(enabled_engram, set(self.READ_TOOLS), reader)
+                self.assertEqual(enabled_engram, {"engram_*"}, reader)
 
                 perm = agent.get("permission") or {}
                 keys = list(perm.keys())

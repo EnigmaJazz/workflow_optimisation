@@ -53,7 +53,7 @@ CURRENT_PROMPT_SHA256 = "edbd43c058d09c20ffa7c461649f130d73ed91911bc9e780160625b
 # Q102 R1c gave the orchestrator host_stage_list and host_stage_show (allow, enabled) and its stage-read overlay rule.
 # R3 U2 added the read-only engram MCP server, global engram/mem denies, and reader-only engram read allows.
 # R3 U3 updated agent prompt text for read-only Engram rules (permissions/tools/mcp unchanged).
-NONPROMPT_CONFIG_SHA256 = "2ad6a0d2199d458a3480e645079e8adfc02258830df3c1bc88c26057e8165818"
+NONPROMPT_CONFIG_SHA256 = "9adad601a9f95ed1fd9ec8ef2e1da9ec4b3f5e3b50a3bb71ed8ef42c9728db56"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",

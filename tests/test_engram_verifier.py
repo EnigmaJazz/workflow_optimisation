@@ -90,6 +90,18 @@ class EngramVerifierV2Tests(unittest.TestCase):
         rt["explore-astra"] = make_debug_agent("explore-astra", cfg["agent"]["explore-astra"], cfg["permission"])
         self.assert_fails_with(cfg, rt, "ENGRAM_READER_SET_INVALID", "runtime alias")
 
+    def test_reader_needs_tools_wildcard_and_exact_write_tool_still_fails(self):
+        # V2 hides exact tools names under the global tools["engram_*"]=false (R3 live check 07/12/26).
+        cfg, rt = self.derived_fixture()
+        tools = cfg["agent"]["explore"]["tools"]
+        tools.pop("engram_*", None)
+        tools.update({t: True for t in ("engram_mem_search", "engram_mem_get_observation", "engram_mem_context")})
+        failures = self.assert_fails_with(cfg, rt, "ENGRAM_READER_SET_INVALID", "exact names only")
+        self.assertTrue(any('tools["engram_*"]' in f for f in failures), failures)
+        cfg, rt = self.derived_fixture()
+        cfg["agent"]["explore"]["tools"]["engram_mem_save"] = True
+        self.assert_fails_with(cfg, rt, "ENGRAM_WRITE_ALLOWED", "reader exact write tool true")
+
     def test_engram_mcp_invalid_mutations(self):
         mutations = [
             ("tools=agent", lambda c: c["mcp"]["engram"]["command"].__setitem__(2, "--tools=agent")),

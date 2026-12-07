@@ -28,9 +28,7 @@
         "sandbox_diff": true,
         "grep": false,
         "github_ro_*": true,
-        "engram_mem_search": true,
-        "engram_mem_get_observation": true,
-        "engram_mem_context": true
+        "engram_*": true
       },
       "model": "opencode-go/deepseek-v4.1-flash",
       "variant": "high",
@@ -307,9 +305,7 @@
         "sandbox_discard": false,
         "sandbox_finish": false,
         "grep": false,
-        "engram_mem_search": true,
-        "engram_mem_get_observation": true,
-        "engram_mem_context": true
+        "engram_*": true
       },
       "variant": "high",
       "permission": {
@@ -665,9 +661,7 @@
         "github_ro_*": true,
         "host_stage_list": true,
         "host_stage_show": true,
-        "engram_mem_search": true,
-        "engram_mem_get_observation": true,
-        "engram_mem_context": true
+        "engram_*": true
       },
       "variant": "high"
     },
