@@ -361,3 +361,4 @@ D40 direct-route rows (Tier 2 or Codex implementing on the host) write `<class> 
 | 06/12/26 | R3 workflow diff Codex r1 (ctx_86730e999e2a, msg_0c75c4eb228e) | CHANGES REQUIRED: 4 verifier predicate gaps. Fix cycle to Antigravity implementer ctx_eefa90ec93be |
 | 06/12/26 | R3 workflow diff Codex r2 (ctx_358854aa7456, msg_d84ae531ad2d) | CHANGES REQUIRED: 1 blocker (reader -astra alias accepted). D40 direct fix 43e369b + pin b026a8d by Tier 2 (red/green shown). D43 cap reached; owner asked about round 3 |
 | 06/12/26 | R3 workflow diff round 3 | Owner: accept on Tier 2 checks; no round 3. Branch feat/r3-u2-engram-config at b026a8d ready; merge after sandbox U1/U1b |
+| 07/12/26 | R3 live-check fix | direct (D40) | global-tooling-change | V2 hides exact agent tools names under global tools[engram_*]=false; readers use wildcard. Proven by standalone project-config probe. Commit 275a54f on fix/r3-engram-tools-wildcard. |
