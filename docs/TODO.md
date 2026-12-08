@@ -185,7 +185,7 @@ Source for the whole group: `docs/handoffs/2026-10-04-pm-layer-workflow-optimisa
 One PM subagent session per work unit; the orchestrator dispatches only `explore` and `pm-*`.
 
 ### Q62. Keep retired models aligned with seat assignments
-- **Status:** PLANNED.
+- **Status:** CLOSED 08/12/26 (owner): out of date. No separate retired-model list exists on V2; the only check (`verify/50-section-0-recover.sh:28-35`) reads the same config as the seats. Live V2 config has no retired model.
 - **Prerequisites:** none.
 - **Description:** resolve the maintenance gap between the retired-model list and seat
   assignments. Three seats in a row were blocked by the retired-model list; the list and
