@@ -33,7 +33,7 @@ Default route is lean (`roles/tier-2.md`).
   activation and the workflow S2w merge (`a1376d3`). Unblocks Q176 merge, Q90-D1 U1b, Q108.
 - **Ready in the sandbox repo:** Q174 (Q108 S0), then Q175 (Q108 S1); then Q108 W1 merges.
 - **Q120 done 04/12/26:** U4b merged (`9d90666`): Antigravity quota source and quota-percentage thresholds.
-- **Workflow repo, open and small:** Q12 (recheck on V2 workers), Q62, Q68, Q70, Q118; Q10.2-.4 (recheck first).
+- **Workflow repo, open and small:** Q118 (sandbox repo). Q12, Q68, Q70 done; Q62, Q10.2-.4 closed 08/12/26.
 - **Partial, finish or park:** Q42 (fork adapter), Q87 (live activation), Q126 (verifier check),
   Q139 (D38 edits), Q101 with Q120-Q125 (Track A), Q73 (after Q178), Q102, Q103, Q110, Q111, Q121-Q123, Q134.
 - **Parked until the paused projects resume:** Q119 (Paperclip), Q112 (cross-project prioritisation).
@@ -98,11 +98,11 @@ waits on an owner decision.
   ships the `screen`/`prepare`/`merge`/`finalize` pipeline (`skills/ce-review/references/
   pipeline-invocation.md`) and the four guard reason codes. `WORKFLOW.md` wording updated to
   "3.18.4+ (verified in the installed 3.21.0)".
-- **Q10.2 Documentation class review option.** Status: PLANNED. Prerequisites: Q05. The
+- **Q10.2 Documentation class review option.** Status: CLOSED 08/12/26 (superseded): `WORKFLOW.md:537` now sets the documentation review (readback; Tier 2 + Codex for non-simple docs). Was: Prerequisites: Q05. The
   documentation class has no mandated review option; `document-review` is the candidate.
-- **Q10.3 Global tooling adapter and stage coverage.** Status: PLANNED. Prerequisites: Q03.
+- **Q10.3 Global tooling adapter and stage coverage.** Status: CLOSED 08/12/26 (superseded): the class has its own route and checks (`WORKFLOW.md:141`, `:388`, `:538`); the guard is warning-only. Was: Prerequisites: Q03.
   Global tooling has no adapter skill and no stage coverage, so the guard cannot see it.
-- **Q10.4 `ce:review` helper pipeline needs a sandbox worker.** Status: PLANNED. Prerequisites:
+- **Q10.4 `ce:review` helper pipeline needs a sandbox worker.** Status: CLOSED 08/12/26 (folded into Q86): Q12 is done; the open helper requirements (reviewer delivery, helper custody) live in `odd/tasks/q86-ce-review-parameters.md`. Was: Prerequisites:
   Q12. The read path re-probe passed on 2026-10-01; re-assess whether the helper pipeline now
   runs once Q12 records the revised worker rules.
 
@@ -747,6 +747,8 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q42. Port this repo's plugins to dual-mode (V1 + V2)
 
+- **CLOSED 08/12/26 (Tier 2, superseded):** V1 is retired (Q184 S2 made the plugins V2-only). The rate-limit fork runs on V2 from the derived root (`vendor/opencode-rate-limit-fallback-mapped/src/v2.ts`, loaded by the live `opencode.json`; fallback proven live 07/12/26).
+
 - **Reconciled 28/11/26 (git-checked):** PARTIAL: health-check, astra-sol, routing-guard, use-grep-tool dual-mode on main; fork V2 adapter (`8bc84e9`) unmerged.
 - **Status:** PARTIAL. Done at source and deployed: `workflow-health-check.ts`, `astra-sol-upgrade.ts`,
   `systematic-routing-guard.ts`. Rate-limit fork: thin V2 adapter written and verified on isolated V2 2.2.0
@@ -835,6 +837,8 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Description:** Apply the minimality principles to `roles/tier-1.md`, `tier-2.md`, `tier-2s.md`, `tier-4.md`. The OpenCode seats' wording is covered in Q102 and Q113.
 
 ### Q126. CodeGraph is read-only in worktree sessions (nono profile grants per-project `.codegraph` only)
+
+- **CLOSED 08/12/26 (Tier 2):** the grant `$HOME/ai-workspace/worktrees/*/*/.codegraph` is in the sandbox source profile (`nono/profile/opencode-v2-secure.json:83`) and the live profile. V1 profile part obsolete (V1 retired). Workflow verifier check dropped: the workflow verifier reads no nono profile today, and the profile belongs to the sandbox repo. Optional follow-up for the sandbox repo: a broker test that pins this grant.
 
 - **Reconciled 28/11/26 (git-checked):** Grant `68dfe8a` merged and proven. Verifier check missing. V1 profile part obsolete.
 - **Status:** PROVEN, VERIFIER CHECK AND V1 PROFILE OPEN (2026-11-08). Grant committed in the sandbox repo (`68dfe8a`, on `master` at b2d904e), installed, and `secure-opencode-v2.service` restarted. Proof (dispatch `ctx_ae836ccfa892`, Q114 session in `q107-relay-roots`): one `codegraph_codegraph_explore` call with `projectPath` set to the worktree answered with no read-only error (157 symbols across 22 files; `releaseReservation` at `broker/src/service.ts:4992`, `LifecycleClaim` at `:2494`). The earlier "CodeGraph is unavailable (read-only DB)" did not reproduce. Note: the call needs `projectPath` set to the worktree. Open: a verifier check that the V2 profile carries the `.codegraph` grant, the same grant in the V1 profile if V1 stays as rollback, and worktrees outside `~/ai-workspace/worktrees` stay uncovered.
