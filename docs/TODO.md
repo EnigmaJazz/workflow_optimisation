@@ -108,7 +108,7 @@ waits on an owner decision.
 
 ### Q12. Worker contract — sandbox tool rules (old item 10, amended per B0 fix 1)
 
-- **08/12/26:** rules added to `global-config/AGENTS.md` sandbox contract on `docs/q12-sandbox-tool-rules` (direct route); suite 1247 OK. Owner merge + derive pending.
+- **08/12/26:** rules added to `global-config/AGENTS.md` sandbox contract on `docs/q12-sandbox-tool-rules` (direct route); suite 1247 OK. DONE: merged a68a4ee, derived, V2 restarted 22:10; live AGENTS.md has the rule.
 
 - **Reconciled 28/11/26 (git-checked):** READY, NOT STARTED (no commit). Confirm it still applies to V2 workers.
 - **Status:** READY. The re-probe passed on 2026-10-01: `sandbox_read` succeeds at all sizes,
