@@ -39,7 +39,7 @@ Default route is lean (`roles/tier-2.md`).
 - **Parked until the paused projects resume:** Q119 (Paperclip), Q112 (cross-project prioritisation).
 - **Q155 (D39) done 28/11/26:** open points settled, roles and spec updated.
 - **Queued behind Q178:** Q179 (version pinning), Q182 (lean as deployed default, needs evidence).
-- **V1 removal:** Q184 (inventory first; absorbs Q143).
+- **V1 removal:** Q184 DONE 04/12/26 (S0-S4).
 - **Communication:** Q185 (STE and quiet reporting, after Q184 S1a U2 dispatch).
 - **Planning:** Q186 (Antigravity through Orca as Tier 3 planner; U0 probe after 10:00 UTC 04/12/26).
 - **After Q120 thresholds:** Q183 (repo queries to the master, routed by subscription headroom).
@@ -107,6 +107,8 @@ waits on an owner decision.
   runs once Q12 records the revised worker rules.
 
 ### Q12. Worker contract — sandbox tool rules (old item 10, amended per B0 fix 1)
+
+- **08/12/26:** rules added to `global-config/AGENTS.md` sandbox contract on `docs/q12-sandbox-tool-rules` (direct route); suite 1247 OK. Owner merge + derive pending.
 
 - **Reconciled 28/11/26 (git-checked):** READY, NOT STARTED (no commit). Confirm it still applies to V2 workers.
 - **Status:** READY. The re-probe passed on 2026-10-01: `sandbox_read` succeeds at all sizes,
@@ -225,6 +227,7 @@ Release facts that drive the group:
   a v3 self-upgrade cannot cross to v4 on Go installs; `brew upgrade gentle-ai` is fine.
 
 ### Q68. Sandbox lifecycle ordering in the worker prompts
+- **DONE (checked 08/12/26):** `general` and `gentle-ai-worker` prompts carry the finish-before-apply rule; test `tests/test_sandbox_lifecycle_prompts.py`. `odd-apply` retired (Q182).
 - **Status:** PLANNED (source not yet written).
 - **Prerequisites:** none.
 - **Source:** observed incident 2026-10-14 in this repo: a worker called `sandbox_apply` before
@@ -236,6 +239,7 @@ Release facts that drive the group:
   Tracker: `odd/tasks/q68-sandbox-lifecycle-prompts.md`.
 
 ### Q70. Dangling prompt include for the frontend writers
+- **DONE (checked 08/12/26):** `global-config/prompts/frontend/frontend-apply.md` exists (`072805d`).
 - **Status:** PLANNED (not yet investigated).
 - **Description:** `frontend-apply` (`global-config/opencode.json:56`) and
   `frontend-apply-local` (`:108`) both set their `prompt` to
@@ -1011,7 +1015,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 ### Q184. Remove V1-specific code and checks (owner, 28/11/26)
 
 - **Inventory 28/11/26:** done, `docs/inventories/q184-v1-removal.md`. Slices S0 (V2 independence: derive still copies two gentle-ai skills from the V1 root; verifier detects V1 from plain `opencode`) → S1a/S1b verifier → S2 plugins → S3 scripts/docs → S4 owner host cleanup. Threat model proposed there.
-- **Status:** PLANNED. Owner 28/11/26: "V1 work is not required now V2 is proven stable. We should look to remove anything specific to V1 as we have a known safe V2 rollback point."
+- **Status:** DONE 04/12/26 (S0-S4 landed and deployed; STATE 04/12 01:30). Owner 28/11/26: "V1 work is not required now V2 is proven stable. We should look to remove anything specific to V1 as we have a known safe V2 rollback point."
 - **S0a (28/11/26):** derive no longer treats the V1 root as an implicit source (`feat/q184-s0a-derive`, 367+/71- incl. fix cycle 1). Codex round 1 CHANGES REQUIRED (msg_137e793d2e47), fixed; recheck CHANGES REQUIRED (msg_88834bb93609) on two symlink edge cases, PARKED by Tier 2 under D41/YAGNI: (a) a symlinked skills ancestor or a V1 link below a traversed directory link in the existing V2 root, (b) selected skill or fork sources linked to overlap staging. Host evidence: no symlinks exist under the V2 root skills/vendor or the fork; nothing creates them; after S4 archives V1 such a link dangles and copytree fails loudly. Revisit at S4 (re-check for links before archiving V1). LANDED on main 8cd9a8b (owner, 28/11/26).
 - **Scope:** V1-only verifier sections and modules (the V1 runtime-agent checker, V1 HTTP `/agent` and V1 config mirror and recovery into `~/.config/opencode`), V1 branches in the dual-mode plugins, `secure-opencode.service` and `ai-proxy.service` references, V1-only tests, and docs that describe V1 as the rollback. Absorbs Q143 (cancelled) and the V1 parts of Q42, Q52, Q126.
 - **First step:** an inventory of every V1-only path with its consumer, so nothing V2 depends on is removed (for example shared helpers in `verify/10-env.sh`, digest pins, `derive-v2-config.py` inputs read from V1-era files).
