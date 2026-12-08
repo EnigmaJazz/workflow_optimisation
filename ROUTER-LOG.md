@@ -364,3 +364,4 @@ D40 direct-route rows (Tier 2 or Codex implementing on the host) write `<class> 
 | 07/12/26 | R3 live-check fix | direct (D40) | global-tooling-change | V2 hides exact agent tools names under global tools[engram_*]=false; readers use wildcard. Proven by standalone project-config probe. Commit 275a54f on fix/r3-engram-tools-wildcard. |
 | 07/12/26 | Q189 live check | advise → antigravity-claude (route choice) | ctx_f48975e3510c | Advice: test defect, guard correct. Fix 78c01ef applied direct (D40); suite 116 OK in tracker; test OK in non-tracker worktree. |
 | 08/12/26 | global-tooling-change | direct | orchestrator Engram read triggers (overlay, embedded prompt, digest, ledger, test) | suite 1249 OK | branch docs/engram-read-triggers |
+| 08/12/26 | global-tooling-change | lean | Q182 smoke: supported-variant table covers every live seat (51bba21) | master 1250 OK, verify-lean PASS; Tier 2 rebase 1252 OK | no worker_done (seq 1472) |

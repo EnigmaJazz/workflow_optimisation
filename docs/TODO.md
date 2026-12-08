@@ -1062,7 +1062,7 @@ Status 05/12/26: PLANNING (Opus check, Tier 3 independent draft ctx_159be7d040a9
 
 ### Q182. Make the lean route the deployed default (owner, 28/11/26)
 
-**Status 06/12/26: DONE.** Plan r4 `docs/briefs/q182-plan.md`. U1a-U7 merged (`main` `97330f4`). Deploy 2 done by the owner 06/12/26 06:55 UTC (derive --apply, retired skill folders removed, V2 restarted). Tier 2 check: derive dry-run clean, live config has no retired agent, guard loads, :4097 200. Not yet done: one real lean unit on the deployed default (smoke test).
+**Status 06/12/26: DONE.** Plan r4 `docs/briefs/q182-plan.md`. **Smoke test 08/12/26: PASSED.** One real lean unit on the deployed default (`fix/q182-smoke-variant-targets`, `51bba21` after rebase on `71375b0`): master dispatched `gentle-ai-worker`, installed, host suite 1250 OK, `gentle-ai-verify-lean` PASS, committed. Gap: the master ended without `worker_done` (seq 1472); dispatch abandoned by Tier 2. U1a-U7 merged (`main` `97330f4`). Deploy 2 done by the owner 06/12/26 06:55 UTC (derive --apply, retired skill folders removed, V2 restarted). Tier 2 check: derive dry-run clean, live config has no retired agent, guard loads, :4097 200. Not yet done: one real lean unit on the deployed default (smoke test).
 
 Owner decision 28/11/26: lean becomes the default route. Cheap step DONE the same day: Tier 2 briefing
 rule in `roles/tier-2.md` "Lean route (default)"; masters are briefed lean and opt in to
