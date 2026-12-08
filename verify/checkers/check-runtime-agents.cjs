@@ -2249,9 +2249,9 @@ const magicPlugins=plugins.filter((ref)=>typeof ref==="string" && ref.includes("
 if (magicPlugins.length!==1) fail(`MAGIC_CONTEXT_PLUGIN_INVALID: expected exactly one opencode-magic-context plugin, found ${magicPlugins.length}`)
 
 const mcp=deployed.mcp && typeof deployed.mcp==="object" ? deployed.mcp : {}
-const ENGRAM_EXPECTED_COMMAND=["/home/linuxbrew/.linuxbrew/bin/engram","mcp","--tools=mem_search,mem_get_observation,mem_context"]
+const ENGRAM_EXPECTED_COMMAND=["/home/linuxbrew/.linuxbrew/bin/engram","mcp","--tools=mem_search,mem_get_observation,mem_context,mem_current_project"]
 const ENGRAM_EXPECTED_DATA_DIR="/home/james/.engram"
-const ENGRAM_READ_TOOLS=["engram_mem_search","engram_mem_get_observation","engram_mem_context"]
+const ENGRAM_READ_TOOLS=["engram_mem_search","engram_mem_get_observation","engram_mem_context","engram_mem_current_project"]
 const ENGRAM_WRITE_TOOLS=["engram_mem_save","engram_mem_update","engram_mem_delete","engram_mem_session_start","engram_mem_session_end","engram_mem_session_summary","engram_mem_session_finalize","engram_mem_save_prompt","engram_mem_capture_passive","engram_mem_judge","engram_mem_judge_many","engram_mem_compare","engram_mem_pin","engram_mem_unpin","engram_mem_consolidate","engram_mem_review","mem_save"]
 const ENGRAM_READER_AGENTS=["gentle-orchestrator","explore","gentle-ai-explore"]
 

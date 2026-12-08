@@ -1062,12 +1062,12 @@ class EngramReadOnlyConfig(unittest.TestCase):
     """R3 U2: read-only Engram MCP in global-config/opencode.json and derived V2 output."""
 
     READERS = ("gentle-orchestrator", "explore", "gentle-ai-explore")
-    READ_TOOLS = ("engram_mem_search", "engram_mem_get_observation", "engram_mem_context")
+    READ_TOOLS = ("engram_mem_search", "engram_mem_get_observation", "engram_mem_context", "engram_mem_current_project")
     WRITE_TOOLS = ("engram_mem_save", "engram_mem_update", "engram_mem_delete")
     EXPECTED_COMMAND = [
         "/home/linuxbrew/.linuxbrew/bin/engram",
         "mcp",
-        "--tools=mem_search,mem_get_observation,mem_context",
+        "--tools=mem_search,mem_get_observation,mem_context,mem_current_project",
     ]
     EXPECTED_ENV = {
         "ENGRAM_DATA_DIR": "/home/james/.engram",

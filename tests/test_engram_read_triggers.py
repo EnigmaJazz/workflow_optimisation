@@ -11,6 +11,8 @@ TRIGGERS = (
     "(1) at the start of each dispatched unit, search for its queue ID",
     "(2) when the brief refers to earlier work or a decision that Magic Context does not hold",
     "(3) before you report a blocker or retry a failed approach, search for the error or its cause",
+    "Call `engram_mem_current_project` first and pass the `project` it returns",
+    "Never guess a project name",
     "do not search all projects",
 )
 
