@@ -137,8 +137,14 @@ const SUPPORTED_VARIANT_TARGETS = Object.freeze({
   "opencode-go/glm-5.3": Object.freeze(["low","high","max"]),
   "opencode-go/deepseek-v4.1-flash": Object.freeze(["low","high"]),
   "opencode-go/deepseek-v4.1-flash@worker": Object.freeze(["low","high","max"]),
-  "opencode-go/deepseek-v4-pro": Object.freeze(["high"]),
   "opencode-go/claude-haiku-5-5": Object.freeze(["high"]),
+  // Live seats from global-config/opencode.json; the variant listed is the one each seat sets.
+  "opencode-go/hy4-flash": Object.freeze(["high"]),
+  "opencode-go/qwen3.7-plus": Object.freeze(["high"]),
+  "opencode-go/muse-spark-1.3-contributor": Object.freeze(["high"]),
+  "opencode-go/grok-4.7": Object.freeze(["high"]),
+  "openai/gpt-6.2-sol": Object.freeze(["high"]),
+  "google/gemini-4-neon": Object.freeze(["medium"]),
   // Claude Agent aliases (Q94): effort is the variant. The per-model effort sets come from Claude Code at runtime and are unverified here.
   "claude-agent/sonnet": Object.freeze(["low","medium","high","xhigh","max"]),
   "claude-agent/opus": Object.freeze(["low","medium","high","xhigh","max"]),
