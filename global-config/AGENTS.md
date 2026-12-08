@@ -300,6 +300,12 @@ EVERY repository.
 - A session's worker is SINGLE-LIFECYCLE: after sandbox_apply completes the
 worker is terminal and cannot be reactivated. After an apply, any further
 implementation must be delegated to a fresh subagent session.
+- Choose the file tool by the change: sandbox_read for any file (for a very
+  large file, read a targeted range); sandbox_edit for targeted
+  oldString/newString changes, at any file size; sandbox_write only for a file
+  you produce whole; sandbox_apply_patch for a change across many separate places.
+- A success return from a write tool is unverified. Read the change back with
+  `sandbox_bash git diff` before you report it.
 
 ### Blocked sandbox apply
 
