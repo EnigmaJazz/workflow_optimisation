@@ -90,3 +90,13 @@ else
 fi
 fi
 
+
+# --- 9c. V2 nono profile keeps the worktree .codegraph grant (Q126) ---
+echo "--- 9c. V2 nono profile worktree .codegraph grant ---"
+if [ "${OC_MAJOR:-0}" = "2" ]; then
+  CODEGRAPH_GRANT_RESULT=$(python3 -B "$VERIFY_MODULE_DIR/checkers/v2-codegraph-grant-check.py" "$V2_NONO_PROFILE" 2>"$TMP_DIR/codegraph-grant-checker.stderr")
+  case "$CODEGRAPH_GRANT_RESULT" in
+    clean$'\t'*) echo "   ok: ${CODEGRAPH_GRANT_RESULT#clean$'\t'}" ;;
+    *) fail "V2_CODEGRAPH_WORKTREE_GRANT_MISSING: ${CODEGRAPH_GRANT_RESULT#error$'\t'}; restore it in the deployed profile and restart the V2 service" ;;
+  esac
+fi
