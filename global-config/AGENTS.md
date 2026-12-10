@@ -264,6 +264,10 @@ Emit `ROUTE: <class> | intent: <read-only/authorized change> | route: <skill/pha
 ### Threat model and YAGNI (D41)
 
 This is a personal system run by its owner: secure it against realistic threats to the owner's setup, not enterprise adversaries, and apply YAGNI to every plan, brief and review. Every initial plan carries a `Threat model:` line set at design time, naming what is in and out of scope. Default for local tooling: in scope = mistakes, stale or leftover state, symlinks and unexpected file types, changes between plan and act, honest partial-failure reporting; out of scope = a hostile process running as the owner during the run, a compromised account, multi-user or enterprise attackers. When the right level is unclear, ask the owner one question at plan time, before any iteration. No review round (Codex or native) starts on a unit without a resolved threat model. Every coordinator-authored review brief (Codex) carries the line; for native review the line is confirmed in the plan or tracker before native START, and provider prompts and verdicts stay unedited. Findings beyond it are `OUT_OF_SCOPE` (non-blocking), recorded and closed, not fixed. Owed reviews, the advice mandate and owner consent are unchanged. A finding that suggests the threat model is wrong goes to the owner as one question.
+
+### Minimal code (D19)
+
+Writers implement only the criteria the unit covers: no future-proofing and no unrequested abstractions. Reuse existing functions. Stop when the function works. Minimal never removes tests, required validation or the Risk line.
 <!-- /user:workflow-routing -->
 
 <!-- user:engram-readonly -->
