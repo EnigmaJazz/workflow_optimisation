@@ -1347,10 +1347,10 @@ def build_reviewer(source_dir, staging, target=None, approved=None):
     # field (owner decision 10/12/26). A present built-in without a grant keeps the proof rule and its required prompt.
     plain_builtins = set()
     for name in REVIEWER_BUILTINS:
-        agent = agents.get(name)
-        if agent is None:
+        if name not in agents:  # only a MISSING key is neutral; a present null or non-object falls to the refusal below
             plain_builtins.add(name)
             continue
+        agent = agents[name]
         reason = _reviewer_builtin_refusal(name, agent)
         if reason is not None:
             raise DeriveError(reason)
@@ -1366,6 +1366,11 @@ def build_reviewer(source_dir, staging, target=None, approved=None):
         provider_id, model_id = _reviewer_model_ref(picked[name].get("model"), name)
         provider = providers.get(provider_id)
         if provider_id in REVIEWER_SYSTEM_CREDENTIAL_PROVIDERS and provider_id not in providers:
+            # Strictest choice: only a plain "provider/model" string is accepted here. A model OBJECT would be copied
+            # verbatim into the identity entry and could carry apiKey, headers, options or baseURL past the provider scan.
+            if not isinstance(picked[name].get("model"), str):
+                raise DeriveError(f"reviewer identity {name}: model for provider {provider_id!r} (system credentials) "
+                                  "must be a provider/model string; a model object could carry credential fields")
             continue  # system-wide credentials: no provider object, option or credential is copied for it
         if not isinstance(provider, dict):
             raise DeriveError(f"reviewer identity {name}: model {_render_model_ref(provider_id, model_id)} names "

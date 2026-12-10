@@ -3007,6 +3007,22 @@ class ReviewerBuilder(unittest.TestCase):
             c["agent"]["asi-review-risk"]["model"] = "anthropic-x/gemini-4-neon"
         self.refuse(mutate, "asi-review-risk", "anthropic-x/gemini-4-neon", "not a provider object")
 
+    def test_a_present_null_or_non_object_builtin_refuses_while_a_missing_key_neutralizes(self):
+        for name in ("build", "general"):
+            for value in (None, "disabled", []):
+                with self.subTest(name=name, value=value):
+                    self.refuse_builtin(name, value, name)
+        src = reviewer_source(mutate=lambda c: c["agent"].pop("build"))  # control: a missing key is emitted neutral
+        self.m.build_reviewer(src, Path(tempfile.mkdtemp()) / "reviewer")
+
+    def test_a_google_model_object_with_credentials_is_refused_and_nothing_leaks(self):
+        model = {"providerID": "google", "modelID": "gemini-4-neon",
+                 "options": {"apiKey": "SECRET-KEY-VALUE", "headers": {"x-key": "SECRET-HDR"}},
+                 "baseURL": "http://SECRET-HOST"}
+        message = self.refuse(lambda c: c["agent"]["asi-review-risk"].__setitem__("model", model), "asi-review-risk")
+        for canary in ("SECRET-KEY-VALUE", "SECRET-HDR", "SECRET-HOST"):
+            self.assertNotIn(canary, message)
+
     def test_the_system_credential_allowlist_is_exactly_google(self):
         self.assertEqual(tuple(self.m.REVIEWER_SYSTEM_CREDENTIAL_PROVIDERS), ("google",))
 
