@@ -830,6 +830,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Description:** Tier 2 drafts, the owner reviews and pastes. Define the draft format, where drafts are stored, and how the result returns to Tier 2.
 
 ### Q122. Jev input-size check, plan-comparison gate and advisor step before delegation (Track A; D17, D18, section 9)
+- **Status 10/12/26: DONE (plan comparison).** `scripts/plan_compare.py` (`0a650a9`), input-size check included. Calibration (owner consent 10/12/26; `docs/calibration/q122-*`): 6/6 agree at 0.3 (4 real pairs all `read`, max noul 0.96-0.99; identity control 0.03). Any threshold 0.04-0.96 fits, so 0.3 stays; recalibrate when a real pair is judged `same`. Section 9 stage gates dropped: the lean route (Q182) has no Gates 1-2. Advisor step: `~/.claude/rules/advisor.md`.
 - **Status:** PLANNED (partly delivered: the advisor triggers in `~/.claude/rules/advisor.md`). **Prerequisites:** none for the input-size check; the calibration run (spec section 12 item 5) sets thresholds. **Source:** owner, 2026-11-08.
 - **Description:** Add the Jev input-size check and the plan-comparison gate to Tier 2; verify the advisor step is in the delegation path; run the calibration on past stages.
 
