@@ -825,6 +825,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Owner decisions (2026-11-08):** (1) baseline runs one week, not one day, because usage differs by weekday; thresholds wait for it. (2) Ingest `opencode.db` for what it covers; Sol is moving out of OpenCode (external review) and Luna's use is low, so the OAuth blind spot is accepted for the rest; the planner and `gentle-ai-verify` seats are on Sol today and need a new model when it moves (queue separately; Q99 assumes Sol on the verifier). (3) Threshold authority: an agent prepares the usage review with evidence and the owner approves any limit in the daily review of the work; no limit changes without it.
 
 ### Q121. Tier 3 prompt flow (Track A; D12)
+- **Status 10/12/26: CLOSED (superseded by Q186).** Tier 3 now runs through Orca (`roles/tier-3.md`, Tier 2 sends the brief to the agy terminal); Q189 routes advice to it.
 - **Status:** PLANNED. **Prerequisites:** Q120 (baseline) for sizing; the role files in `roles/` already exist. **Source:** owner, 2026-11-08.
 - **Description:** Tier 2 drafts, the owner reviews and pastes. Define the draft format, where drafts are stored, and how the result returns to Tier 2.
 
@@ -1007,6 +1008,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q186. Antigravity called through Orca as Tier 3 parallel planner (owner, 04/12/26)
 
+- **Status 10/12/26 (reconciled):** U0-U2 delivered (`feat/q186-tier3` merged `30adfe8`, hook test fix `78c01ef`); Tier 3 in use (R3 U2 implement 06/12, Q189 advise 07/12). Open: U3 trial record (Codex rounds per change in `ROUTER-LOG.md`).
 - **Status:** INITIAL PLAN r1 (04/12/26): `docs/specs/q186-antigravity-orca-tier3-plan.md`. Owner, verbatim: "Yes, and i think we should be able to use orca to call antigravity, which will allow us to use tier3 parallel planning and hopefully reduce the multiple review and fix cycles".
 - **Source:** Antigravity terms section 6 (Q139 "Terms update"); `orca agent installed` lists `antigravity`.
 - **Units:** U0 Run-bound probe; U1 policy (D42; D4, D38, D39, roles, new `roles/tier-3.md`); U2 tooling (dispatch, release, peak-hours hook exemption, memory files); U3 trial on two non-routine changes, Codex rounds recorded in `ROUTER-LOG.md`.
