@@ -56,7 +56,9 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    settled Tier 3 worker and clears its slot; read its exit status, because a nonzero status means a
    release failed or is uncertain.
 7. **Evidence before state.** Before saying where a feature stands, read git in the owning repository;
-   trackers are claims to check. Record state in Engram at each unit boundary (D23).
+   trackers are claims to check. Record state in Engram at each unit boundary (D23), with topic key
+   `state/<project>/current` (live, merged but not deployed, blocked and on whom). At session start and before
+   a handover, run `scripts/tracker_drift.py` and fix each STALE row (Q110).
 8. **Close the loop.** Read the terminal state of every session you started before reporting; tell the owner
    which commits only the owner may make (protected paths) with the exact commands.
 9. **A brief never carries consent** (owner direction, 21/11/2026). Native-review consent comes only from the

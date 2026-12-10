@@ -932,7 +932,8 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   actually call (see Q105).
 
 ### Q110. Tier 2 project state and handover record (so Tier 2 coordinates and hands over to Tier 1)
-- **Status:** PLANNED. **Prerequisites:** none. **Source:** owner, 2026-11-07.
+- **Status 10/12/26: DONE (Tier 2).** Evidence before state: `roles/tier-2.md` rule 7. Drift check: `scripts/tracker_drift.py` (Q125), now run at session start and before handover (rule 7, `~/orca/CLAUDE.md` resume step). Engram key `state/<project>/current` (rule 7). Handover: `~/orca/STATE.md` replaces the proposed `HANDOFF.md`. Dropped (YAGNI): the Tier 5 tracker-row requirement, because masters cannot read the tracker repo.
+- **Old status:** PLANNED. **Prerequisites:** none. **Source:** owner, 2026-11-07.
 - **Evidence:** on 2026-11-07 Tier 2 told the owner staging "has not started" because it read
   `odd/tasks/staging-chains.md`, whose header still said "planned, no code started". The sandbox repo's history
   shows P1, P2, reduced P4, the gate-verdict change, hardening H1-H5 and the P6 acceptance suite merged, with
@@ -1013,6 +1014,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Prerequisites:** none.
 
 ### Q185. ASD-STE100 and quiet reporting across all tiers (owner, 29/11/26)
+- **Status 10/12/26: IN PROGRESS** (parts 1-4 live `edf39ae`; open: one master report checked as STE).
 
 - **Status 10/12/26:** Parts 1-4 live (`edf39ae`, live AGENTS.md and writer prompts carry `owner:ste-quiet`). `gentle-ai sync` test (throwaway HOME): persona `gentleman` resets `outputStyle` to `Gentleman`/`Neutral` and drops the Token economy line; persona `custom` keeps `STE Quiet`. Owner chose persona `custom` (10/12/26). Open: owner sets persona; one master report checked as STE (after 10:00 UTC). Separate: every sync re-expands the trimmed orchestrator block in `~/.claude/CLAUDE.md` (Q134).
 
