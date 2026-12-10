@@ -108,8 +108,8 @@ REVIEWER_IDENTITIES = (
 # Built-in agents the reviewer projection must neutralize (owner brief, unit B2a, Q178 S2w: exactly these seven).
 # AUTHORITY: the owner brief, NOT a machine enumeration - no in-repo roster proves the set complete, so completeness is
 # UNPROVEN and this is an owner-declared pin. Fail-closed: a canonical agent outside REVIEWER_IDENTITIES | REVIEWER_BUILTINS
-# emits a neutralized entry (O1), an unneutralized built-in refuses, and an eighth runtime built-in is
-# covered only by the emitted `"*"` entry, whose honoring is unverified (real-host residual).
+# is DROPPED with a derivation note (the sandbox installer accepts exactly the 13 rows), an unneutralized built-in
+# refuses, and an eighth runtime built-in is not covered by any row (no "*" row: the sandbox refuses it; R3 text).
 # Providers whose credentials are system-wide, not carried in the canonical provider map (owner decision 10/12/26).
 # A reviewer identity may name one of these without a canonical provider object; nothing is copied for it. One fixed
 # constant: any other provider missing from the canonical map still refuses.
@@ -1222,7 +1222,7 @@ def _b1_reviewer_bytes(config):
 
     B1 emitted only REVIEWER_IDENTITIES and copied `prompt` only when canonical carried it, so both variants are genuine
     B1 output. Both are derived from the SAME serialized `config` the projection is about to publish, minus the seven
-    neutralized built-ins and the wildcard, through `dump` - ordering, separators, trailing newline and field set are
+    neutralized built-ins, through `dump` - ordering, separators, trailing newline and field set are
     therefore pinned by the one serializer. If `dump` or the emission order drifts, a genuine B1 file stops matching and
     is REFUSED: the comparison fails closed instead of degrading into a shape test."""
     b1 = json.loads(json.dumps(config))
@@ -1414,8 +1414,8 @@ def build_reviewer(source_dir, staging, target=None, approved=None):
         entry["tools"] = {"*": False, "task": False}
         entry["permission"] = {key: ({"*": "deny"} if key == "task" else "deny") for key in deny_keys}
         emitted_agents[name] = entry
-    # Fresh neutralized entries for the seven built-ins and the wildcard: deny-by-default for any agent the runtime
-    # resolves but this projection never names. ASYMMETRY (deliberate - do NOT "unify" these paths): the SIX reviewer
+    # Fresh neutralized entries for the seven built-ins. There is NO "*" row and no row for any other canonical agent:
+    # the sandbox installer accepts exactly the six identities and the seven built-ins. ASYMMETRY (deliberate - do NOT "unify" these paths): the SIX reviewer
     # identities keep `_reviewer_agent_entry` and its disable/disabled/enabled REFUSAL (REVIEWER_AGENT_FIELDS has no
     # disable key and :875-882 refuses a canonical disabling flag), while the SEVEN built-ins carry disable:true BY
     # CONSTRUCTION here, on a path that never calls `_reviewer_agent_entry` (it would copy canonical rules and refuse the
@@ -1424,20 +1424,14 @@ def build_reviewer(source_dir, staging, target=None, approved=None):
     # `_require_prompt`); no model/variant/description/mode/hidden key is emitted. SHAPE ONLY: the emitted deny shape is
     # asserted; runtime honoring (no tool / no aux call) is UNPROVEN here and is an S2a activation-checklist item.
     neutralized = {}
-    for name in (*REVIEWER_BUILTINS, "*"):
+    for name in REVIEWER_BUILTINS:
         entry = {"disable": True, "disabled": True,
                  "tools": {"*": False, "task": False},
                  "permission": {key: ({"*": "deny"} if key == "task" else "deny") for key in deny_keys}}
-        if name != "*" and name not in plain_builtins:
+        if name not in plain_builtins:
             # Required bytes carried verbatim; the gate above refused any missing or empty canonical prompt.
             entry["prompt"] = agents[name]["prompt"]
         neutralized[name] = entry
-    # Other canonical inventory (O1): same shape as a built-in but with NO prompt, model or other canonical field, so no
-    # allow or ask leaf can ride in; every permission value is the literal "deny" (or {"*": "deny"} for task).
-    for name in others:
-        neutralized[name] = {"disable": True, "disabled": True,
-                             "tools": {"*": False, "task": False},
-                             "permission": {key: ({"*": "deny"} if key == "task" else "deny") for key in deny_keys}}
     emitted_agents.update(neutralized)
     config = {"$schema": source.get("$schema", "https://opencode.ai/config.json"),
               "agent": emitted_agents, "provider": emitted_providers,
@@ -1470,11 +1464,12 @@ def build_reviewer(source_dir, staging, target=None, approved=None):
              f"model(s); only opencode.json and its {REVIEWER_SIDECAR_NAME} ownership record (no plugins, mcp, prompts, "
              "skills or vendor files)",
              f"reviewer projection: neutralized {len(REVIEWER_BUILTINS)} built-in agent(s) "
-             f"({', '.join(REVIEWER_BUILTINS)}) plus the \"*\" wildcard entry (disable+disabled, all tools false, "
+             f"({', '.join(REVIEWER_BUILTINS)}) (disable+disabled, all tools false, "
              "deny-only permission); no model, variant, description, mode or hidden key is emitted for them"]
     if others:
-        notes.append(f"reviewer projection: neutralized {len(others)} other canonical agent(s) with no prompt, model or "
-                     "other canonical field (disable+disabled, all tools false, deny-only permission)")
+        notes.append(f"reviewer projection: dropped {len(others)} other canonical agent(s), none written to the "
+                     "reviewer root (the sandbox accepts exactly the six identities and the seven built-ins): "
+                     + ", ".join(_render_path([name]) for name in others))
     if dropped_fields:
         count = sum(len(fields) for fields in dropped_fields.values())
         detail = ", ".join(f"{name}: {', '.join(fields)}" for name, fields in sorted(dropped_fields.items()))
@@ -2486,7 +2481,7 @@ def main(argv=None):
                 # A reviewer config root holds review credentials' shape and is secret-adjacent, so a file created where
                 # nothing existed is written 0600 instead of inheriting 0644 from the staging copy under umask 022.
                 publish([(tmp, Path(chosen))], True if args.out else args.apply, fresh_mode=0o600, approved=approved)
-            print(f"[derive-v2] ok: reviewer projection staged in {chosen} (six identities, seven neutralized built-ins and a wildcard; no plugins, mcp, prompts or skills)")
+            print(f"[derive-v2] ok: reviewer projection staged in {chosen} (six identities, seven neutralized built-ins; no plugins, mcp, prompts or skills)")
             return 0
         except DeriveError as err:
             print(f"[derive-v2] refused: {err}", file=sys.stderr)

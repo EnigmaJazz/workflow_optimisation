@@ -1545,9 +1545,9 @@ REVIEWER_IDS = ("asi-review-risk", "asi-review-resilience", "asi-review-readabil
 REVIEWER_BUILTINS = ("build", "general", "explore", "plan", "compaction", "title", "summary")
 REVIEWER_MODEL = "opencode-go/glm-5.3"
 REVIEWER_PROMPT = "Follow only the provider-materialized review prompt."
-# The exact emitted agent set: the six reviewers, the seven neutralized built-ins, and the wildcard. Equality against this
+# The exact emitted agent set: the six reviewers and the seven neutralized built-ins (no wildcard row). Equality against this
 # (never a filter) is what keeps a fifteenth entry from being hidden.
-EXACT_AGENT_SET = set(REVIEWER_IDS) | set(REVIEWER_BUILTINS) | {"*"}
+EXACT_AGENT_SET = set(REVIEWER_IDS) | set(REVIEWER_BUILTINS)  # mirrors the sandbox rule: exactly 13 rows
 # Pinned independently of the script constant: the ownership record's name is a shipped contract, not an echo.
 SIDECAR = ".reviewer-config.sha256"
 
@@ -2235,7 +2235,7 @@ class ReviewerBuilder(unittest.TestCase):
         self.assertEqual(set(self.build()["agent"]), EXACT_AGENT_SET)
 
     # --- T1: the emitted neutralized shape, proven structurally ------------------------------------------------
-    def test_every_builtin_and_the_wildcard_are_emitted_neutralized(self):
+    def test_every_builtin_is_emitted_neutralized_and_there_is_no_wildcard_row(self):
         # Launcher rule 1 (DISABLE+DENY): every built-in entry carries disable:true AND a deny, never `hidden` as a
         # substitute. Launcher rule 3 (prompt bytes; relayed prose with TWO readings - (A) a stripped built-in prompt may
         # fall back to a runtime default prompt, i.e. an auxiliary model call, (B) the reviewers keep theirs): the stricter
@@ -2243,11 +2243,12 @@ class ReviewerBuilder(unittest.TestCase):
         canonical = json.loads((self.src / "opencode.json").read_text())["agent"]
         got = self.build()
         deny_keys = set(got["permission"])
-        self.assertEqual(len(got["agent"]), 14)  # six reviewers + seven built-ins + the wildcard, exactly
-        for name in (*REVIEWER_BUILTINS, "*"):
+        self.assertEqual(len(got["agent"]), 13)  # six reviewers + seven built-ins, exactly
+        self.assertNotIn("*", got["agent"])
+        for name in REVIEWER_BUILTINS:
             entry = got["agent"][name]
             expected = {"disable", "disabled", "tools", "permission"}
-            canonical_prompt = canonical.get(name, {}).get("prompt") if name != "*" else None
+            canonical_prompt = canonical.get(name, {}).get("prompt")
             if isinstance(canonical_prompt, str) and canonical_prompt:
                 expected.add("prompt")
             self.assertEqual(set(entry), expected, name)  # no extra key at all
@@ -2297,7 +2298,7 @@ class ReviewerBuilder(unittest.TestCase):
         self.assertEqual(set(got["permission"].values()), {"deny"})
         self.assertNotIn('"allow"', json.dumps(got))  # no allow anywhere in the emitted bytes
         self.assertNotIn('"ask"', json.dumps(got))
-        self.assertIn("*", got["agent"])  # the wildcard entry is present (shape pinned above)
+        self.assertNotIn("*", got["agent"])  # no wildcard row: the sandbox refuses it
 
     def test_the_six_reviewers_keep_their_own_b1_binding(self):
         got = self.build()
@@ -2305,37 +2306,32 @@ class ReviewerBuilder(unittest.TestCase):
             self.assertEqual(got["agent"][name]["model"], REVIEWER_MODEL, name)
             self.assertEqual(got["agent"][name]["variant"], "high", name)
             self.assertEqual(json.dumps(got["agent"][name]).count("glm-5.3"), 1, name)  # one emission per selection
-        self.assertNotIn("model", got["agent"]["*"])
 
     def test_the_neutralization_count_is_a_derivation_note_and_not_a_config_key(self):
         notes = self.m.build_reviewer(self.src, self.out)
         self.assertTrue(any("neutralized 7 built-in agent(s)" in note for note in notes), notes)
-        self.assertTrue(any('"*" wildcard' in note for note in notes), notes)
+        self.assertFalse(any("wildcard" in note for note in notes), notes)
         got = json.loads((self.out / "opencode.json").read_text())
         self.assertEqual(set(got), {"$schema", "agent", "provider", "permission", "plugins", "mcp", "share",
                                     "compaction"})  # top-level shape unchanged: the count is never a config key
 
     # --- T2: unknown canonical inventory blocks activation -----------------------------------------------------
-    def test_an_unknown_canonical_agent_is_emitted_neutralized(self):
-        # O1: replaces test_an_unknown_canonical_agent_refuses_and_names_it. The carried allow, ask, prompt and model
-        # must not survive; the entry is the built-in shape minus the prompt.
+    def test_an_unknown_canonical_agent_is_dropped_with_a_note(self):
+        # Replaces the O1 "emitted neutralized" test: the sandbox accepts exactly 13 rows, so the agent is dropped.
         def mutate(c):
             c["agent"]["gentle-orchestrator"] = {
-                "mode": "primary", "prompt": "SECRET PROMPT", "model": "opencode-go/glm-5.3", "temperature": 0.3,
-                "tools": {"*": True, "bash": True},
-                "permission": {"grep": "allow", "bash": "ask", "read": {"*": "allow"}, "task": {"*": "allow"}}}
+                "mode": "primary", "prompt": "SECRET PROMPT", "model": "opencode-go/glm-5.3",
+                "tools": {"*": True}, "permission": {"grep": "allow", "bash": "ask"}}
         src = reviewer_source(mutate=mutate)
-        self.m.build_reviewer(src, self.out)
+        notes = self.m.build_reviewer(src, self.out)
         text = (self.out / "opencode.json").read_text()
-        got = json.loads(text)["agent"]["gentle-orchestrator"]
-        self.assertEqual(set(got), {"disable", "disabled", "tools", "permission"})
-        self.assertIs(got["disable"], True)
-        self.assertIs(got["disabled"], True)
-        self.assertEqual(got["tools"], {"*": False, "task": False})
-        self.assertEqual(got["permission"].pop("task"), {"*": "deny"})
-        self.assertEqual(set(got["permission"].values()), {"deny"})
-        for leaked in ("SECRET PROMPT", '"allow"', '"ask"', "temperature"):
-            self.assertNotIn(leaked, text)
+        self.assertEqual(set(json.loads(text)["agent"]), EXACT_AGENT_SET)
+        self.assertNotIn("gentle-orchestrator", text)
+        self.assertNotIn("SECRET PROMPT", text)
+        self.assertTrue(any("dropped 1 other canonical agent" in n and "gentle-orchestrator" in n for n in notes), notes)
+        # control: with no extra agent there is no drop note
+        notes = self.m.build_reviewer(self.src, Path(tempfile.mkdtemp()) / "r")
+        self.assertFalse(any("dropped" in n and "other canonical" in n for n in notes), notes)
 
     def test_an_unknown_canonical_agent_that_is_not_an_object_refuses_and_escapes_the_name(self):
         name = "ghost\n\x1b[31mforged"
@@ -3695,7 +3691,12 @@ class ReviewerCli(unittest.TestCase):
             self.assertNotIn("\x1b", text)
         self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)
 
-    def test_the_real_global_config_reviewer_derive_succeeds_and_neutralizes_every_other_agent(self):
+    # Mirrors the sandbox installer rule: exactly the six identities and the seven pinned built-ins.
+    SANDBOX_REVIEWER_ROWS = {"asi-review-risk", "asi-review-resilience", "asi-review-readability",
+                             "asi-review-reliability", "asi-review-refuter", "asi-review-validator",
+                             "build", "compaction", "explore", "general", "plan", "summary", "title"}
+
+    def test_the_real_global_config_reviewer_derive_has_exactly_the_13_sandbox_rows(self):
         gc = SCRIPT.parent.parent / "global-config"
         out = Path(tempfile.mkdtemp()) / "reviewer"
         r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(gc), "--reviewer", "--out", str(out)],
@@ -3703,16 +3704,14 @@ class ReviewerCli(unittest.TestCase):
                            env={**os.environ, "HOME": str(Path(tempfile.mkdtemp()) / "home")})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         got = json.loads((out / "opencode.json").read_text())["agent"]
+        self.assertEqual(set(got), self.SANDBOX_REVIEWER_ROWS)
+        self.assertNotIn("*", got)
+        for name in REVIEWER_BUILTINS:
+            self.assertIs(got[name]["disable"], True, name)
+            self.assertEqual(got[name]["tools"], {"*": False, "task": False}, name)
         real = json.loads((gc / "opencode.json").read_text())["agent"]
-        others = [n for n in real if n not in REVIEWER_IDS]
-        self.assertGreater(len(others), 20)  # positive control: many non-identity agents, built-ins included
-        for name in {*others, *REVIEWER_BUILTINS}:
-            entry = got[name]
-            self.assertEqual(set(entry) - {"prompt"}, {"disable", "disabled", "tools", "permission"}, name)
-            self.assertEqual(entry["tools"], {"*": False, "task": False}, name)
-            self.assertEqual(entry["permission"]["task"], {"*": "deny"}, name)
-            self.assertEqual({v for k, v in entry["permission"].items() if k != "task"}, {"deny"}, name)
-        self.assertNotIn("google", json.loads((out / "opencode.json").read_text())["provider"])
+        self.assertGreater(len([n for n in real if n not in self.SANDBOX_REVIEWER_ROWS]), 15)  # control: some dropped
+        self.assertIn("dropped", r.stdout + r.stderr)
 
     def test_an_extra_review_identity_name_with_a_newline_and_escape_is_escaped_in_the_cli_refusal(self):
         # `extra` is the sibling of the unknown-name branch: a name outside the six but matching the asi-review-* prefix

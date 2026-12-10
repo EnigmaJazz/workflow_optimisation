@@ -91,7 +91,7 @@ Pick the row, run the sequence, restart only when the row says so.
 |---|---|---|---|---|
 | Skills, prompts, `AGENTS.md`, `systematic.jsonc`, `rate-limit-fallback.json` | `global-config/skills/`, `global-config/prompts/`, `global-config/*.json`, `global-config/AGENTS.md` | tests → commit → review → `derive --apply` | yes (server loads config at start) | `verify-workflow.sh`; preflight "config in sync" |
 | `opencode.json` (agents, permissions, providers, MCP wiring) | `global-config/opencode.json` | same | yes | same; plus a `derive` dry run must print no `would` lines |
-| Reviewer config root (`~/.local/share/opencode-v2-reviewer/config/opencode`) | derived from `global-config/opencode.json` — only the six `asi-review-*` identities, seven disabled built-ins and a `"*"` wildcard | `--reviewer` dry run → owner `--apply`; never the main `derive --apply` | yes (reviewer service) | `--reviewer` dry run prints no `would` lines; six identities + referenced providers only ([Reviewer config root](#reviewer-config-root)) |
+| Reviewer config root (`~/.local/share/opencode-v2-reviewer/config/opencode`) | derived from `global-config/opencode.json` — only the six `asi-review-*` identities, seven disabled built-ins (13 agent rows, no `"*"` row) | `--reviewer` dry run → owner `--apply`; never the main `derive --apply` | yes (reviewer service) | `--reviewer` dry run prints no `would` lines; six identities + referenced providers only ([Reviewer config root](#reviewer-config-root)) |
 | `cli.json` (V2 CLI config) | `global-config/cli.json` | same | yes | preflight "config in sync" |
 | Local MCP server code | `global-config/mcp/<name>/` | same; `derive` rewrites the server command into the derived root and adds V2-owned env (`scripts/derive-v2-config.py:222-241`) | yes | preflight; the MCP tools answer |
 | Plugin source | `global-config/plugins/*.ts` | tests → commit → review → `derive --apply` | yes (plugin JavaScript loads at start) | preflight "tool registration" is PASS |
@@ -179,7 +179,7 @@ either commit a new change or roll the derive back ([Rollback](#rollback)).
 ## Reviewer config root
 
 `--reviewer` derives a second, minimal config root for the six provider-materialized review identities. It reads the
-same canonical `global-config/opencode.json`, but emits only those six agents (plus seven disabled built-ins and a `"*"` wildcard), the provider/model entries they
+same canonical `global-config/opencode.json`, but emits only those six agents (plus seven disabled built-ins; 13 agent rows, no `"*"` row), the provider/model entries they
 reference (`{env:...}` values verbatim, nothing resolved), and a global permission map that denies every tool key seen
 in the canonical global or agent maps. It copies no skills, plugins, MCP servers, prompts, `AGENTS.md` or `cli.json`,
 and adds no vendor copy and no fallback or Astra aliases. The isolation plugin comes from the sandbox S2 manifest; this
@@ -196,7 +196,7 @@ python3 scripts/derive-v2-config.py --source global-config --reviewer --apply
 Run the first (dry run), then the owner runs the second. No derive `--apply`, restart or commit belongs to the native
 review pipeline. `--reviewer` refuses with exit 2 and `[derive-v2] refused:` on: a missing or extra `asi-review-*`
 identity; a canonical agent outside the six identities and the seven built-ins (`build`, `general`, `explore`,
-`plan`, `compaction`, `title`, `summary`) that is not an object (an object is emitted neutralized, see O1); a built-in that is
+`plan`, `compaction`, `title`, `summary`) that is not an object (an object is dropped, see O1); a built-in that is
 present but not an object, or that carries neither a disable flag nor deny-only `tools` and `permission` maps while
 carrying no grant (`hidden` does not count as disabled); a present, grant-free built-in or a reviewer with no
 non-empty `prompt`. An absent built-in, and a present built-in that keeps an `allow`/`ask` leaf at any depth (for
@@ -215,7 +215,7 @@ V2 root or a V1 root, symlinks included; a `<path>/opencode.json` link into a pr
 while the link itself dangles.
 
 The six reviewers are not required to match. Each keeps its own `model`, its own `variant` (an absent `variant` stays
-absent) and its own `prompt`. The seven built-ins and a `"*"` wildcard are emitted disabled (`disable` and `disabled`
+absent) and its own `prompt`. The seven built-ins are emitted disabled (`disable` and `disabled`
 true, all tools false, deny-only permission, canonical prompt carried verbatim). Whether the runtime honours that
 shape is not proven here.
 
@@ -248,12 +248,18 @@ and schema are outside this repository and were not inspectable, so map-form sup
 Residual risk: the reviewer-root boundary is proven only for the `read` path map under V2 last-matching-rule, and only
 if the emitted pattern matches runtime path resolution. For the eight non-path keys, enforcement is conditional on
 complete mechanical enumeration, runtime verification of documented-but-unverified scalar precedence, and disposition
-of the checker-mandated orchestrator grep allow (R1). Cross-root merge and plugin/MCP/auth discovery are unknown (R3).
-O1 is closed: a canonical agent outside the six identities and the seven built-ins is no longer refused. It is emitted
-as a neutralized entry (disable and disabled true, `tools` exactly `{"*": false, "task": false}`, deny-only
-`permission`) and copies no prompt, model or other canonical field, so no allow or ask leaf can reach the reviewer root.
-A non-object entry still refuses. The reviewer root also accepts `google/...` model references without a canonical
-provider object (its credential is not in the canonical map, see O2). None of the other items is closed; the boundary is reported OPEN.
+of the checker-mandated orchestrator grep allow (R1). Cross-root merge and plugin/MCP/auth discovery are unknown (R3); see the R3 note below.
+O1 is closed: a canonical agent outside the six identities and the seven built-ins is not refused. It is dropped,
+with a derivation note that names it, and is not written to the reviewer root, because the sandbox installer accepts
+exactly 13 agent rows (the six identities and the seven built-ins, each built-in with `disable: true`) and refuses any
+other row, including `"*"`. The reviewer root therefore carries no `"*"` row. A non-object entry still refuses. The
+deny-key enumeration still reads every canonical agent's permission keys, so a dropped agent's keys stay denied at top
+level and in the 13 rows; no rule is left without something to apply to. The reviewer root also accepts `google/...`
+model references without a canonical provider object (its credential is not in the canonical map, see O2).
+
+R3 note: with the other agents dropped and no `"*"` row, cross-root merge is stopped by the sandbox, not by derive: the
+launcher uses `env -i` with reviewer XDG roots and the profile gives no grant to the main config. That is the
+sandbox's control; Gate 13 verifies it. None of the other items is closed; the boundary is reported OPEN.
 
 O2 is closed (owner, 10/12/26): `asi-review-risk` now uses `opencode-go/minimax-m4`, a pool-proxy model that the
 reviewer reaches with `POOL_PROXY_KEY`, so no google auth-store credential is needed. The `google` allowlist entry stays
