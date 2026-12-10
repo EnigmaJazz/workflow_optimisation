@@ -368,3 +368,5 @@ D40 direct-route rows (Tier 2 or Codex implementing on the host) write `<class> 
 | 08/12/26 | global-tooling-change | direct | Engram mem_current_project for readers + rule (owner approved) | suite 1252 OK, manifest ok | branch feat/engram-current-project; sandbox broker classification asked of orca-cb |
 | 10/12/26 | Q186 U3 baseline | measurement | Codex review files per change (no Tier 3 draft): q182 plan 5 / diff 15; q188 plan 4 / diff 9; q189 plan 0 / diff 2; r3 plan 2 / diff 2 | source docs/briefs/ | two non-routine trial changes with the draft step still to run |
 | 10/12/26 | Q186 U3 trial 1 | Q126 | Tier 3 draft ctx_8e52871f2602 (D17 read, adopted) | Codex plan r1 CHANGES REQUIRED msg_75f9e137e1cc (1 P1, 4 P2) | plan r3 |
+| 10/12/26 | Q186 U3 trial 1 | Q126 | Codex diff r1 CHANGES REQUIRED msg_fa0e852d3f69 (1 NOT_MET, test wiring) | fixed 6181225 with mutation control; no r2 (D43) |
+| 10/12/26 | Q186 U3 trial 2 | Q104 Codex contract | Tier 3 draft ctx_cffa132dfb7d (D17 read; adopted spec-file refusal, owner-state scan, delete codex-commands.md) | plan r2 to Codex plan r1 |
