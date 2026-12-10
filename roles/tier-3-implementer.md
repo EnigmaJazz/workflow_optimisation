@@ -63,5 +63,5 @@ shell expansion or wrappers.
 
 ## Minimality
 
-Pending owner review. Implement the smallest change that meets the unit spec. Minimal never drops tests,
+Implement the smallest change that meets the unit spec. Minimal never drops tests,
 validation or the Risk line: write the tests first and keep every acceptance check of the unit.

@@ -96,5 +96,5 @@ validation to make it smaller.
 
 ## Minimality
 
-Pending owner review. Write the smallest set of units that meets the requirement. Minimal never drops tests,
+Write the smallest set of units that meets the requirement. Minimal never drops tests,
 validation or the Risk line: keep the acceptance checks of every unit and name the Risk line in the draft.

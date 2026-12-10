@@ -71,5 +71,5 @@ addressed to the run.
 
 ## Minimality
 
-Pending owner review. Implement only the criteria the phase covers; no future-proofing, no unrequested
-abstractions. Minimal never removes tests, required validation or the Risk line.
+Implement only the criteria the phase covers; no future-proofing, no unrequested
+abstractions. Reuse existing functions. Stop when the function works. Minimal never removes tests, required validation or the Risk line.
