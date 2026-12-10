@@ -34,7 +34,7 @@ Default route is lean (`roles/tier-2.md`).
 - **Ready in the sandbox repo:** Q174 (Q108 S0), then Q175 (Q108 S1); then Q108 W1 merges.
 - **Q120 done 04/12/26:** U4b merged (`9d90666`): Antigravity quota source and quota-percentage thresholds.
 - **Workflow repo, open and small:** Q118 (sandbox repo). Q12, Q68, Q70 done; Q62, Q10.2-.4 closed 08/12/26.
-- **Partial, finish or park:** Q87 (live activation), Q139 (D38 edits), Q101 with Q120-Q125 (Track A), Q73 (after Q178), Q102, Q103, Q110, Q111, Q121-Q123, Q134.
+- **Partial, finish or park:** Q139 (D38 edits), Q101 with Q120-Q125 (Track A), Q73 (after Q178), Q102, Q103, Q110, Q111, Q121-Q123, Q134.
 - **Parked until the paused projects resume:** Q119 (Paperclip), Q112 (cross-project prioritisation).
 - **Q155 (D39) done 28/11/26:** open points settled, roles and spec updated.
 - **Queued behind Q178:** Q179 (version pinning), Q182 (lean as deployed default, needs evidence).
@@ -270,7 +270,8 @@ Release facts that drive the group:
 ### Q87. Finite verification budget by task type
 
 - **Reconciled 28/11/26 (git-checked):** Source complete on main (`30f7665`, `5a8a8ab`, `8437aa3`); live activation not performed.
-- **Status:** IN PROGRESS — SOURCE COMPLETE (U2a + U2b); deployment/live activation not performed.
+- **Status 10/12/26: CLOSED (deployed).** The Q87 rule is in the live V2 config (`~/.local/share/opencode-v2/config/opencode/opencode.json`, `correction_rounds_used`), deployed by each V2 derive since 20/11/26. Owner approved closure 10/12/26. Not yet observed in a real run.
+- **Old status:** IN PROGRESS — SOURCE COMPLETE (U2a + U2b); deployment/live activation not performed.
   Planning unit `q87-verification-budget-plan-u1` is complete. U2a
   `q87-verification-budget-src-u1` is source-committed as
   `30f76652d6fcdfe97999ffd87bff643cb8e964df` (7 paths, 389 authored lines, 67564 patch bytes);
