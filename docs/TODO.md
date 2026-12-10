@@ -34,15 +34,14 @@ Default route is lean (`roles/tier-2.md`).
 - **Ready in the sandbox repo:** Q174 (Q108 S0), then Q175 (Q108 S1); then Q108 W1 merges.
 - **Q120 done 04/12/26:** U4b merged (`9d90666`): Antigravity quota source and quota-percentage thresholds.
 - **Workflow repo, open and small:** Q118 (sandbox repo). Q12, Q68, Q70 done; Q62, Q10.2-.4 closed 08/12/26.
-- **Partial, finish or park:** Q42 (fork adapter), Q87 (live activation), Q126 (verifier check),
-  Q139 (D38 edits), Q101 with Q120-Q125 (Track A), Q73 (after Q178), Q102, Q103, Q110, Q111, Q121-Q123, Q134.
+- **Partial, finish or park:** Q87 (live activation), Q139 (D38 edits), Q101 with Q120-Q125 (Track A), Q73 (after Q178), Q102, Q103, Q110, Q111, Q121-Q123, Q134.
 - **Parked until the paused projects resume:** Q119 (Paperclip), Q112 (cross-project prioritisation).
 - **Q155 (D39) done 28/11/26:** open points settled, roles and spec updated.
 - **Queued behind Q178:** Q179 (version pinning), Q182 (lean as deployed default, needs evidence).
 - **V1 removal:** Q184 DONE 04/12/26 (S0-S4).
 - **Communication:** Q185 (STE and quiet reporting, after Q184 S1a U2 dispatch).
 - **Planning:** Q186 (Antigravity through Orca as Tier 3 planner; U0 probe after 10:00 UTC 04/12/26).
-- **After Q120 thresholds:** Q183 (repo queries to the master, routed by subscription headroom).
+- **Q183 DONE 04/12/26** (`c64bf2c`). Q42 and Q126 closed 08/12/26.
 - **Triaged 28/11/26 (owner approved):** 29 items merged into Q182, 20 closed (advisor lane, finished
   upgrades, V1-only, adopted or deployed); bodies in `docs/TODO-DONE.md`. Q132 (Gemini lens) runs on
   until native review returns; Q14b answered.
