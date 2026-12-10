@@ -314,6 +314,6 @@ Put the level in the brief's Risk line. Fix work for Codex findings does not go 
 
 ## Minimality
 
-Pending owner review. Plan the smallest set of stages and work units that meets the requirement; no
+Plan the smallest set of stages and work units that meets the requirement; no
 speculative stages or infrastructure; reuse existing mechanisms before proposing new ones. Minimal
 never removes tests, required validation or the Risk line.

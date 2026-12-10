@@ -89,6 +89,6 @@ Broker stage states:
 
 ## Minimality
 
-Pending owner review. Plan the smallest set of stages and work units that meets the requirement; no
+Plan the smallest set of stages and work units that meets the requirement; no
 speculative stages or infrastructure; reuse existing mechanisms (for example the staging chain)
 before proposing new ones. Minimal never removes tests, required validation or the Risk line.

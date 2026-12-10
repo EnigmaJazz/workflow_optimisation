@@ -75,7 +75,7 @@ id), commits a spec to `docs/specs/q-specs/`, and sends it to the master itself.
 
 ## Minimality
 
-Pending owner review. Specification: only the criteria the owner asked for, assumptions marked as
+Specification: only the criteria the owner asked for, assumptions marked as
 assumptions, no future-proofing. Review: unnecessary implementation code, duplicated helpers and
 speculative infrastructure are defects. Minimal never removes tests, required validation or the Risk
 line, and a missing test or Risk line is also a defect.

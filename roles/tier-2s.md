@@ -29,5 +29,5 @@ Own global dependency and system changes, following the "Global Tooling Changes"
 
 ## Minimality
 
-Pending owner review. Make the smallest change that meets the request; reuse existing tooling before
+Make the smallest change that meets the request; reuse existing tooling before
 adding new. Minimal never removes tests, required validation or the Risk line.

@@ -833,7 +833,8 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Description:** Add the Jev input-size check and the plan-comparison gate to Tier 2; verify the advisor step is in the delegation path; run the calibration on past stages.
 
 ### Q123. Per-role wording of the minimality principles (Track A; D19, section 14)
-- **Status:** PLANNED. **Prerequisites:** none. **Source:** owner, 2026-11-08.
+- **Status 10/12/26: DONE.** Owner approved the existing wording in tier-1, tier-2, tier-2s, tier-4; "Pending owner review" removed.
+- **Old status:** PLANNED. **Prerequisites:** none. **Source:** owner, 2026-11-08.
 - **Description:** Apply the minimality principles to `roles/tier-1.md`, `tier-2.md`, `tier-2s.md`, `tier-4.md`. The OpenCode seats' wording is covered in Q102 and Q113.
 
 ### Q126. CodeGraph is read-only in worktree sessions (nono profile grants per-project `.codegraph` only)
