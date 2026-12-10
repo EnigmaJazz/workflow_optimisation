@@ -3825,7 +3825,8 @@ class ReviewerConfigNameScreen(unittest.TestCase):
 
     def test_apply_refusals_leave_config_sidecar_and_occupant_untouched(self):
         self.assertEqual(self.run_cli("--apply").returncode, 0)  # control: a clean --apply publishes the owned config and sidecar
-        self.assertTrue((self.target / "opencode.json").is_file() and (self.target / SIDECAR).is_file())
+        self.assertTrue((self.target / "opencode.json").is_file() and (self.root / "derive-records" / SIDECAR).is_file())
+        self.assertFalse((self.target / SIDECAR).exists())  # Q190: the record is not inside config/opencode
 
         def snapshot():
             out = {}
@@ -3881,7 +3882,7 @@ class ReviewerConfigNameScreen(unittest.TestCase):
     def test_a_stat_failure_before_the_screen_is_an_escaped_refusal_not_a_traceback(self):
         m = load()
         real = os.stat
-        denied_paths = (self.target, self.target / "opencode.json", self.target / SIDECAR, self.target.parent / "opencode.json")
+        denied_paths = (self.target, self.target / "opencode.json", self.root / "derive-records" / SIDECAR, self.target.parent / "opencode.json")
 
         def run(denied):
             def stat_(path, *a, **k):
@@ -3903,7 +3904,7 @@ class ReviewerConfigNameScreen(unittest.TestCase):
     def test_a_later_stat_failure_at_the_ownership_decision_refuses_and_publishes_nothing(self):
         m = load()
         self.assertEqual(self.run_cli("--apply").returncode, 0)  # an owned config and sidecar exist
-        config, sidecar = self.target / "opencode.json", self.target / SIDECAR
+        config, sidecar = self.target / "opencode.json", self.root / "derive-records" / SIDECAR
         before = [(p.read_bytes(), os.lstat(p).st_ino, os.lstat(p).st_mode) for p in (config, sidecar)]
         real_stat = os.stat
 
@@ -3964,7 +3965,6 @@ class ReviewerConfigNameScreen(unittest.TestCase):
 
     def test_discovery_and_backup_inspection_errors_after_the_probe_are_escaped_offences(self):
         m = load()
-        backup = self.target / "opencode.json.bak-20260101T000000.1"
         real = {"lstat": os.lstat, "stat": os.stat}
 
         def run(denied, which):
@@ -3976,9 +3976,8 @@ class ReviewerConfigNameScreen(unittest.TestCase):
             with mock.patch.object(m.os, which, inner), redirect_stderr(err), redirect_stdout(io.StringIO()):
                 code = m.main(["--source", str(self.src), "--reviewer", "--target", str(self.target)])
             return code, err.getvalue()
-        backup.write_text("{}")
-        self.assertEqual(run(self.tmp / "unrelated", "lstat")[0], 0)  # control: a regular backup is exempt
-        for denied, which in ((self.root / "config" / "mcp", "lstat"), (self.target / "skills", "lstat"), (backup, "lstat"), (backup, "stat")):
+        self.assertEqual(run(self.tmp / "unrelated", "lstat")[0], 0)  # control: the injection alone does not refuse
+        for denied, which in ((self.root / "config" / "mcp", "lstat"), (self.target / "skills", "lstat")):
             with self.subTest(denied=denied.name, which=which):
                 code, err = run(denied, which)
                 self.assertEqual(code, 2, err)
@@ -5765,3 +5764,110 @@ class ReviewerInstallerEntries(unittest.TestCase):
     def test_installer_entries_are_not_accepted_at_other_discovery_bases(self):
         (self.target.parent / "plugins").mkdir()  # the parent (config/) is also a discovery base; target's stay valid
         self.refuses()
+
+
+class ReviewerRecordsDir(unittest.TestCase):
+    """Q190 part 2: for a `<root>/config/opencode` target the ownership record and every backup live in
+    `<root>/derive-records/`, never in config/opencode (the sandbox launcher refuses any other entry there)."""
+
+    def setUp(self):
+        self.m = load()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.src = reviewer_source(self.tmp / "src")
+        self.src2 = reviewer_source(self.tmp / "src2", mutate=lambda c: c["agent"][REVIEWER_IDS[0]].update(description="changed"))
+        self.root = self.tmp / "root"
+        self.target = self.root / "config" / "opencode"
+        self.records = self.root / "derive-records"
+
+    def derive(self, source=None, extra=("--apply",), target=None):
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(io.StringIO()):
+            code = self.m.main(["--source", str(source or self.src), "--reviewer", "--target", str(target or self.target), *extra])
+        return code, err.getvalue()
+
+    def names(self, directory):
+        return sorted(p.name for p in directory.iterdir())
+
+    def test_apply_keeps_the_config_dir_clean_and_the_record_and_backups_in_derive_records(self):
+        self.assertEqual(self.derive()[0], 0)
+        self.assertEqual(self.names(self.target), ["opencode.json"])
+        self.assertEqual(self.names(self.records), [SIDECAR])
+        self.assertEqual(stat.S_IMODE(os.lstat(self.records).st_mode), 0o700)
+        self.assertEqual(self.derive()[0], 0)  # a re-derive reads the record from the new place; nothing changes
+        self.assertEqual(self.names(self.records), [SIDECAR])
+        # a changed source replaces both files: the backups land in derive-records, not beside the config
+        self.assertEqual(self.derive(self.src2)[0], 0)
+        self.assertEqual(self.names(self.target), ["opencode.json"])
+        names = self.names(self.records)
+        self.assertEqual(len(names), 3, names)
+        self.assertTrue(any(n.startswith("opencode.json.bak-") for n in names), names)
+        self.assertTrue(any(n.startswith(SIDECAR + ".bak-") for n in names), names)
+        recorded = (self.records / SIDECAR).read_text().strip()
+        self.assertEqual(recorded, hashlib.sha256((self.target / "opencode.json").read_bytes()).hexdigest())
+        self.assertEqual(self.derive(self.src2)[0], 0)  # and the new record keeps working
+
+    def test_installer_entries_stay_untouched_beside_the_records_move(self):
+        self.target.mkdir(parents=True)
+        (self.target / ".q178-projection-anchor").write_bytes(b"q178-reviewer-projection/v1\n")
+        os.chmod(self.target / ".q178-projection-anchor", 0o644)
+        before = (self.target / ".q178-projection-anchor").read_bytes()
+        self.assertEqual(self.derive()[0], 0)
+        self.assertEqual(self.names(self.target), [".q178-projection-anchor", "opencode.json"])
+        self.assertEqual((self.target / ".q178-projection-anchor").read_bytes(), before)
+
+    def test_a_legacy_record_or_backup_in_the_config_dir_refuses_by_name_and_is_not_moved(self):
+        self.assertEqual(self.derive()[0], 0)
+        for legacy in (SIDECAR, "opencode.json.bak-20260101T000000.1", SIDECAR + ".bak-20260101T000000.1"):
+            with self.subTest(legacy):
+                shutil.rmtree(self.root)
+                self.assertEqual(self.derive()[0], 0)  # control: the clean tree derives
+                (self.target / legacy).write_text("legacy\n")
+                code, err = self.derive(self.src2)
+                self.assertEqual(code, 2, err)
+                self.assertIn(legacy, err)
+                self.assertIn("derive-records", err)
+                self.assertEqual((self.target / legacy).read_text(), "legacy\n")  # not moved or deleted
+                if (self.records / legacy).exists():  # the record itself exists there from the control derive
+                    self.assertNotEqual((self.records / legacy).read_text(), "legacy\n")  # never replaced by the legacy file
+
+    def test_an_unsafe_records_dir_refuses(self):
+        def link():
+            self.records.symlink_to(self.tmp / "elsewhere")
+        def group_writable():
+            self.records.mkdir(); os.chmod(self.records, 0o770)
+        def not_a_dir():
+            self.records.write_text("x")
+        for name, mutate in (("symlink", link), ("group-writable", group_writable), ("file", not_a_dir)):
+            with self.subTest(name):
+                shutil.rmtree(self.root, ignore_errors=True)
+                (self.tmp / "elsewhere").mkdir(exist_ok=True)
+                self.root.mkdir()
+                mutate()
+                code, err = self.derive()
+                self.assertEqual(code, 2, err)
+                self.assertIn("derive-records", err)
+                self.assertFalse((self.target / "opencode.json").exists())
+        shutil.rmtree(self.root, ignore_errors=True)
+        self.root.mkdir()
+        self.records.mkdir(mode=0o700)
+        self.assertEqual(self.derive()[0], 0)  # control: a private existing records dir is accepted
+
+    def test_a_records_dir_owned_by_another_uid_refuses(self):
+        self.records.mkdir(parents=True, mode=0o700)
+        with mock.patch.object(self.m.os, "getuid", return_value=os.getuid() + 1):
+            code, err = self.derive()
+        self.assertEqual(code, 2, err)
+        self.assertIn("derive-records", err)
+        self.assertEqual(self.derive()[0], 0)  # control: the real uid is accepted
+
+    def test_a_dry_run_creates_nothing(self):
+        code, err = self.derive(extra=())
+        self.assertEqual(code, 0, err)
+        self.assertFalse(self.root.exists())
+
+    def test_other_target_shapes_keep_the_record_beside_the_config(self):
+        flat = self.tmp / "flat"
+        self.assertEqual(self.derive(target=flat)[0], 0)
+        self.assertEqual(self.names(flat), [SIDECAR, "opencode.json"])
+        self.assertFalse((self.tmp / "derive-records").exists())

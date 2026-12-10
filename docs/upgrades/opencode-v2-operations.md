@@ -223,6 +223,15 @@ every node owner-owned and not group- or other-writable, and each file's sha256 
 manifest field is read). Both are accepted at the target only. Derive never writes, deletes or changes them, the
 manifest or the publish step's view of them. Any other entry, or any failed property, keeps the refusal.
 
+Records move (Q190): the sandbox launcher refuses to start when the reviewer config dir holds anything but
+`opencode.json`, `plugins` and `.q178-projection-anchor`. For a target shaped `<reviewer root>/config/opencode`, derive
+therefore keeps the ownership record (`.reviewer-config.sha256`) and every `*.bak-*` backup in
+`<reviewer root>/derive-records/`, never in the config dir. `derive-records/` is created `0700` on apply, and it must be a
+real directory (no link on the path), owned by the current user and not group- or other-writable, or the run refuses.
+A record or backup left in the config dir by an earlier derive refuses the run with a message that names each file
+and the move to `derive-records/`; the owner moves them by hand, and derive moves and deletes nothing. A target of any
+other shape (a scratch `--out`) keeps the record beside the config as before. The main projection is unchanged.
+
 The six reviewers are not required to match. Each keeps its own `model`, its own `variant` (an absent `variant` stays
 absent) and its own `prompt`. The seven built-ins are emitted disabled (`disable` and `disabled`
 true, all tools false, deny-only permission, canonical prompt carried verbatim). Whether the runtime honours that

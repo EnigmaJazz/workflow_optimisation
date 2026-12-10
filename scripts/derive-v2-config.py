@@ -99,6 +99,7 @@ REVIEWER_ROOT = HOME / ".local" / "share" / "opencode-v2-reviewer"
 REVIEWER_TARGET = REVIEWER_ROOT / "config" / "opencode"
 # Entries the SANDBOX INSTALLER writes into the reviewer config dir (Q190). The derive never writes, deletes or changes
 # them; it only recognises them, and only when every property holds (see `_installer_entry_offences`).
+REVIEWER_RECORDS_NAME = "derive-records"  # beside config/, under the reviewer root: the record and every backup live here
 REVIEWER_ANCHOR_NAME = ".q178-projection-anchor"
 REVIEWER_ANCHOR_BYTES = b"q178-reviewer-projection/v1\n"
 REVIEWER_MANIFEST_PATH = REVIEWER_ROOT / "control" / "q178-reviewer-manifest-v1.json"  # tests patch this attribute
@@ -929,6 +930,48 @@ def _config_name_offences(target):
     return [str(path) for path in paths if _occupied(path)]
 
 
+def _reviewer_records_dir(target):
+    """-> `<reviewer root>/derive-records` when `target` is shaped `<reviewer root>/config/opencode`, else None.
+
+    The sandbox launcher refuses a config dir holding anything beyond opencode.json, plugins and the anchor, so for that
+    shape the ownership record and every `*.bak-*` backup are kept OUTSIDE it (Q190). Any other target shape (a scratch
+    `--out`, a test directory) has no reviewer root to name and keeps the record beside the config, as before."""
+    shape = Path(os.path.abspath(target))
+    if shape.name == "opencode" and shape.parent.name == "config":
+        return shape.parent.parent / REVIEWER_RECORDS_NAME
+    return None
+
+
+def _records_dir_reason(records):
+    """-> why `records` is not a safe records directory, or None: absent is fine (created 0700 on apply); present it must
+    be a real directory (no link on the path), owned by the current uid and neither group- nor other-writable."""
+    linked = _linked_ancestor(records)
+    if linked is not None:
+        return f"{linked} is a symlink"
+    try:
+        info = os.lstat(records)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as err:
+        return f"cannot be inspected ({err.strerror})"
+    if not stat.S_ISDIR(info.st_mode):
+        return "is not a directory"
+    if info.st_uid != os.getuid():
+        return "is not owned by the current user"
+    if info.st_mode & 0o022:
+        return "is group- or other-writable"
+    return None
+
+
+def _legacy_record_names(target):
+    """-> the record and backup names still sitting in the config dir from before Q190 (the derive never moves them)."""
+    try:
+        names = sorted(os.listdir(target))
+    except OSError:
+        return []
+    return [name for name in names if name == REVIEWER_SIDECAR_NAME or REVIEWER_BACKUP_NAME.match(name)]
+
+
 def _owner_private(info):
     """True when the stat result is owned by the current uid and is neither group- nor other-writable."""
     return info.st_uid == os.getuid() and not (info.st_mode & 0o022)
@@ -1018,12 +1061,17 @@ def reviewer_discovery_offences(target, legacy=(), snapshot=None):
     target = Path(target)
     parent = Path(os.path.abspath(target)).parent  # lexical: `--target .` screens the real parent, not `.` again
     snapshot = {} if snapshot is None else snapshot
-    snapshot.update({"opencode.json": None, REVIEWER_SIDECAR_NAME: None, "root": None})  # "root": the target's (st_dev, st_ino), None if absent
+    snapshot.update({"opencode.json": None, REVIEWER_SIDECAR_NAME: None, "root": None, "records_root": None,
+                     "records_dir": _reviewer_records_dir(target)})  # "root": the target's (st_dev, st_ino), None if absent
     bases = [target, parent]
     if target == REVIEWER_ROOT or REVIEWER_ROOT in target.parents:
         bases.append(REVIEWER_ROOT / ".config" / "opencode")  # a reviewer HOME may also discover this dir
     # Probe first: a path whose stat fails must be refused as such, before any pathlib call can raise or call it absent.
-    probes = [target, parent / "opencode.json", target / "opencode.json", target / REVIEWER_SIDECAR_NAME]
+    records = _reviewer_records_dir(target)
+    record_home = records if records is not None else target
+    probes = [target, parent / "opencode.json", target / "opencode.json", record_home / REVIEWER_SIDECAR_NAME]
+    if records is not None:
+        probes.append(records)
     probes += [Path(base) / name for base in dict.fromkeys(bases) for name in REVIEWER_DISCOVERY]
     blind = [str(path) for path in probes if _uninspectable(path)]
     if blind:
@@ -1046,6 +1094,16 @@ def reviewer_discovery_offences(target, legacy=(), snapshot=None):
                 continue
             if _inspect(entry) != "absent":  # present in any form, or uninspectable: both refuse
                 offences.append(str(entry))
+    if records is not None:
+        reason = _records_dir_reason(records)
+        if reason is not None:
+            offences.append(str(records))
+        else:
+            try:
+                info = os.lstat(records)
+                snapshot["records_root"] = (info.st_dev, info.st_ino)
+            except OSError:
+                snapshot["records_root"] = None
     entries = []
     if tstate == "other":  # a directory, or an odd node that iterdir refuses
         try:
@@ -1055,9 +1113,9 @@ def reviewer_discovery_offences(target, legacy=(), snapshot=None):
         for entry in entries:
             if entry.name == "opencode.json":
                 continue  # the projection's own file: checked below (a link is refused, a shaped file is accepted)
-            if entry.name == REVIEWER_SIDECAR_NAME and _inspect(entry) == "regular":
+            if records is None and entry.name == REVIEWER_SIDECAR_NAME and _inspect(entry) == "regular":
                 continue  # our own ownership record: ONE exact name, never a prefix or a pattern
-            if REVIEWER_BACKUP_NAME.match(entry.name) and _inspect(entry) == "regular":
+            if records is None and REVIEWER_BACKUP_NAME.match(entry.name) and _inspect(entry) == "regular":
                 continue  # a timestamped backup `sync` wrote on a previous apply
             if entry.name in installed:
                 continue  # the sandbox installer's own entry, verified byte for byte above (Q190)
@@ -1066,7 +1124,7 @@ def reviewer_discovery_offences(target, legacy=(), snapshot=None):
     if _inspect(sibling) != "absent":
         offences.append(str(sibling))
     existing = target / "opencode.json"
-    sidecar = target / REVIEWER_SIDECAR_NAME
+    sidecar = record_home / REVIEWER_SIDECAR_NAME
     states = {"existing": _inspect(existing), "sidecar": _inspect(sidecar)}
     unreadable = [str(path) for path, key in ((existing, "existing"), (sidecar, "sidecar")) if states[key] == "error"]
     if unreadable:  # the ownership decision cannot be made: refuse, never read an error as "absent"
@@ -1523,6 +1581,14 @@ def build_reviewer(source_dir, staging, target=None, approved=None):
     _refuse_unsafe_root(staging)
     refuse_unsafe_destination(staging / "opencode.json")
     refuse_unsafe_destination(staging / REVIEWER_SIDECAR_NAME)
+    records = _reviewer_records_dir(target)
+    if records is not None:
+        legacy_names = _legacy_record_names(target)
+        if legacy_names:
+            raise DeriveError("the reviewer config dir holds ownership record or backup files from before the records move; "
+                              "the sandbox launcher refuses any such entry there. Move them by hand to "
+                              f"{_render_path([records])} (derive moves and deletes nothing): "
+                              + ", ".join(_render_path([Path(target) / name]) for name in legacy_names))
     offences = reviewer_discovery_offences(target, _b1_reviewer_bytes(config), approved)
     if offences:
         detail = []
@@ -1973,7 +2039,7 @@ def _publish_file(src, dest, fresh_mode=None, backup=None, staging_root=None, ta
         os.close(parent_fd)
 
 
-def _commit_group(leaves, steps, dest, target_root, pin, verify, published, xattrs=False):
+def _commit_group(leaves, steps, dest, target_root, pin, verify, published, xattrs=False, idents=None):
     """B3c: prepare EVERY leaf of one group first, then commit its steps in order, inside the pinned root (`pin["fd"]`).
 
     `leaves` maps a staged leaf name to (bytes, mode) and, for a main-mode file, an optional third element
@@ -2079,6 +2145,8 @@ def _commit_group(leaves, steps, dest, target_root, pin, verify, published, xatt
                 raise DeriveError(f"renaming {_render_path([Path(target_root) / final])} failed ({err.strerror}); "
                                   "nothing was published") from None
             published.append(Path(target_root) / final)
+            if idents is not None:
+                idents[final] = staged[leaf][1]  # the inode this run renamed in, for a later revalidation
             if is_backup:
                 completed_backups.append(Path(target_root) / final)
             try:
@@ -2233,6 +2301,8 @@ def publish(pairs, apply, stamp=None, fresh_mode=None, mirror_dirs=False, approv
     finally:
         if pin.get("fd") is not None:
             os.close(pin["fd"])
+        if pin.get("records", {}).get("fd") is not None:
+            os.close(pin["records"]["fd"])
 
 
 def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
@@ -2270,7 +2340,12 @@ def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
     stamp = stamp or datetime.now().strftime("%Y%m%dT%H%M%S.%f")
     written = []  # paths already renamed into place by this run (the reviewer pair), escaped in a late refusal
 
-    owned = [name for name in approved if name != "root"] if approved is not None else []
+    records = approved.get("records_dir") if approved is not None else None  # Q190: where the record and backups live
+    rpin = {}
+    if records is not None:
+        pin["records"] = rpin
+    owned = ([name for name in approved if name not in ("root", "records_root", "records_dir")]
+             if approved is not None else [])
 
     def check(names=None):
         """Verify `names`, by default EVERY approved file this run has not yet published (skipped ones included)."""
@@ -2280,7 +2355,11 @@ def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
             done = {path.name for path in written}
             names = [name for name in owned if name not in done]
         try:
-            _verify_approved(pairs[0][1], approved, names, pin)
+            if records is None:
+                _verify_approved(pairs[0][1], approved, names, pin)
+            else:
+                _verify_approved(pairs[0][1], approved, [n for n in names if n != REVIEWER_SIDECAR_NAME], pin)
+                _verify_approved(records, approved, [n for n in names if n == REVIEWER_SIDECAR_NAME], rpin)
         except DeriveError as err:
             if written:
                 raise DeriveError(f"{err}; already published: {', '.join(_render_path([path]) for path in written)}; the "
@@ -2299,12 +2378,19 @@ def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
             _pin_root(pairs[0][1], approved["root"], pin)  # the one pin: the inode discovery saw
         elif not apply:
             pin["dry"] = True  # nothing exists and nothing is written
+        if records is not None:
+            if approved["records_root"] is not None:
+                _pin_root(records, approved["records_root"], rpin)
+            else:
+                rpin["dry"] = True  # absent at discovery: created 0700 below on apply, then pinned
         if "fd" in pin or pin.get("dry"):  # an absent root is pinned after this run's own mkdir, below
             check()
     planned, refusals, directories, fingerprints = [], [], [], {}
     for staging, target in pairs:
         for rel in files(staging):
             src, dest = Path(staging) / rel, Path(target) / rel
+            if records is not None and Path(rel).name == REVIEWER_SIDECAR_NAME:
+                dest = records / rel  # the record lives beside config/, never inside it
             reason = _unsafe_destination_reason(dest)
             if reason is not None:
                 refusals.append(reason)
@@ -2325,6 +2411,8 @@ def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
             backup = None
             if kind == "file":  # only a replaced file gets a backup beside it, and only the PLAN may name it
                 backup = dest.with_name(dest.name + ".bak-" + stamp)
+                if records is not None:
+                    backup = records / backup.name  # every reviewer backup lives in derive-records, never beside the config
                 backup_reason = _unsafe_destination_reason(backup)
                 if backup_reason is not None:
                     refusals.append(backup_reason)
@@ -2374,6 +2462,17 @@ def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
             if not os.path.lexists(directory):  # existence decided BEFORE the mkdir: never chmod another run's directory
                 directory.mkdir(mode=0o700)
                 pending_dirs.append(_dir_identity(directory, mode))
+        if records is not None and approved["records_root"] is None:
+            try:
+                records.mkdir(mode=0o700)
+                info = os.lstat(records)
+            except OSError as err:
+                raise DeriveError(f"cannot create the records directory {_render_path([records])} ({err.strerror}); "
+                                  "nothing was published") from None
+            if not stat.S_ISDIR(info.st_mode):
+                raise DeriveError(f"{_render_path([records])} is not a directory; nothing was published")
+            rpin.pop("dry", None)
+            _pin_root(records, (info.st_dev, info.st_ino), rpin)
     check()
     entries = []
     for entry in planned:
@@ -2411,34 +2510,37 @@ def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
         if approved is None:  # unreachable: group is only appended-to when approved is not None
             raise DeriveError("publish group reached without an approved snapshot; nothing was published")
         check()  # the decision-to-staging check for the WHOLE pair, before any leaf is staged
-        leaves, steps, sidecar_leaf = {}, [], None
-        for src, dest, _staging, _target, kind, backup in group:
-            old = approved[dest.name]
-            if backup is not None and kind == "file":  # the old generation comes from the snapshot, never from disk
-                if not isinstance(old, tuple):  # a planned file always carries its discovery snapshot
+        if records is not None:
+            _commit_with_records(group, approved, records, pin, rpin, fresh_mode, check, written, with_landed)
+        else:
+            leaves, steps, sidecar_leaf = {}, [], None
+            for src, dest, _staging, _target, kind, backup in group:
+                old = approved[dest.name]
+                if backup is not None and kind == "file":  # the old generation comes from the snapshot, never from disk
+                    if not isinstance(old, tuple):  # a planned file always carries its discovery snapshot
+                        raise DeriveError(f"no approved snapshot for {_render_path([dest])}; nothing was published")
+                    snap_mode, snap_bytes = old[3], old[5]
+                    leaves[dest.name + ".old"] = (snap_bytes, snap_mode & 0o700)
+                    steps.append((dest.name + ".old", backup.name, None, True))
+                if dest.name == REVIEWER_SIDECAR_NAME:
+                    sidecar_leaf = dest.name
+            for src, dest, _staging, _target, kind, _backup in group:
+                old = approved[dest.name]
+                if kind == "file" and not isinstance(old, tuple):  # a planned file carries its discovery snapshot
                     raise DeriveError(f"no approved snapshot for {_render_path([dest])}; nothing was published")
-                snap_mode, snap_bytes = old[3], old[5]
-                leaves[dest.name + ".old"] = (snap_bytes, snap_mode & 0o700)
-                steps.append((dest.name + ".old", backup.name, None, True))
-            if dest.name == REVIEWER_SIDECAR_NAME:
-                sidecar_leaf = dest.name
-        for src, dest, _staging, _target, kind, _backup in group:
-            old = approved[dest.name]
-            if kind == "file" and not isinstance(old, tuple):  # a planned file carries its discovery snapshot
-                raise DeriveError(f"no approved snapshot for {_render_path([dest])}; nothing was published")
-            mode = old[3] if kind == "file" else (fresh_mode if fresh_mode is not None
-                                                  else stat.S_IMODE(Path(src).lstat().st_mode))
-            leaves[dest.name] = (Path(src).read_bytes(), mode)
-        for src, dest, _staging, _target, kind, backup in group:
-            revalidate = ((REVIEWER_SIDECAR_NAME, sidecar_leaf)
-                          if dest.name == "opencode.json" and sidecar_leaf is not None else None)
-            steps.append((dest.name, dest.name, revalidate, False))
-        try:
-            _commit_group(leaves, steps, group[0][1], group[0][3], pin, check, written)
-        except (DeriveError, OSError) as err:  # a rename inside already landed: never a zero-publish claim
-            if not written:
-                raise
-            raise with_landed(err) from None
+                mode = old[3] if kind == "file" else (fresh_mode if fresh_mode is not None
+                                                      else stat.S_IMODE(Path(src).lstat().st_mode))
+                leaves[dest.name] = (Path(src).read_bytes(), mode)
+            for src, dest, _staging, _target, kind, backup in group:
+                revalidate = ((REVIEWER_SIDECAR_NAME, sidecar_leaf)
+                              if dest.name == "opencode.json" and sidecar_leaf is not None else None)
+                steps.append((dest.name, dest.name, revalidate, False))
+            try:
+                _commit_group(leaves, steps, group[0][1], group[0][3], pin, check, written)
+            except (DeriveError, OSError) as err:  # a rename inside already landed: never a zero-publish claim
+                if not written:
+                    raise
+                raise with_landed(err) from None
     if apply:
         # Only now: every directory this run CREATED takes its staged mode, DEEPEST-FIRST (children before parents) so a
         # directory its own mode leaves read-only has already received its files and its own finalisation. The mode is
@@ -2452,6 +2554,58 @@ def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
                 raise with_landed(err) from None
     if not apply:
         print("[derive-v2] dry-run - nothing was written. Re-run with --apply to write.")
+
+
+def _commit_with_records(group, approved, records, pin, rpin, fresh_mode, check, written, with_landed):
+    """Q190: the reviewer pair when the ownership record lives in `derive-records/` beside `config/`.
+
+    Two commits in the legacy order, each inside its own pinned directory: every backup and then the record (records
+    dir), then the config (config dir). A stop between them leaves the live
+    files unchanged or a mismatched pair, which the next run refuses, exactly as when both lived in one directory. Before
+    the config rename the published record is revalidated through the records pin."""
+    idents = {}
+    config = [item for item in group if item[1].name != REVIEWER_SIDECAR_NAME]
+    record = [item for item in group if item[1].name == REVIEWER_SIDECAR_NAME]
+
+    def plan(parts):
+        """`parts` is [(items, backups, new)]; the backups and new files of every part are staged together."""
+        leaves, steps = {}, []
+        for items, backups, new in parts:
+            for src, dest, _staging, _target, kind, backup in items:
+                old = approved[dest.name]
+                if backups and backup is not None and kind == "file":
+                    if not isinstance(old, tuple):
+                        raise DeriveError(f"no approved snapshot for {_render_path([dest])}; nothing was published")
+                    leaves[dest.name + ".old"] = (old[5], old[3] & 0o700)
+                    steps.append((dest.name + ".old", backup.name, None, True))
+                if new:
+                    if kind == "file" and not isinstance(old, tuple):
+                        raise DeriveError(f"no approved snapshot for {_render_path([dest])}; nothing was published")
+                    mode = old[3] if kind == "file" else (fresh_mode if fresh_mode is not None
+                                                          else stat.S_IMODE(Path(src).lstat().st_mode))
+                    leaves[dest.name] = (Path(src).read_bytes(), mode)
+                    steps.append((dest.name, dest.name, None, False))
+        return leaves, steps
+
+    def run(dest, root, part_pin, parts):
+        leaves, steps = plan(parts)
+        if not steps:
+            return
+        try:
+            _commit_group(leaves, steps, dest, root, part_pin, check, written, idents=idents)
+        except (DeriveError, OSError) as err:  # a rename inside already landed: never a zero-publish claim
+            if not written:
+                raise
+            raise with_landed(err) from None
+
+    # Records dir: every backup (config and record) first, then the record; the backup of a file this run does not
+    # replace is not in `group`, so nothing is staged for it.
+    run(records / REVIEWER_SIDECAR_NAME, records, rpin, [(config, True, False), (record, True, True)])
+    if config:
+        if record and REVIEWER_SIDECAR_NAME in idents:
+            data = Path(record[0][0]).read_bytes()
+            _revalidate_published(rpin["fd"], REVIEWER_SIDECAR_NAME, idents[REVIEWER_SIDECAR_NAME], data)
+        run(config[0][1], config[0][3], pin, [(config, False, True)])
 
 
 def sync(staging, target, apply):
