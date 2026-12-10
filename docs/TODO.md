@@ -995,6 +995,8 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q179. Pin tool versions and run scheduled maintenance sessions for OpenCode, plugins and gentle-ai
 
+- **Upstream rule review (owner, 10/12/26):** Claude Code runs gentle-ai persona `custom`, so sync no longer refreshes the persona block. At each gentle-ai upgrade: (1) render the upstream `gentle-ai:persona` and `gentle-ai:orchestrator` blocks with `gentle-ai sync --agents claude-code` in a throwaway HOME (copy of `~/.claude`, `state.json` persona `gentleman`); (2) diff against the reference copies in `docs/upstream/gentle-ai-<version>-{persona,orchestrator}.md` (baseline 4.5.0); (3) Tier 2 sorts each new or changed line: Gentle AI mechanics (new command, skill, tool, review step) are proposed for adoption; style, general advice, or lines that conflict with recorded decisions (STE Quiet, D41, advisor ladder, Q134 trim) are rejected with a reason; (4) owner approves; Tier 2 adds only approved lines to `~/.claude/CLAUDE.md`; (5) store the new reference copies.
+
 - **Reconciled 28/11/26 (git-checked):** NOT STARTED: after Q178 lands, when the owner decides.
 - **Status:** QUEUED (owner, 2026-11-23). Starts when the owner decides to pin versions; not before Q178 lands.
 - **Why:** OpenCode 2.4.0 auto-updates npm plugins written as a version range or `@latest` every 24 h and reloads them without a restart. The V2 config uses ranges (`@cortexkit/opencode-magic-context@~0.49.34`, `@fro.bot/systematic@~3.31.4`, `@cortexkit/aft-opencode@~0.66.0`), so code on a security host would change silently. Pinning stops that, but then updates only arrive by deliberate review.
