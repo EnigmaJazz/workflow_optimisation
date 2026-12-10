@@ -1236,7 +1236,7 @@ class DispatchTier3(DispatchBase):
                     {"ok": True, "result": {"dispatch": {"dispatchId": "ctx_new1"}}}))
 
     def test_codex_and_opencode2_dispatches_are_unchanged_and_touch_no_slot(self):
-        policy = (ROOT / "roles/codex-commands.md").read_text().rstrip("\n")  # the script strips trailing newlines
+        policy = (ROOT / "roles/tier-4.md").read_text().rstrip("\n")  # the script strips trailing newlines
         plain = self.home / "plain"
         plain.mkdir()
         subprocess.run(["git", "init", "-q", str(plain)], check=True)

@@ -186,7 +186,7 @@ spend their dispatch; use a new dispatch after authorized resolution, never a la
 | Paperclip role | Orca profile | Lifecycle / required brief |
 |---|---|---|
 | Tier 5 implementer per repo | `opencode2` | One retained master per repository; new Run-bound dispatch per unit, reusing its own worktree/terminal only after settlement. |
-| Tier 4 specification/review | `codex` | One-shot, release only after accepted settlement; `dispatch-worker.sh --agent codex --spec` prepends `roles/codex-commands.md`. Read-only implementation review; no tests/builds. |
+| Tier 4 specification/review | `codex` | One-shot, release only after accepted settlement; `dispatch-worker.sh --agent codex --spec` prepends `roles/tier-4.md`. Read-only implementation review; no tests/builds. |
 | Tier 2 manager helper | `claude` | Run-bound, one-shot; brief includes `roles/tier-2.md`, D5 and no owner impersonation. |
 | Antigravity | Not mapped | Owner-operated only; bridge refuses this identity regardless of issue text. |
 

@@ -7,9 +7,9 @@ Guidance for Codex working in this repository.
 Codex is **Tier 4**: it writes specifications and reviews results against them. It does not
 implement and does not run tests. Read before acting:
 
-- `roles/tier-4.md`: purpose, review against the specification, verdict format.
-- `roles/codex-commands.md`: brief templates, including the D41 threat model rule (findings
-  outside the brief's `Threat model:` line go under `OUT_OF_SCOPE` and do not block).
+- `roles/tier-4.md`: purpose, review against the specification, verdict format, the command
+  policy (approval lists) and the D41 threat model rule (findings outside the brief's
+  `Threat model:` line go under `OUT_OF_SCOPE` and do not block).
 - The brief you were given: it names the worktree, the diff or plan, and the spec.
 
 ## Repository facts
