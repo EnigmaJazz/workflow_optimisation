@@ -229,9 +229,10 @@ therefore keeps the ownership record (`.reviewer-config.sha256`) and every `*.ba
 `<reviewer root>/derive-records/`, never in the config dir. `derive-records/` is created `0700` on apply, and it must be a
 real directory (no link on the path), owned by the current user and exactly mode `0700`, or the run refuses (derive never
 changes the mode; fix it by hand). A leftover `.derive-v2-*` entry in `derive-records/` refuses the run, as in the config dir.
-The computed `derive-records/` path is checked against the protected roots like the config path. Derive writes the record
-and backups first and renames the config last, so a failure before that rename leaves the live record and config
-unchanged. A plugin file, the anchor or the manifest with more than one hard link is refused, and a manifest fault is
+The computed `derive-records/` path is checked against the protected roots like the config path. Derive stages and checks the config
+first, then writes the backups and the record, and renames the config last. A failure before the records commit leaves
+the live record and config unchanged. A failure after the records commit and before the config rename leaves the new
+record and backups beside the old config; the next derive refuses that mismatch or orphan until the owner resolves it. A plugin file, the anchor or the manifest with more than one hard link is refused, and a manifest fault is
 reported as a manifest fault before any plugin digest is compared.
 A record or backup left in the config dir by an earlier derive refuses the run with a message that names each file
 and the move to `derive-records/`; the owner moves them by hand, and derive moves and deletes nothing. A target of any
