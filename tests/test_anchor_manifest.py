@@ -41,11 +41,11 @@ PLANNER_CLAUSE = (
     "the human."
 )
 PLANNER_UNINSTALLED_MARKER = "PLANNED, NOT INSTALLED OR LIVE"
+# Q182 U2: the lean tiny-fix anchor names the one direct writer and carries no
+# Planner handoff; the retired PLANNER_CLAUSE must be absent.
 TINY_FIX_PREFIX_TOKENS = (
-    "Tiny-fix route: select the writer by dispatcher.",
-    "An orchestrator's direct dispatch uses `general` (`openai/gpt-6-luna`)",
-    "a PM dispatch uses `odd-apply` or `gentle-ai-worker` (DeepSeek family), never `general`",
-    "No writer may share its dispatcher's model family.",
+    "Tiny-fix route: the orchestrator dispatches the writer `gentle-ai-worker` directly",
+    "No writer may share the orchestrator's model family.",
     "`PENDING-COMMIT` is expected mid-unit.",
 )
 
@@ -62,8 +62,8 @@ def tiny_fix_anchor_gaps(interior):
     """Return error strings for a tiny-fix anchor interior violating the Q90 contract."""
     gaps = []
     occurrences = interior.count(PLANNER_CLAUSE)
-    if occurrences != 1:
-        gaps.append(f"planner handoff clause occurs {occurrences} times, not exactly once")
+    if occurrences:
+        gaps.append(f"retired planner handoff clause occurs {occurrences} times")
     if PLANNER_UNINSTALLED_MARKER in interior:
         gaps.append("interior still carries the uninstalled Planner marker")
     for token in TINY_FIX_PREFIX_TOKENS:
@@ -78,8 +78,6 @@ def synthetic_tiny_fix_interior():
     return (
         "Tiny-fix bullet "
         + " ".join(TINY_FIX_PREFIX_TOKENS)
-        + " "
-        + PLANNER_CLAUSE
     )
 
 
@@ -240,7 +238,7 @@ ROUTING_GUARD_SOURCE="$WORKSPACE/global-config/plugins/systematic-routing-guard.
 ROUTER_SKILLS_SOURCE="$WORKSPACE/global-config/skills"
 AGENTS_SOURCE="$WORKSPACE/global-config/AGENTS.md"
 FAIL_MESSAGES=()
-ANCHOR_FILES=("$WORKFLOW" "$ROUTING_GUARD_SOURCE" "$ROUTER_SKILLS_SOURCE/workflow-odd-secure/SKILL.md" "$ROUTER_SKILLS_SOURCE/workflow-systematic/SKILL.md" "$WORKSPACE/global-config/prompts/gentle-orchestrator/overlay.md" "$AGENTS_SOURCE")
+ANCHOR_FILES=("$WORKFLOW" "$ROUTING_GUARD_SOURCE" "$ROUTER_SKILLS_SOURCE/workflow-odd-secure/SKILL.md" "$WORKSPACE/global-config/prompts/gentle-orchestrator/overlay.md" "$AGENTS_SOURCE")
 fail() {{ FAIL_MESSAGES+=("$1"); printf 'FAIL %s\\n' "$1"; }}
 {extract_function("anchor_block_body")}
 {extract_function("anchor_has")}
@@ -283,11 +281,11 @@ class RealTinyFixAnchor(unittest.TestCase):
     def test_anchor_interior_is_extracted_and_substantive(self):
         self.assertGreater(len(self.interior.strip()), 500, "tiny-fix anchor interior is suspiciously small")
 
-    def test_planner_handoff_clause_appears_exactly_once(self):
+    def test_retired_planner_handoff_clause_is_absent(self):
         self.assertEqual(
             self.interior.count(PLANNER_CLAUSE),
-            1,
-            "the owner-exact Planner handoff clause must appear exactly once inside the anchor",
+            0,
+            "the retired Planner handoff clause must not appear inside the lean anchor",
         )
 
     def test_uninstalled_planner_marker_is_absent_from_the_anchor(self):
@@ -307,23 +305,20 @@ class AnchorPositiveControl(unittest.TestCase):
     def test_synthetic_interior_passes(self):
         self.assertEqual(tiny_fix_anchor_gaps(synthetic_tiny_fix_interior()), [])
 
-    def test_removed_planner_clause_is_reported(self):
-        damaged = synthetic_tiny_fix_interior().replace(PLANNER_CLAUSE, "", 1)
-        gaps = tiny_fix_anchor_gaps(damaged)
-        self.assertIn("planner handoff clause occurs 0 times, not exactly once", gaps)
-
-    def test_duplicate_planner_clause_is_reported(self):
+    def test_planted_planner_clause_is_reported(self):
         damaged = synthetic_tiny_fix_interior() + " " + PLANNER_CLAUSE
         gaps = tiny_fix_anchor_gaps(damaged)
-        self.assertIn("planner handoff clause occurs 2 times, not exactly once", gaps)
+        self.assertIn("retired planner handoff clause occurs 1 times", gaps)
+
+    def test_duplicate_planner_clause_is_reported(self):
+        damaged = synthetic_tiny_fix_interior() + " " + PLANNER_CLAUSE + " " + PLANNER_CLAUSE
+        gaps = tiny_fix_anchor_gaps(damaged)
+        self.assertIn("retired planner handoff clause occurs 2 times", gaps)
 
     def test_restored_uninstalled_marker_is_reported(self):
-        damaged = synthetic_tiny_fix_interior().replace(
-            PLANNER_CLAUSE, PLANNER_UNINSTALLED_MARKER, 1
-        )
+        damaged = synthetic_tiny_fix_interior() + " " + PLANNER_UNINSTALLED_MARKER
         gaps = tiny_fix_anchor_gaps(damaged)
         self.assertIn("interior still carries the uninstalled Planner marker", gaps)
-        self.assertIn("planner handoff clause occurs 0 times, not exactly once", gaps)
 
     def test_damaged_prefix_token_is_reported(self):
         for token in TINY_FIX_PREFIX_TOKENS:

@@ -88,7 +88,7 @@ A new project must be registered with the secure host control plane before ordin
   5. prepares local Git when needed: `git init -b main`, missing user identity, and an `origin` only when the corresponding GitHub repo already exists.
 - Registration is idempotent; re-running an already registered root should report registered/skipped state rather than duplicate entries.
 - **Never infer remote creation.** `--create-remote`, public/private visibility, and an initial push require explicit user intent. Without that intent, use the local/bootstrap registration path only.
-- The tool returns restart next steps for `sandbox-broker.service` and `secure-opencode.service`. The orchestrator has no host Bash/systemctl authority: present those Fish-compatible commands to the user unless a separately reviewed fixed restart tool exists. `openchamber-secure` does not need a restart for registration.
+- The tool returns restart next steps for `sandbox-broker.service` and `secure-opencode-v2.service`. The orchestrator has no host Bash/systemctl authority: present those Fish-compatible commands to the user unless a separately reviewed fixed restart tool exists. `openchamber-secure` does not need a restart for registration.
 - Treat registration as **pending activation** until the required services have restarted. After restart, re-check the project through the normal secure runtime before beginning project work.
 - Invoking this already-reviewed fixed tool is an approval-gated bootstrap action and does not itself start native review. Editing the tool implementation or its control files by hand is a global-tooling change and must follow the normal source → native RDD review checkpoint (when enabled) → verified mirror route.
 

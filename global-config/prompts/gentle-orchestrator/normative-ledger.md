@@ -2,9 +2,9 @@
 
 Scope: every sentence in the CURRENT prompt (`global-config/opencode.json` →
 `agent["gentle-orchestrator"].prompt`, sha256
-`1ca9844b4692d106554e2b7160e3df7804fb3087bb16c99c0b83ec9902bf2196`, 425 lines)
+`e257fd150b774ae78733476136a5518c61a2084d11debdb22d2028363002fe31`, 439 lines)
 containing MUST, NEVER, ALWAYS (case-insensitive, word boundary) or "hard rule".
-79 candidate sentences: **53 kept, 1 split, 10 superseded-by-base, 15
+83 candidate sentences: **55 kept, 1 split, 10 superseded-by-base, 17
 removed-by-design; zero unclassified.**
 
 Rows 1-72 were extracted from the pre-T3a1 prompt (sha256
@@ -13,7 +13,7 @@ their source line numbers are extraction-time references. Rows 73-76 classify
 the T3a1 fixed-host-tool clauses and cite `T3a1` as their source. Row 77
 classifies the Q98 coordinator-selection sentence and cites `Q98` as its source.
 Row 78 classifies the Q154 single-owning-PM sentence and cites `Q154` as its
-source. Row 79 classifies the Q165 orchestrator reporting sentence and cites `Q165` as its source.
+source. Row 79 classifies the Q165 orchestrator reporting sentence and cites `Q165` as its source. Rows 80 and 81 classify the Q185 owner-reporting and Simplified Technical English sentences and cite Q185 as their source. Rows 82 and 83 classify the Q182 lean-route sentences and cite Q182 as their source; Q182 also reclassifies rows 77 and 78 as `removed-by-design`.
 
 Recount method: a candidate is one numbered row below; the classification
 tally counts each row's `Classification` cell. Row 77 is a candidate because the
@@ -22,7 +22,13 @@ Q98 sentence contains `never`; its content survives in
 the single-owning-PM sentence contains `never`; its content survives in
 `overlay:user:secure-odd-protocol`, so it is `kept`. Row 79 is a candidate because
 the Q165 reporting sentence contains `never` and `always`; its content survives in
-`overlay:user:host-tools-relay`, so it is `kept`. The 79/53 counts are tallied
+`overlay:user:host-tools-relay`, so it is `kept`. Row 80 is a candidate because the
+quiet-reporting sentence contains only and no; its content survives in
+`overlay:user:ste-quiet`, so it is `kept`. Row 81 is a candidate because the STE
+sentence contains no; its content survives in `overlay:user:ste-quiet`, so it is
+`kept`. Row 82 is a candidate because the lean-route sentence contains `never`; row 83 is a
+candidate because the cap sentence contains `never`; both survive in
+`overlay:user:verification-lifecycle`, so they are `kept`. The 83/55 counts are tallied
 from these rows, not predicted.
 
 Classification meanings:
@@ -108,16 +114,19 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 67 | L534 | "Never grant relay lanes to implementation workers or isolated reviewers." | kept | overlay:user:review-boundary |
 | 68 | L534 | "Never use fallback session replay for either set because replay bypasses Task prompt injection." | kept | overlay:user:review-boundary |
 | 69 | L540 | "Always launch the three baseline reviewers (correctness, testing, project standards) and any candidate-specific reviewers selected by screening in the same independent wave." | kept | overlay:user:review-boundary |
-| 70 | L75 | "Until the deterministic host tool lands, mirror readback and tracker/mirror hash duties are suspended; the PM anchor uses only readable line count, last-line text, and feature-branch HEAD SHA, without claiming committed tracker-content equality." | kept | overlay:user:secure-odd-protocol + docs/specs/pm-handoff.md |
-| 71 | L197 | "`ce:review` substitutes for the post-code check and is never an extra cycle." | kept | overlay:user:advisory-lifecycle |
-| 72 | L197 | "Any human override is recorded separately; metadata or a new task ID never silently resets the counter." | kept | overlay:user:advisory-lifecycle |
+| 70 | L75 | "Until the deterministic host tool lands, mirror readback and tracker/mirror hash duties are suspended; the PM anchor uses only readable line count, last-line text, and feature-branch HEAD SHA, without claiming committed tracker-content equality." | kept | overlay:user:secure-odd-protocol (writer-reported anchor, Q182) |
+| 71 | L197 | "`ce:review` substitutes for the post-code check and is never an extra cycle." | kept | overlay:user:verification-lifecycle |
+| 72 | L197 | "Any human override is recorded separately; metadata or a new task ID never silently resets the counter." | kept | overlay:user:verification-lifecycle |
 | 73 | T3a1 | "The orchestrator may draft plan documents through the ask-gated `host_plan_write` fixed tool; plan documents only, never code or configuration." | kept | overlay:user:host-tools-relay |
 | 74 | T3a1 | "It may run narrowly defined, pre-registered tests through the allow-gated `host_test_run` fixed tool; never arbitrary caller argv, pipes, redirects, or shell." | kept | overlay:user:host-tools-relay |
 | 75 | T3a1 | "These are fixed control-plane exceptions, not generic shell, edit/write, or sandbox mutation authority, and a failed or unavailable test run is evidence, never permission to widen authority." | kept | overlay:user:host-tools-relay |
 | 76 | T3a1 | "`host_test_run` is not implemented in the current surface and remains inert until the host tool ships; it never grants authority today." | kept | overlay:user:host-tools-relay |
-| 77 | Q98 | "Coordinator selection is automatic: dispatch substantial ODD units to `pm-odd` and substantial Systematic units to `pm-systematic`; tiny fixes stay direct delegated-writer dispatches with no PM, and read-only requests start no coordinator; select by task class and the existing substantial-work test, never by whether the user asks for a PM." | kept | overlay:user:workflow-routing |
-| 78 | Q154 | "The master never starts a second PM for the same change; follow-up work and corrections go to the owning PM session." | kept | overlay:user:secure-odd-protocol |
+| 78 | Q154 | "The master never starts a second PM for the same change; follow-up work and corrections go to the owning PM session." | removed-by-design | removed: Q182 retires the PM layer; fix cycles go to the same writer (overlay:user:secure-odd-protocol lean route) |
 | 79 | Q165 | "A result or question left only in chat never reaches the coordinator, so always send `worker_done`, even when the owner is also told in chat; never invent or guess the identifiers, and when a turn has no Orca dispatch preamble do not call `host_orca_report`." | kept | overlay:user:host-tools-relay |
+| 80 | Q185 | "Report to the owner only when the owner must decide or act, or when work is complete or blocked. Send no progress update, delegation notice or answered-question notice; put them in the end summary." | kept | overlay:user:ste-quiet |
+| 81 | Q185 | "Write owner text and agent-to-agent text in ASD-STE100 Simplified Technical English. This block overrides persona language and tone for reply text and for text between agents." | kept | overlay:user:ste-quiet |
+| 82 | Q182 | "Never dispatch an advice or planning seat for a unit." | kept | overlay:user:verification-lifecycle |
+| 83 | Q182 | "Any human override is recorded separately; metadata or a new task ID never silently resets the counter, and a revised plan never resets the cap." | kept | overlay:user:verification-lifecycle |
 
 ## Structural coupling note
 

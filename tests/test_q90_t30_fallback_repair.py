@@ -20,7 +20,6 @@ FALLBACK_PATH = REPO / "global-config" / "rate-limit-fallback.json"
 SYSTEMATIC_PATH = REPO / "global-config" / "systematic.jsonc"
 
 HAIKU = "claude-agent/haiku"
-LONGCAT = "opencode-go/longcat-2.5"
 HY4 = "opencode-go/hy4"
 RETIRED_MIMO = "opencode-go/mimo-v2.6-flash"
 MUSE = "opencode-go/muse-spark-1.3-contributor"
@@ -28,7 +27,16 @@ MINIMAX_M31 = "opencode-go/minimax-m3.1-flash"
 SOL = "openai/gpt-6.2-sol"
 ASTRA = "openai/gpt-6.2-astra"
 # opencode-go/claude-haiku-5-5 left every seat on 2026-11-20 (routine verifier -> claude-agent/haiku).
-REMOVED_SOURCES = ("opencode-go/minimax-m3", "opencode-go/claude-haiku-5-5")
+# Q182 U5 removed the 13 advisor seats, leaving longcat-2.5, qwen3.8-flash and ling-3.1-flash unused.
+# Q182 U6 retired gentle-ai-verify-routine, leaving claude-agent/haiku unused.
+REMOVED_SOURCES = (
+    "opencode-go/minimax-m3",
+    "opencode-go/claude-haiku-5-5",
+    "opencode-go/longcat-2.5",
+    "opencode-go/qwen3.8-flash",
+    "opencode-go/ling-3.1-flash",
+    "claude-agent/haiku",
+)
 VALIDATOR_SEATS = ("review-validator", "asi-review-validator")
 SHARED_CHAIN = [
     {
@@ -116,9 +124,8 @@ class LiveSources(unittest.TestCase):
         exact = self.fallback["fallbackModels"]
         remaining = [stale for stale in REMOVED_SOURCES if stale in exact]
         self.assertEqual(remaining, [])
-        self.assertEqual(exact.get(HAIKU), SHARED_CHAIN)
+        self.assertNotIn(HAIKU, exact)
         self.assertEqual(exact.get(MUSE), SHARED_CHAIN)
-        self.assertEqual(exact.get(LONGCAT), SHARED_CHAIN)
         self.assertEqual(exact.get(HY4), SHARED_CHAIN)
         self.assertEqual(exact.get(MINIMAX_M31), SHARED_CHAIN)
         self.assertNotIn(RETIRED_MIMO, exact)
@@ -130,14 +137,12 @@ class LiveSources(unittest.TestCase):
         for seat in VALIDATOR_SEATS:
             self.assertIn(seat, self.fallback["excludeAgents"])
 
-    def test_haiku_assignment_is_the_routine_verifier_seat_only(self):
+    def test_haiku_has_no_active_assignment(self):
         roles = active_assignments(self.config, self.systematic)
-        self.assertEqual(
-            [role for role in roles[HAIKU] if role.startswith("opencode:")],
-            ["opencode:gentle-ai-verify-routine"])
+        self.assertNotIn(HAIKU, roles)
 
-    def test_extracted_fallback_helpers_accept_haiku(self):
-        self.assertEqual(fallback_helper_results(self.fallback, [HAIKU]), ["OK"])
+    def test_extracted_fallback_helpers_accept_hy4(self):
+        self.assertEqual(fallback_helper_results(self.fallback, [HY4]), ["OK"])
 
 
 class DetectorControls(unittest.TestCase):
@@ -153,13 +158,13 @@ class DetectorControls(unittest.TestCase):
             fallback if fallback is not None else self.fallback,
             self.systematic)
 
-    def test_missing_haiku_policy_reproduces_owner_diagnostic(self):
+    def test_missing_hy4_policy_reproduces_owner_diagnostic(self):
         fallback = copy.deepcopy(self.fallback)
-        fallback["fallbackModels"].pop(HAIKU, None)
+        fallback["fallbackModels"].pop(HY4, None)
         self.assertIn(
             "FALLBACK_ACTIVE_MODEL_NO_EXACT_POLICY: "
-            "claude-agent/haiku; "
-            "roles=opencode:gentle-ai-verify-routine",
+            "opencode-go/hy4; "
+            "roles=opencode:review-validator,opencode:asi-review-validator",
             self.failures(fallback=fallback))
 
     def test_injected_active_model_rejected_then_accepted_with_policy(self):

@@ -9,12 +9,10 @@ REPO = Path(__file__).resolve().parent.parent
 CHECKER = REPO / "verify" / "checkers" / "check-prompt-references.py"
 MODULE = REPO / "verify" / "55b-section-3b-prompt-references.sh"
 REQUIRED_SKILLS = (
-    "pm-handoff",
     "work-unit-commits",
     "chained-pr",
     "workflow-route",
     "workflow-odd-secure",
-    "workflow-systematic",
 )
 
 
@@ -81,34 +79,34 @@ class PromptReferenceChecker(unittest.TestCase):
         self.assertIn(str(self.fixture.skills / missing / "SKILL.md"), proc.stdout)
 
     def test_frontmatter_name_must_match_directory_name(self):
-        self.fixture.add_skill("pm-handoff", "different-name")
+        self.fixture.add_skill("workflow-route", "different-name")
         proc = self.fixture.run()
         self.assertTrue(proc.stdout.startswith("error\t"), proc.stdout)
-        self.assertIn("pm-handoff", proc.stdout)
+        self.assertIn("workflow-route", proc.stdout)
         self.assertIn("frontmatter", proc.stdout)
 
     def test_unterminated_frontmatter_is_rejected(self):
-        skill_path = self.fixture.skills / "pm-handoff" / "SKILL.md"
-        skill_path.write_text("---\nname: pm-handoff\n")
+        skill_path = self.fixture.skills / "workflow-route" / "SKILL.md"
+        skill_path.write_text("---\nname: workflow-route\n")
 
         proc = self.fixture.run()
 
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertTrue(proc.stdout.startswith("error\t"), proc.stdout)
-        self.assertIn("pm-handoff", proc.stdout)
+        self.assertIn("workflow-route", proc.stdout)
         self.assertIn(str(skill_path), proc.stdout)
         self.assertIn("unterminated frontmatter", proc.stdout)
         self.assertNotIn("ok\t", proc.stdout)
 
     def test_skill_markdown_symlink_is_not_a_regular_file(self):
         target = self.fixture.root / "outside.md"
-        target.write_text("---\nname: pm-handoff\n---\n")
-        skill_md = self.fixture.skills / "pm-handoff" / "SKILL.md"
+        target.write_text("---\nname: workflow-route\n---\n")
+        skill_md = self.fixture.skills / "workflow-route" / "SKILL.md"
         skill_md.unlink()
         skill_md.symlink_to(target)
         proc = self.fixture.run()
         self.assertTrue(proc.stdout.startswith("error\t"), proc.stdout)
-        self.assertIn("pm-handoff", proc.stdout)
+        self.assertIn("workflow-route", proc.stdout)
         self.assertIn("not a regular file", proc.stdout)
 
     def test_unresolvable_probe_is_rejected(self):
@@ -120,10 +118,10 @@ class PromptReferenceChecker(unittest.TestCase):
     def test_foreign_repo_contents_do_not_affect_resolution(self):
         docs = self.fixture.foreign / "docs" / "specs"
         docs.mkdir(parents=True)
-        (docs / "pm-handoff.md").write_text("conflicting specification")
-        conflicting = self.fixture.foreign / "skills" / "pm-handoff"
+        (docs / "workflow-route.md").write_text("conflicting specification")
+        conflicting = self.fixture.foreign / "skills" / "workflow-route"
         conflicting.mkdir(parents=True)
-        (conflicting / "SKILL.md").write_text("---\nname: pm-handoff\n---\n")
+        (conflicting / "SKILL.md").write_text("---\nname: workflow-route\n---\n")
         proc = self.fixture.run()
         self.assertTrue(proc.stdout.startswith("ok\t"), proc.stdout)
         self.assertIn(str(self.fixture.skills), proc.stdout)

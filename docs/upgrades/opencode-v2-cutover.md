@@ -1,12 +1,14 @@
+> V1 retired 28/11/26; this document is historical. All steps below are historical.
+
 # OpenCode V2 cutover runbook (queue Q46)
 
-V2 runs beside V1 as a parallel stack: its own binary, port (4097), data, config root and units. V1 is never edited. Cutover and
-rollback are therefore service switches, not file edits. The stack itself is specified in
+V2 runs beside V1 as a parallel stack: its own binary, port (4097), data, config root and units. V1 is retired and must never be
+started again, so rollback now restores the last known-good V2 source instead of switching services. The stack itself is specified in
 `~/agent-sandbox-integration/docs/upgrades/opencode-v2.md` (V0-V7, the nine manual gates, "Cutover") and installed with its
 `docs/upgrades/opencode-v2-install-checklist.md`. This runbook sequences the workflow-repo side and says what is automated.
 
 **Status 2026-11-01:** the cutover has been executed. OpenCode V2 2.2.5 runs as the live stack on
-port 4097 under `secure-opencode-v2.service`, V1 is kept as rollback, and the V1 history is in V2
+port 4097 under `secure-opencode-v2.service`, V1 is retired and must never be started again, and the V1 history is in V2
 (`HANDOFF.md`, "Done"). The operating guide for the live install is
 [`opencode-v2-operations.md`](opencode-v2-operations.md); this document stays the one-time cutover
 record, and its steps are history. What remains open is in `HANDOFF.md` ("Not done").
@@ -54,17 +56,17 @@ regenerated, and a single file qualifies: the units. The V2 config root is regen
    In V2 mode the verifier derives `WORKSPACE` from the directory containing `verify-workflow.sh` (this script checkout), while `AGENTS.md` and the section-9 runtime config come from `V2_CONFIG_ROOT`. Set `WORKFLOW_VERIFY_WORKSPACE` to override the workspace; `WORKFLOW_VERIFY_AGENTS_FILE` and `WORKFLOW_VERIFY_RUNTIME_CONFIG_FILE` override those files. The `WORKFLOW_VERIFY_V2_*` variables override the V2 root, server, and related V2 locations. Section 9's runtime-agent checker is skipped in V2 mode with the named `SKIPPED (V2: SECTION_9_RUNTIME_AGENT_CHECKER_NOT_RUN ...)` line because its V1 identity-keyed sweeps reject the `-astra` aliases and Systematic access mirrors materialised by `derive-v2-config.py`, while erasing entries could hide identity-keyed grants. The standalone V2 runtime invariants still run, and the verifier reports `VERIFICATION_INCOMPLETE` rather than all-passed; the V2 runtime-agent sweep is deferred to Q130. `python3 scripts/opencode-v2-preflight.py --stack` additionally checks config parity, units, rejected registrations, and the stack. The live `--behavioral` run is the acceptance gate; do not treat offline checks as a substitute.
 7. **Manual gates (owner, with the broker).** The preflight lists them as MANUAL and never marks them passed: host read routing and mutation blocking; lazy worker activation; `sandbox_edit` mode preserved; `sandbox_apply` approval with the full preview; a `host_git_commit` approval; native review end to end; Code Mode cannot bypass approval (re-test after the `codemode: false` change); no `~/.claude` content visible; the approval prompt actually shows in the TUI.
    - **Attested 2026-11-08 (owner):** all nine gates were demonstrated in real work. This is the owner's attestation, not a Tier 2 check. Deployed state at the time: `main` at `d6d2d81`, `secure-opencode-v2.service` restarted 00:08 GMT, preflight with no failing check. Not covered by it: `verify-workflow.sh --behavioral` on V2.
-8. **OpenChamber.** Upgrade to a V2-compatible version and point it at port 4097. Only then retire the V1 launcher. Keep the V1 tree for rollback.
+8. **OpenChamber.** Upgrade to a V2-compatible version and point it at port 4097. Only then retire the V1 launcher. The V1 tree stays only as an archive; V1 is retired and is never started.
 
 ## Recovery
 
 | Symptom | Action |
 |---|---|
-| V2 misbehaves after the cutover | Stop V2 (`systemctl --user stop secure-opencode-v2.service opencode-perm-v2.service`), start V1 (`systemctl --user start secure-opencode.service opencode-perm.service`), run `bash verify-workflow.sh < /dev/null`. V1 files were never changed. |
+| V2 misbehaves after a deployment | V1 is retired; do not start it. In the checkout you derive from (`~/ai-workspace/workflow_optimisation-main`), `git revert` the commits that broke V2 (do not check out an older commit: the next deploy would bring them back), then `python3 scripts/derive-v2-config.py --source global-config --sandbox-repo ~/agent-sandbox-integration --target ~/.local/share/opencode-v2/config/opencode --apply`, `systemctl --user restart secure-opencode-v2.service`, and `WORKFLOW_VERIFY_OPENCODE_MAJOR=2 bash verify-workflow.sh < /dev/null` followed by `python3 scripts/opencode-v2-preflight.py --stack`. The optional startup health check (`WORKFLOW_HEALTH_CHECK_V2=1`) hashes the verifier at `~/ai-workspace/workflow_optimisation/verify-workflow.sh` (`global-config/plugins/workflow-health-check.ts:84`), not the derive checkout: if it is on, bring that checkout to the same revision before the restart, or the plugin refuses the verifier. Before changing the V2 CLI, record the exact `@opencode/cli` version from the verified working `~/.local/share/opencode-v2/prefix/package.json` in the deployment record outside the prefix; if CLI rollback is needed, use `npm install --prefix ~/.local/share/opencode-v2/prefix --save-exact --no-audit --no-fund @opencode/cli@<recorded-version>`, then restart V2 and rerun the checks above; if no known-good pin was recorded, stop and recover one from verified deployment evidence rather than guessing. |
 | A derive `--apply` made things worse | Each replaced file has a `.bak-<timestamp>` next to it in the V2 root; copy it back. Nothing was deleted. |
 | A unit file was changed by a set | `python3 scripts/changeset.py revert --journal <journal-root>/opencode-v2-units/<run>/journal.jsonl --journal-root backups/changesets --allow-root ~/.config/systemd/user`. Revert the newest journal first. A hand-edited unit is reported as `drift` and left alone. A run where every op was `already_applied` wrote nothing and has nothing to revert. |
 | The V2 database will not open after a version change | Stop the service, copy the dated backup of `opencode.db` back, reinstall the previous version exactly. The 2.2.2 to 2.2.0 downgrade left `opencode.db.pre-2.2.0-downgrade` for this. |
-| `opencode-perm` V2 mode misbehaves | Stop `opencode-perm-v2.service`. V1 mode is unchanged; the pre-change script is `~/.local/bin/opencode-perm.bak-20261030T115035`. |
+| `opencode-perm` V2 mode misbehaves | Stop `opencode-perm-v2.service`. V1 mode is retired and must not be started; the pre-change script is `~/.local/bin/opencode-perm.bak-20261030T115035`. |
 | Tool registrations rejected again after a version bump | Pin back to the last exact version that passed. |
 
 ## Not covered here

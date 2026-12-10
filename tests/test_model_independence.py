@@ -74,11 +74,11 @@ def assert_task_target_allowed(test_case, targets, target):
 
 def configured_writers(config):
     helpers = HELPERS_PATH.read_text(encoding="utf-8")
-    match = re.search(r"const ODD_SPECIALIST_WRITERS: readonly string\[\] = \[\.\.\.SPECIALIST_WRITERS,\s*([^\]]+)\]", helpers)
+    match = re.search(r"const ODD_SPECIALIST_WRITERS: readonly string\[\] = \[\.\.\.SPECIALIST_WRITERS(?:,\s*([^\]]*))?\]", helpers)
     if match:
         specialist = re.search(r"const SPECIALIST_WRITERS: readonly string\[\] = \[([^\]]+)\]", helpers)
         names = re.findall(r'"([a-z0-9-]+)"', specialist.group(1))
-        names.extend(re.findall(r'"([a-z0-9-]+)"', match.group(1)))
+        names.extend(re.findall(r'"([a-z0-9-]+)"', match.group(1) or ""))
         return names
     raise AssertionError("ODD_SPECIALIST_WRITERS definition was not found")
 
@@ -116,16 +116,8 @@ class ModelIndependence(unittest.TestCase):
         targets = self.agents["gentle-orchestrator"]["permission"]["task"]
         assert_task_target_allowed(self, targets, "general")
         assert_task_target_allowed(self, targets, "gentle-ai-worker-local")
-        # Absence is insufficient here: the orchestrator wildcard is "ask", so only an explicit deny keeps the cloud worker out of its tiny-fix route.
-        self.assertEqual(targets.get("gentle-ai-worker"), "deny")
-
-    def test_pm_dispatched_writer_is_independent_from_pm(self):
-        assert_independent(
-            self,
-            self.agents["odd-apply"]["model"],
-            self.agents["pm-odd"]["model"],
-        )
-        self.assertEqual(self.agents["pm-odd"]["permission"]["task"].get("odd-apply"), "allow")
+        # Q182 U1b (A5): the orchestrator dispatches the cloud writer directly; an explicit allow, not the "ask" wildcard.
+        self.assertEqual(targets.get("gentle-ai-worker"), "allow")
 
     def test_every_odd_writer_is_in_the_coverage_inventory(self):
         expected = {
@@ -141,7 +133,6 @@ class ModelIndependence(unittest.TestCase):
             "design-iterator",
             "gentle-ai-worker",
             "gentle-ai-worker-local",
-            "odd-apply",
         }
         self.assertEqual(set(configured_writers(self.config)), expected)
 

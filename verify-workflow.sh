@@ -16,16 +16,16 @@
 #     reviewed user-owned sources after a timestamped backup; unknown future
 #     top-level OpenCode keys and allowlisted auto-updated plugin version pins
 #     are preserved, while the fallback policy remains fixed
-#   - the TUI plugin discovery surface is preserved and recovered after backup;
-#     shared package refs are synchronized to the auto-updated opencode.json pins
+#   - the reviewed V2 plugin set is mirrored into the runtime config root;
+#     shared package refs stay pinned to the reviewed opencode.json source
 #   - the gentle-ai skill registry refresh succeeds
 #   - reviewed workflow plugins are mirrored into ~/.config/opencode/plugins
 #   - the Astra alias plugin is mirrored and dynamically exposes non-writing
 #     Sol roles as per-session `-astra` upgrades without freezing plugin prompts
 #   - orphaned opencode-plugin-auto-update locks are safely self-repaired when
 #     their recorded PID is no longer running
-#   - the reviewed local auto-update build remains authoritative in both
-#     opencode.json and tui.json and is never replaced by its stale npm package
+#   - the reviewed local auto-update build remains authoritative in
+#     opencode.json and is never replaced by its stale npm package
 #   - workflow-health-check.ts pins this exact script digest and suppresses
 #     recursive health checks during OpenCode runtime probes
 #   - WORKFLOW.md / requirements / AGENTS.md remain mutually consistent
@@ -86,40 +86,40 @@ set -uo pipefail
 
 # BEGIN VERIFY_MODULES
 VERIFY_MODULES=(
-  "10-env.sh c386f045b23c8b45f77340ea4c8066fbf181fa4374a2ea0a7be8bbfcfbfe3033"
-  "20-helpers.sh fe168fd43faa3cb142ccce26ed314007912b72f91238696b8d5662d6c3775380"
-  "21-opencode-major.sh f91b4602f3031861c67f3ba8fc50ebf7695cbf94bff421833e666673df4e3f45"
-  "30-recover-config.sh 06ea961f96bdd75494477774d1d951b0099039a98ad1bafb21f109307e4babea"
-  "31-recover-skills-agents.sh d134cfda58790ab55694603f4ac2f7c80d653ba541b9cbf1520c765b19ac02e9"
-  "32-recover-systematic.sh 6e218d4f6ff59bd3875665c9c8cc71f20e2fdb08298cdc3cb935739bd700793e"
+  "10-env.sh d0360526eeef62c38d55e7666c65e18257ad2d1658950dbea343d9742a4b06b3"
+  "20-helpers.sh abf92af7648ef3c62dc2ad98158053bfca2b29990b761c6ff49262f9aa79c617"
+  "21-opencode-major.sh c904c221e4536a6d2346eef12b8c41a8ccd0302445055f7f0fd3d943601f817f"
+  "30-recover-config.sh 50eb3f5592291f08c3121b56cebb572aaa8661c00390e152763ff02a837dd2f7"
   "40-temp-and-routing.sh 8516dec379a9c711ff398d2e6117e3d4df93d49cb02c126419999752f9db65d8"
   "41-checker-systematic.sh d2b24934715d00f7d56fc86402bc20554bd9665b18f43c613ea19c402ad3dd14"
   "42-checker-runtime-agents.sh e3ab3706ce136917b46df9bc73a338dc00e4e0aaf809bf834ef8ac6e5ba4a8be"
-  "50-section-0-recover.sh 75bbc6d3f0d771822b6ad14d73b42346f6eeab102a14addff6e12ce7477e7ee6"
+  "50-section-0-recover.sh ff22ea144e85fa2161ae78bab667fd76a1ee106b0ff1e39a28ce5e221b42215f"
   "51-section-1-gentle-ai.sh 6f125ca157c9b14033749cb4f68c989551230a5d22f5f4a2d1d538704924c7f5"
-  "52-section-2-systematic-install.sh 0e28347f1bf988336beb31012c6fa1816dfb43e9561d266858575a84df1e96eb"
-  "53-section-2b-magic-context.sh 1f6b26b6f947977452c31f98bc75edb46f226108e918880520e9f1e0568f7070"
-  "54-section-2c-package-integrity.sh 13e85a3e148e396604f0c525830fb5ae7a80291e3c349488f60f68a5647ea165"
-  "55-section-3-skills.sh 9d7ff4416ae7a1c8565258a60e1b3e284217e02063daa8a3b35973f54854933f"
+  "52-section-2-systematic-install.sh e77d591c848140f313d6cd1ae03697a52a21c7fcd51c99fcdf84903599703858"
+  "53-section-2b-magic-context.sh 935a9d8b0b131e78814fd5c8d6d9c8770fbc9487f41993007321a25fe3541691"
+  "55-section-3-skills.sh a0fedd41a62d8ddbedc81fb11430c3bf57b69d980e28640b68ba2b75597d247a"
   "55b-section-3b-prompt-references.sh d65fec7399283d3b95ee0bb03b4945359da73950f0133f158dfe6740a80fc487"
-  "56-section-4-5-agents-registry.sh 2b66b463ddd9942fba8c065fa7e94689217add64a39a717f62547424d68951f8"
-  "57-section-6-plugin-mirrors.sh 6ab7ac4f6062ff3d01c7a0ec3f5e65c68d6980abbdfa285111279192ab1df4c5"
+  "56-section-4-5-agents-registry.sh ccab683ef87f3ccd0fefc3f0933cdfebce702f0f55e1b398c5a19e46e9f7e56e"
+  "57-section-6-plugin-mirrors.sh 7ef6e536eae9c58a338dffaf57c049fada267240ffffb23bb15fed423c17310d"
   "57b-section-6b-tool-decisions.sh 793aa16c003fc93d36166158ea92e6a50940042b234137b153f9639445d568b0"
-  "58-section-7-recipe.sh fda484835c797a698579e7026153551c44424c9f7ba9aaad46cd376f56d7b7c8"
-  "59-section-8-9-config-runtime.sh 56028b26aa2fc51be73be255e45979f76d7510c76e6ce0911d2b2a7b49a7cbbd"
-  "60-section-9a-9b-secure-service.sh 4d6526fefddb88b8a3593809f05443c9b6bdeb1c2ba0575cf783fe9296a3f76f"
+  "58-section-7-recipe.sh 08e1cab0c5eee2a22f347759b330e30837d290721df9af5748517ee1a6e2df50"
+  "59-section-8-9-config-runtime.sh db02a58502c964d5b96780d1c28de49d7e14ede55b56b44ba971b05deb35f02c"
+  "60-section-9a-9b-secure-service.sh 5477749994b18573620191eeef79f90d856e16174e527c20bdcc7380a2f8ea64"
   "61-section-10-behavioural.sh 24a31e750fcbfeaea7e18e6801a14547e596910103ecd1ca7d16db9b9425d134"
   "61b-section-10b-claude-overlay.sh c1e23f35336d55dd1cb3e6c211c8c78e67243a4fa849ac6814903211799ec3cb"
-  "62-section-11-summary.sh 4b3a5cb0025366ebdd51135efe3cb811dfe2597b4b31427e37c995480f0c09af"
+  "62-section-11-summary.sh 2ef8566d73e15964e6f250084fcb791f50ac2c7e33ff20d40cc42fdf4672ab6d"
+  "checkers/check-engram-v2.cjs 5780405f2c9353476de2b2b0c62ed3a70b776eb4d6603599588ac0a844e74aa4"
   "checkers/check-parallel-dispatch.py d970c748791710131a667b6cc1cd08ea280494c021d9b2bde520b1620208447e"
-  "checkers/check-prompt-references.py ebfe25eb218176d005556a79fdbabed74cf5d6f5e18869329c9c481fc0f79ef0"
-  "checkers/check-runtime-agents.cjs 254791dc22d5c1ec43b66ecd4deebd3b9d4384fb8ef11293220b6e7c3a20c24b"
+  "checkers/check-prompt-references.py 42171a0e2859e216c85e3efdb30c3e8553838bf75074cad8ae9421d34f13dce1"
+  "checkers/check-q182-v2.cjs 8f79441f0b8e83c026f21a8b75c6f24e991dfe3385acc31fa3ceae13aa6b46d7"
+  "checkers/check-runtime-agents.cjs c3107b609f44a021a2b04856dead7d8cd795b8263f633fde493bdddf2ead3986"
+  "checkers/check-stage-review-v2.cjs b02baa701b3d7498d2d816cadf79f6b999c397422ac67b3c5a4a737f2e2a56a7"
   "checkers/check-systematic-resolution.cjs ec8997e05b9b5cc390529abc62bb7608e11cf8885155ef7ea0606ac47bd16499"
   "checkers/oc-probe.sh e5b2ba64cad39b90ef5702dfb00c527bd67a275799b9f5542c5c9f25af117301"
-  "checkers/recover-cli-config.py 5dc9e7af0c465f3ba237ba14c03a7b5b702f0e613445828b617189e56e05295f"
-  "checkers/routing-canonical.md 2da6e80c476ee3f910611cdd57d68a22aeb1ed8c96c8eafcb8be72bd16467c97"
+  "checkers/routing-canonical.md 29ec1dc51e3e75885b0b1511cd9ea8fc1b9b5c1e3117d663a3ca5c2a623f8e6b"
   "checkers/sandbox-tool-decisions.py f41c7462f36aee16235fbb9d6d3921e77f669218aacfbf91948067941d180732"
   "checkers/v2-agents-shim.cjs 93e716e96f9cc7cdcfaa73ecf7e64bed42bbbab70a04240b6433108353cf11e6"
+  "checkers/v2-codegraph-grant-check.py 48988a33851707194e483eddada5f4973cb2defee47a4fdce4346535c5f3a1f7"
   "checkers/v2-config-check.py d1b3df3161a7b9b18f21d42610dcabff6951886d171ebc5caccadd39aebd79ae"
   "checkers/v2-github-mcp-check.py fa24359ddfcf24c21d52f4cfc2948a5813167116fb2574cc98b82f2edce9d386"
   "checkers/v2-plugin-resolve.py 5792db1b5ddf8b3bc72f03546d2046946a6b3a6404843aafa52d2e51cd4a0bbd"

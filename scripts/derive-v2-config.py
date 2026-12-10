@@ -62,6 +62,11 @@ DEFAULT_ROOT = HOME / ".local" / "share" / "opencode-v2" / "config" / "opencode"
 NAME = r"(?:@[A-Za-z0-9][\w.-]*/)?[A-Za-z0-9][\w.-]*"
 EXACT = re.compile(rf"^(?P<name>{NAME})@(?P<version>\d+\.\d+\.\d+)$")
 FORK_NAME = "opencode-rate-limit-fallback-mapped"
+# Fallback copy sources, defaulted to today's values so a run without the flags behaves as before. NEITHER is --root-path,
+# which is where the V2 root will LIVE (Q184 S0a). GENTLE_AI_SKILLS_DIR is the root whose skills/ dir gentle-ai owns; the fork
+# source holds the fork's real bytes, which the spec URI only has to name.
+GENTLE_AI_SKILLS_DIR = V1_ROOTS[0]
+RATE_LIMIT_FORK_SOURCE = HOME / ".local" / "share" / "opencode-v2" / "plugin-sources" / FORK_NAME
 COPY_FILES = ("cli.json", "AGENTS.md", "systematic.jsonc", "rate-limit-fallback.json")
 COPY_DIRS = ("prompts", "skills", "plugins", "mcp")
 # gentle-ai owns these under the V1 root; the repo intentionally does not carry their bytes.
@@ -307,42 +312,65 @@ def check_v1_paths(config):
     return warnings
 
 
-def carry_gentle_ai_skills(source_dir, live_root, staging, names=GENTLE_AI_SKILLS):
-    """-> notes, carrying gentle-ai-owned skills from the live V1 root when available.
+def carry_gentle_ai_skills(source_dir, gentle_ai_skills_dir, staging, names=GENTLE_AI_SKILLS, target_root=None):
+    """-> notes, carrying each required skill from the first place that has it.
 
     Materialize symlinks because preserved V1 links can dangle under the V2 profile,
     and the verifier removes only its known Systematic symlinks.
+
+    Fallback order, first hit wins: the repo (the source of truth), then the gentle-ai-owned dir, then - only when deriving
+    against a live V2 root - that root itself. The V2 root is a place a skill already lives, never a place to invent one from,
+    and it is the LAST resort so a skill the repo or gentle-ai owns is never shadowed by an older staged copy.
     """
-    source_dir, live_root, staging = Path(source_dir), Path(live_root), Path(staging)
+    source_dir, gentle_ai_skills_dir, staging = Path(source_dir), Path(gentle_ai_skills_dir), Path(staging)
     notes = []
     for name in names:
         repo_skill = source_dir / "skills" / name / "SKILL.md"
-        live_skill = live_root / "skills" / name
-        if repo_skill.is_file():
+        gentle_skill = gentle_ai_skills_dir / "skills" / name
+        target_skill = Path(target_root) / "skills" / name if target_root is not None else None
+        if repo_skill.is_file():  # the repo is the source of truth: its bytes win and nothing is noted
             continue
-        if (live_skill / "SKILL.md").is_file():
-            target = staging / "skills" / name
-            shutil.copytree(
-                live_skill,
-                target,
-                ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.bak*"),
-                symlinks=False,
-                dirs_exist_ok=True,
+        if (gentle_skill / "SKILL.md").is_file():
+            copy, note = gentle_skill, (
+                f"skill {name}: copied from the live V1 root ({gentle_ai_skills_dir}); gentle-ai owns it and the repo does not carry it"
             )
-            notes.append(
-                f"skill {name}: copied from the live V1 root ({live_root}); gentle-ai owns it and the repo does not carry it"
+        elif target_skill is not None and (target_skill / "SKILL.md").is_file():
+            # Materializing a V1-directed link would stage V1 bytes under a "kept from the V2 root" note: drift the repo cannot see.
+            for link in [target_skill, *sorted(target_skill.rglob("*"))]:
+                if link.is_symlink():
+                    resolved = link.resolve()
+                    if any(resolved.is_relative_to(Path(root).resolve()) for root in V1_ROOTS):
+                        raise DeriveError(
+                            f"skill {name}: symlink {link} in existing V2 root {target_root} resolves to {resolved}; "
+                            "refusing to copy V1 bytes into V2; put the skill under global-config/skills"
+                        )
+            copy, note = target_skill, (
+                f"kept skill {name} from the existing V2 root {target_root}; not in the gentle-ai skills dir, not vendored"
             )
         else:
+            tried = [str(repo_skill), str(gentle_skill / "SKILL.md")]
+            if target_skill is not None:
+                tried.append(str(target_skill / "SKILL.md"))
+            listed = "both " + " and ".join(tried) if len(tried) == 2 else ", ".join(tried[:-1]) + f" and {tried[-1]}"
             raise DeriveError(
-                f"required skill {name} is missing from both {repo_skill} and {live_skill / 'SKILL.md'}; "
+                f"required skill {name} is missing from {listed}; "
                 "install gentle-ai, or add the skill under global-config/skills"
             )
+        shutil.copytree(
+            copy,
+            staging / "skills" / name,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.bak*"),
+            symlinks=False,
+            dirs_exist_ok=True,
+        )
+        notes.append(note)
     return notes
 
 
-def resolve_file_refs(config_text, source_dir, live_root, staging):
-    """Every `{file:./x}` in the config must resolve inside the V2 root. Files missing from global-config/ but present in
-    the live V1 root are copied from there (read-only use of the V1 tree) and reported; anything else is an error."""
+def resolve_file_refs(config_text, source_dir, staging):
+    """Every `{file:./x}` in the config must resolve inside global-config/, so it lands inside the V2 root. There is no
+    fallback copy source any more (Q184 S0a): a reference the repo does not carry is an error, not something to take from
+    another root - a copy from a live tree is drift the repo cannot see."""
     notes = []
     for ref in sorted(set(re.findall(r"\{file:(\./[^}]+)\}", config_text))):
         rel = Path(ref)
@@ -350,13 +378,7 @@ def resolve_file_refs(config_text, source_dir, live_root, staging):
             raise DeriveError(f"file reference escapes the config root: {ref}")
         if (Path(source_dir) / rel).is_file():
             continue
-        live = Path(live_root) / rel
-        if live.is_file():
-            (Path(staging) / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(live, Path(staging) / rel)
-            notes.append(f"{ref} is not in global-config/; copied from the live V1 root (add it to global-config/ to keep it in the repo)")
-        else:
-            raise DeriveError(f"file reference {ref} resolves neither in global-config/ nor in {live_root}")
+        raise DeriveError(f"file reference {ref} does not resolve in {source_dir}; add it to global-config/ to keep it in the repo")
     return notes
 
 
@@ -683,23 +705,43 @@ def dump(value):
     return json.dumps(value, indent=2, ensure_ascii=False) + "\n"
 
 
-def build(source_dir, sandbox_repo, staging, root_path, live_root=None):
+def refuse_overlapping_copy_sources(staging, candidates):
+    """A source inside staging copies a half-written file onto itself; staging inside a source writes into the tree being read."""
+    staging_resolved = Path(staging).resolve()
+    for candidate in candidates:
+        resolved = Path(candidate).resolve()
+        if resolved == staging_resolved or resolved.is_relative_to(staging_resolved):
+            raise DeriveError(f"the copy source {resolved} is inside the staging tree {staging_resolved}")
+        if staging_resolved.is_relative_to(resolved):
+            raise DeriveError(f"the staging tree {staging_resolved} is inside the copy source {resolved}")
+
+
+def build(source_dir, sandbox_repo, staging, root_path, gentle_ai_skills_dir=None, target_root=None, rate_limit_fork_source=None):
+    """`root_path` is where the V2 root will LIVE (it names the fork's file:// entry); it is never a copy source.
+    `target_root` is the existing V2 root to fall back on for a skill, and is None when there is none (--out mode)."""
     source_dir, staging = Path(source_dir), Path(staging)
     # H1: the staging root and its opencode.json are checked BEFORE the source config is read, so a symlinked staging tree (or a
     # linked opencode.json inside it) cannot redirect any part of the projection, and a refusal leaves nothing half-built.
     _refuse_unsafe_root(staging)
     refuse_unsafe_destination(staging / "opencode.json")
+    gentle_ai_skills_dir = Path(GENTLE_AI_SKILLS_DIR if gentle_ai_skills_dir is None else gentle_ai_skills_dir)
+    fork_source = Path(RATE_LIMIT_FORK_SOURCE if rate_limit_fork_source is None else rate_limit_fork_source)
+    candidates = [gentle_ai_skills_dir, fork_source]
+    if target_root is not None:
+        candidates.append(Path(target_root))
+    refuse_overlapping_copy_sources(staging, candidates)
     source = json.loads((source_dir / "opencode.json").read_text(encoding="utf-8"))
-    fork_src = None
+    spec_source = None
     for spec in source.get("plugin") or []:
         if spec.startswith("file://") and spec.endswith(f"/{FORK_NAME}/index.ts"):
-            fork_src = Path(spec[len("file://"):-len("/index.ts")])
+            spec_source = Path(spec[len("file://"):-len("/index.ts")])
     vendor = staging / "vendor" / FORK_NAME
-    if fork_src is not None:
-        if not fork_src.is_dir():
-            raise DeriveError(f"the rate-limit fork is not at {fork_src}")
-        shutil.copytree(fork_src, vendor, ignore=FORK_IGNORE, dirs_exist_ok=True)
-    config, notes = derive_config(source, vendor if fork_src else None, Path(root_path) / "vendor" / FORK_NAME)
+    # The spec only *recognises* the fork. The copy source is the flag, or its default; never --root-path, never the URI.
+    if spec_source is not None:
+        if not fork_source.is_dir():
+            raise DeriveError(f"the rate-limit fork is not at {fork_source}")
+        shutil.copytree(fork_source, vendor, ignore=FORK_IGNORE, dirs_exist_ok=True)
+    config, notes = derive_config(source, vendor if spec_source else None, Path(root_path) / "vendor" / FORK_NAME)
     notes += rewrite_mcp(config, source_dir, root_path, MCP_ENV)
     notes += expose_mcp_directly(config)
     notes += mirror_agent_access(config)
@@ -718,8 +760,8 @@ def build(source_dir, sandbox_repo, staging, root_path, live_root=None):
     for name in COPY_DIRS:
         if (source_dir / name).is_dir():
             shutil.copytree(source_dir / name, staging / name, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.bak*", "__pycache__"))
-    notes += carry_gentle_ai_skills(source_dir, live_root or V1_ROOTS[0], staging)
-    notes += resolve_file_refs((source_dir / "opencode.json").read_text(encoding="utf-8"), source_dir, live_root or V1_ROOTS[0], staging)
+    notes += carry_gentle_ai_skills(source_dir, gentle_ai_skills_dir, staging, target_root=target_root)
+    notes += resolve_file_refs((source_dir / "opencode.json").read_text(encoding="utf-8"), source_dir, staging)
     return notes, warnings, len(tools)
 
 
@@ -2385,6 +2427,8 @@ def main(argv=None):
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--reviewer", action="store_true", help="derive only the six asi-review-* identities into the reviewer root (default ~/.local/share/opencode-v2-reviewer/config/opencode)")
     ap.add_argument("--root-path", help="final location of the V2 config root, used in the fork's file:// entry (default: the --target, or ~/.local/share/opencode-v2/config/opencode); ignored with --reviewer")
+    ap.add_argument("--gentle-ai-skills-dir", help="the root whose skills/ dir gentle-ai owns; a fallback copy source only (default: ~/.config/opencode)")
+    ap.add_argument("--rate-limit-fork-source", help="the directory the fork's bytes are copied from (default: ~/.local/share/opencode-v2/plugin-sources/opencode-rate-limit-fallback-mapped); the spec URI only names the entry")
     args = ap.parse_args(argv)
     if args.reviewer:
         if args.out and args.target:
@@ -2418,6 +2462,21 @@ def main(argv=None):
         ap.error("the following arguments are required: --sandbox-repo")
     if bool(args.out) == bool(args.target):
         ap.error("give exactly one of --out or --target")
+    sources = {
+        "gentle_ai_skills_dir": Path(args.gentle_ai_skills_dir) if args.gentle_ai_skills_dir else None,
+        "rate_limit_fork_source": Path(args.rate_limit_fork_source) if args.rate_limit_fork_source else None,
+    }
+    # In --out mode `build` runs in a temp dir, so its own containment check cannot see --out: check the real --out path here,
+    # before anything else, against the same copy sources `build` would use.
+    if args.out:
+        try:
+            refuse_overlapping_copy_sources(args.out, [
+                Path(GENTLE_AI_SKILLS_DIR if sources["gentle_ai_skills_dir"] is None else sources["gentle_ai_skills_dir"]),
+                Path(RATE_LIMIT_FORK_SOURCE if sources["rate_limit_fork_source"] is None else sources["rate_limit_fork_source"]),
+            ])
+        except DeriveError as err:
+            print(f"[derive-v2] refused: {err}", file=sys.stderr)
+            return 2
     # The main branch writes its OWN root (default or --root-path), so that root is not a protected root here; the V1
     # trees and the reviewer root are, in either direction, and a link into one of them must not be a way in.
     for candidate in (args.out, args.target):
@@ -2437,7 +2496,7 @@ def main(argv=None):
                 raise DeriveError(f"the --out staging tree is {args.out}: {subtree_overlap}")
             _refuse_unsafe_root(args.out)
             with tempfile.TemporaryDirectory() as tmp:
-                notes, warnings, count = build(args.source, args.sandbox_repo, tmp, args.root_path or DEFAULT_ROOT)
+                notes, warnings, count = build(args.source, args.sandbox_repo, tmp, args.root_path or DEFAULT_ROOT, **sources)
                 for line in notes:
                     print(f"[derive-v2] note: {line}")
                 for line in warnings:
@@ -2449,7 +2508,7 @@ def main(argv=None):
             # ONE preflight for the whole run: the primary tree and the computed Systematic HOME are planned together,
             # with one stamp, so a refusal on either (or on any backup path) leaves NO tree written. `build` only ever
             # writes into this temp staging tree, so the gate below still precedes every destination write.
-            notes, warnings, count = build(args.source, args.sandbox_repo, tmp, args.root_path or args.target)
+            notes, warnings, count = build(args.source, args.sandbox_repo, tmp, args.root_path or args.target, target_root=Path(args.target).resolve(), **sources)
             for line in notes:
                 print(f"[derive-v2] note: {line}")
             for line in warnings:

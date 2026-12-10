@@ -42,14 +42,10 @@ import { appendFile, copyFile, mkdir, readFile, readdir, rm, writeFile } from "n
 import { constants, existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
-import type { Plugin } from "@opencode-ai/plugin"
 import {
   ROUTE_STAGES,
   READ_ONLY_SPECIALIST_PATTERNS,
   hasTinyFixDispatchMarker,
-  isCoordinator,
-  isPmOnlyWriter,
-  pmRequiredRouteSkill,
   stageMarkerNames,
   taskWriteFile,
   type RouteStage,
@@ -71,7 +67,7 @@ interface WorkflowProfile {
 
 interface ActiveWorkflow {
   skillName: string
-  source: "systematic_skill" | "skill" | "command"
+  source: "systematic_skill" | "skill"
   specialistKinds: Set<Exclude<WorkKind, "utility" | "unknown">>
   targets: Set<string>
   activatedAt: number
@@ -225,14 +221,9 @@ const ROUTING_GATE_TOOLS = new Set([
   "host_sandbox_result_install",
 ])
 
-/** Host mutations additionally require a PM's own route adapter key. */
-const HOST_MUTATION_GATE_TOOLS = new Set(
-  [...ROUTING_GATE_TOOLS].filter((tool) => tool.startsWith("host_")),
-)
 // State root is read at each use (never fixed at import) so tests can redirect it.
 const stateRoot = (): string => process.env.SYSTEMATIC_ROUTING_GUARD_STATE_ROOT ?? homedir()
 const reportedFileLogFailures = new Set<string>()
-const reportedBindingWriteFailures = new Set<string>()
 const routingGateOffFile = (): string => join(stateRoot(), ".config/opencode/routing-guard-off")
 const routingGateLogDir = (): string => join(stateRoot(), ".local/share/opencode/logs")
 const routingGateLogFile = (): string => join(routingGateLogDir(), "routing-guard.log")
@@ -288,16 +279,9 @@ const MAX_INHERITANCE_HOPS = 3
 const ROUTING_KEY_REFRESH_INTERVAL_MS = 60 * 1000
 const ADAPTER_WORKFLOW_SKILLS = new Set([
   "workflow-odd-secure",
-  "workflow-systematic",
 ])
 const isReadOnlySpecialist = (name: string): boolean =>
   READ_ONLY_SPECIALIST_PATTERNS.some((pattern) => pattern.test(name))
-
-/** Strip a leading `systematic:` qualifier, then sanitise, so qualified and bare names agree. */
-function skillMarkerName(raw: string): string {
-  const bare = raw.trim().replace(/^systematic:/, "")
-  return bare.replace(/[^a-zA-Z0-9_-]/g, "-")
-}
 
 /** Await a write chain for at most WRITE_TIMEOUT_MS; errors are swallowed. */
 async function boxed(work: Promise<unknown>): Promise<void> {
@@ -332,50 +316,6 @@ function routingKeyFile(sessionID: string, skillName: string): string | null {
   return join(directory, `${skillName}.key`)
 }
 
-/**
- * Persist the most recently observed `chat.message` agent for a session.
- *
- * LIMITATION: `chat.message` reports the agent of one message and that value can vary per
- * message; this stores the latest observed value, not an authenticated or immutable session
- * identity. It is a guardrail input only, never an authorization fact. A missing or non-string
- * agent overwrites the previous value so a stale PM binding is not silently retained.
- */
-async function persistLatestMessageAgent(sessionID: string, agent: unknown): Promise<void> {
-  try {
-    const directory = routingKeySessionDirectory(sessionID)
-    if (!directory) return
-    await mkdir(directory, { recursive: true })
-    await writeFile(join(directory, ".agent"), typeof agent === "string" ? agent.trim() : "", "utf8")
-  } catch (error) {
-    const failureCode = error && typeof error === "object" && "code" in error
-      ? String((error as NodeJS.ErrnoException).code)
-      : "unknown"
-    const failureKey = `${sessionID}\u0000${failureCode}`
-    if (!reportedBindingWriteFailures.has(failureKey)) {
-      reportedBindingWriteFailures.add(failureKey)
-      try {
-        console.warn(
-          `[systematic-routing-guard] message-agent binding write failed (session: ${sessionID}, ${failureCode}): ${error instanceof Error ? error.message : String(error)}`,
-        )
-      } catch {
-        // Reporting a binding failure must never fail a chat message.
-      }
-    }
-  }
-}
-
-/** Read the last persisted message agent; a missing, unreadable or empty value yields null. */
-async function readLatestMessageAgent(sessionID: string): Promise<string | null> {
-  try {
-    const directory = routingKeySessionDirectory(sessionID)
-    if (!directory) return null
-    const raw = (await readFile(join(directory, ".agent"), "utf8")).trim()
-    return raw || null
-  } catch {
-    return null
-  }
-}
-
 async function hasRouteStageArtifactInAncestorChain(
   sessionID: string,
   route: string,
@@ -383,10 +323,7 @@ async function hasRouteStageArtifactInAncestorChain(
 ): Promise<boolean> {
   const visited = new Set<string>()
   let currentSessionID: string | null = sessionID
-  const markerNames = [
-    ...stageMarkerNames(route, stage.id, ROUTE_STAGES),
-    ...(stage.skillMarkers ?? []).map((skillName) => `skill-${skillName}`),
-  ]
+  const markerNames = stageMarkerNames(route, stage.id, ROUTE_STAGES)
 
   for (let depth = 0; currentSessionID && depth <= 3; depth++) {
     if (visited.has(currentSessionID)) return false
@@ -467,19 +404,6 @@ async function mintWorkflowKey(
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") return
     }
     if (hasParentMarker) {
-      const boundAgent = await readLatestMessageAgent(sessionID)
-      const requiredSkill = boundAgent ? pmRequiredRouteSkill(boundAgent) : null
-      if (requiredSkill === skillName) {
-        // A bound PM must own its adapter key even when a .parent marker exists, otherwise its
-        // own-session key requirement is unsatisfiable after a resume. The binding is the latest
-        // observed message agent, not a session identity.
-        await writeFile(
-          file,
-          JSON.stringify({ skill: skillName, minted_at: mintedAt, last_active: mintedAt, specialists }),
-          "utf8",
-        )
-        return
-      }
       await writeFile(
         join(directory, "inherited.key"),
         JSON.stringify({ inherited_from: parentSessionID, minted_at: mintedAt, last_active: mintedAt }),
@@ -564,27 +488,6 @@ async function getWorkflowKeyStatus(
   return (await walkWorkflowKeys(sessionID, requiredSkill)).status
 }
 
-/**
- * Own-directory key status only: unlike `walkWorkflowKeys`, no ancestor is consulted, so an
- * inherited or unrelated adapter key can never satisfy a PM's own-route requirement. An
- * expired key is reported as expired and is never revived by the refresh pass.
- */
-async function getOwnWorkflowKeyStatus(
-  sessionID: string,
-  requiredSkill: string,
-): Promise<WorkflowKeyStatus> {
-  const file = routingKeyFile(sessionID, requiredSkill)
-  if (!file) return "missing"
-  try {
-    const key = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>
-    if (key.skill !== requiredSkill || typeof key.minted_at !== "number") return "missing"
-    const lastActive = typeof key.last_active === "number" ? key.last_active : key.minted_at
-    return Date.now() - lastActive <= ACTIVE_TTL_MS ? "valid" : "expired"
-  } catch {
-    return "missing"
-  }
-}
-
 function isRoutingGateTool(tool: string): boolean {
   return (
     ROUTING_GATE_TOOLS.has(tool) ||
@@ -629,19 +532,6 @@ function canonicalSkillName(raw: unknown): string | null {
     "ce-compound": "ce:compound",
   }
   return aliases[name] ?? name
-}
-
-function extractTextParts(parts: unknown): string {
-  if (!Array.isArray(parts)) return ""
-  const text: string[] = []
-  for (const part of parts) {
-    if (!part || typeof part !== "object") continue
-    const candidate = part as { type?: unknown; text?: unknown }
-    if (candidate.type === "text" && typeof candidate.text === "string") {
-      text.push(candidate.text)
-    }
-  }
-  return text.join("\n")
 }
 
 function collectMatches(content: string, regex: RegExp, targets: Set<string>): void {
@@ -806,8 +696,8 @@ function writtenPaths(tool: string, args: Record<string, unknown> | undefined): 
 }
 
 /**
- * Host-neutral guard core. Both OpenCode adapters (V1 hooks below, a V2 adapter later) drive the same
- * state and decisions through these methods; nothing in here depends on a plugin API shape.
+ * Host-neutral guard core. The OpenCode V2 adapter (setupV2 below) drives the state and decisions
+ * through these methods; nothing in here depends on a plugin API shape.
  */
 async function createGuardCore() {
   console.warn("[systematic-routing-guard] factory entered")
@@ -953,7 +843,7 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
     },
 
     /**
-     * A new user message (V1 chat.message, V2 prompt hook) starts a new routing turn: the per-session
+     * A new user message (the V2 prompt hook) starts a new routing turn: the per-session
      * in-memory activation resets. State is kept per session, so subagent sessions cannot clear or
      * contaminate their parent's state.
      */
@@ -963,10 +853,10 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
     },
 
     /**
-     * Record the agent observed for a session. V1 gets it from chat.message; V2 supplies it on every
-     * tool hook. It is the latest value the host reported, not an authenticated identity.
+     * Record the agent observed for a session. V2 supplies it on every tool hook. It is the latest
+     * value the host reported, not an authenticated identity.
      */
-    async observeAgent(sessionID: string, agent: unknown, source: string = "chat.message"): Promise<void> {
+    async observeAgent(sessionID: string, agent: unknown, source: string = "tool.execute.before"): Promise<void> {
       if (observeAgentHooks) {
         const observedAgent = typeof agent === "string" && agent.length > 0
           ? encodeObservationField(agent)
@@ -978,13 +868,6 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
       // The guard observes the message agent here; it is the latest observed value, not an
       // authenticated session identity. A matching candidate consumes the tiny-fix permit.
       matchTinyFixCandidate(sessionID, agent)
-      await boxed(persistLatestMessageAgent(sessionID, agent))
-    },
-
-    /** V1 chat.message: a new turn, then the agent observation. */
-    async message(sessionID: string, agent: unknown): Promise<void> {
-      this.newTurn(sessionID)
-      await this.observeAgent(sessionID, agent)
     },
 
     async beforeTool(sessionID: string, tool: string, args: Record<string, unknown> | undefined): Promise<void> {
@@ -1028,46 +911,6 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
           ]
           await warn(tool, sessionID, failures.join("; "))
           // Future block behavior could throw here; this rollout is warning-only.
-        }
-
-        // A PM must hold its own route adapter key before gated host mutations and every
-        // host_review_* call. The binding is the persisted latest observed message agent, never
-        // input.agent/output.agent. Own-directory validation only: an inherited or unrelated
-        // adapter key does not satisfy it. Warning-only, exactly like the key gate above.
-        const boundAgent = await readLatestMessageAgent(sessionID)
-        const requiredPmSkill = boundAgent ? pmRequiredRouteSkill(boundAgent) : null
-        if (
-          requiredPmSkill &&
-          (HOST_MUTATION_GATE_TOOLS.has(tool) || tool.startsWith("host_review_"))
-        ) {
-          const ownStatus = await getOwnWorkflowKeyStatus(sessionID, requiredPmSkill)
-          if (ownStatus !== "valid") {
-            await warn(
-              tool,
-              sessionID,
-              `${boundAgent} requires its own ${requiredPmSkill} route key before ${tool} (PM session key status: ${ownStatus})`,
-            )
-          }
-        }
-
-        if (tool === "host_review_start") {
-          try {
-            if ((await getWorkflowKeyStatus(sessionID, "workflow-systematic")) === "valid") {
-              const reviewStage = ROUTE_STAGES["workflow-systematic"].find((stage) => stage.id === "review")
-              if (
-                reviewStage &&
-                !(await hasRouteStageArtifactInAncestorChain(sessionID, "workflow-systematic", reviewStage))
-              ) {
-                await warn(
-                  tool,
-                  sessionID,
-                  `workflow-systematic review started before ${reviewStage.id} stage artifact exists`,
-                )
-              }
-            }
-          } catch {
-            // Review-stage observation must never block or fail a tool call.
-          }
         }
 
         // The guard is project-blind: in a multi-project session, a marker cannot satisfy a stage for the other project. A true fix needs a verified session-project source.
@@ -1131,7 +974,6 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
       const dispatchedType = typeof args.subagent_type === "string" ? args.subagent_type : null
       const isWriterDispatch =
         typeof dispatchedType === "string" &&
-        !isCoordinator(dispatchedType) &&
         !isReadOnlySpecialist(dispatchedType)
       const tinyFix = isWriterDispatch && tinyFixSignal
 
@@ -1146,44 +988,8 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
 
       if (mode !== "off" && isWriterDispatch && !tinyFix) {
         try {
-          const boundAgent = await readLatestMessageAgent(sessionID)
-          const validRouteKey = (await getWorkflowKeyStatus(sessionID)) === "valid"
-          if (
-            boundAgent === "gentle-orchestrator" &&
-            validRouteKey
-          ) {
-            await warn(
-              "task",
-              sessionID,
-              `orchestrator dispatched writing specialist ${dispatchedType}; orchestrator must delegate through the route coordinator`,
-            )
-          }
-          if (
-            validRouteKey &&
-            dispatchedType &&
-            isPmOnlyWriter(dispatchedType) &&
-            !(boundAgent && isCoordinator(boundAgent))
-          ) {
-            await warn(
-              "task",
-              sessionID,
-              `non-PM dispatcher ${boundAgent ?? "unbound"} dispatched PM-only writer ${dispatchedType}; only pm-odd and pm-systematic may dispatch odd-apply or gentle-ai-worker (routing guard is warning-only; the permission layer refuses)`,
-            )
-          }
-
           for (const [routeSkill, stages] of Object.entries(ROUTE_STAGES)) {
             if ((await getWorkflowKeyStatus(sessionID, routeSkill)) !== "valid") continue
-            const adviceStage = stages.find((stage) => stage.id === "advice")
-            if (
-              adviceStage &&
-              !(await hasRouteStageArtifactInAncestorChain(sessionID, routeSkill, adviceStage))
-            ) {
-              await warn(
-                "task",
-                sessionID,
-                `${routeSkill} specialist ${dispatchedType} dispatched before advice record odd/advice/<change>.md exists`,
-              )
-            }
             for (const stage of stages) {
               if (!stage.allowsSpecialists) continue
               if (!(await hasRouteStageArtifactInAncestorChain(sessionID, routeSkill, stage))) {
@@ -1250,7 +1056,7 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
                 await mkdir(parentDirectory, { recursive: true })
                 const childEntries = await readdir(directory, { withFileTypes: true })
                 const observedMarkers = childEntries
-                  .filter((entry) => entry.isFile() && /^(artifact-|skill-)/.test(entry.name))
+                  .filter((entry) => entry.isFile() && /^artifact-/.test(entry.name))
                   .slice(0, 64)
                 await Promise.all(observedMarkers.map(async (entry) => {
                   try {
@@ -1287,38 +1093,6 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
       }
       if (tool !== "systematic_skill" && tool !== "skill") return
       const rawName = args?.name
-      if (typeof rawName === "string") {
-        const sanitizedName = skillMarkerName(rawName)
-        const canonicalName = canonicalSkillName(rawName)
-        if (
-          !ADAPTER_WORKFLOW_SKILLS.has(canonicalName ?? "") &&
-          !/(?:research|analyst)/i.test(sanitizedName)
-        ) {
-          try {
-            for (const [routeSkill, stages] of Object.entries(ROUTE_STAGES)) {
-              if ((await getWorkflowKeyStatus(sessionID, routeSkill)) !== "valid") continue
-              for (const stage of stages) {
-                if (!stage.gatesSkillLoads?.includes(sanitizedName)) continue
-                if (await hasRouteStageArtifactInAncestorChain(sessionID, routeSkill, stage)) continue
-                await warn(
-                  tool,
-                  sessionID,
-                  `${routeSkill} skill ${sanitizedName} loaded before ${stage.id} stage artifact exists`,
-                )
-              }
-            }
-          } catch {
-            // Skill-stage observation must never block or fail a tool call.
-          }
-        }
-        const directory = routingKeySessionDirectory(sessionID)
-        if (directory) {
-          await boxed(
-            mkdir(directory, { recursive: true })
-              .then(() => writeFile(join(directory, `skill-${sanitizedName}`), new Date().toISOString(), "utf8")),
-          )
-        }
-      }
       const content = typeof output === "string" ? output : ""
       activateWorkflow(
         activeBySession,
@@ -1333,40 +1107,6 @@ Tiny-fix escalation constants include TINY_FIX_MAX_AUTHORED_CHANGED_LINES, TINY_
         await boxed(mintWorkflowKey(sessionID, loadedSkillName, activeWorkflow ? [...activeWorkflow.targets] : []))
       }
     },
-
-    /**
-     * Slash-command execution may bypass an explicit systematic_skill() tool
-     * call, so activate the same guard from the rendered command body.
-     */
-    command(sessionID: string, command: string, parts: unknown): void {
-      const content = extractTextParts(parts)
-      activateWorkflow(activeBySession, sessionID, command, "command", content)
-    },
-  }
-}
-
-/** OpenCode V1 adapter: maps the V1 hook payloads onto the core. */
-const serverV1: Plugin = async () => {
-  const core = await createGuardCore()
-  return {
-    event: async ({ event }) => {
-      if (event.type === "session.created") {
-        core.sessionCreated((event as { properties?: { info?: { id?: unknown; parentID?: unknown } } }).properties?.info)
-      } else if (event.type === "session.deleted") {
-        core.sessionDeleted((event as { properties?: { info?: { id?: unknown } } }).properties?.info)
-      }
-    },
-    "chat.message": async (input) => core.message(input.sessionID, input.agent),
-    "tool.execute.before": async (input, output) =>
-      core.beforeTool(input.sessionID, input.tool, output.args as Record<string, unknown> | undefined),
-    "tool.execute.after": async (input, output) =>
-      core.afterTool(
-        input.sessionID,
-        input.tool,
-        (output.args ?? input.args) as Record<string, unknown> | undefined,
-        output.output,
-      ),
-    "command.execute.before": async (input, output) => core.command(input.sessionID, input.command, output.parts),
   }
 }
 
@@ -1384,7 +1124,7 @@ type GuardCtxV2 = {
 }
 
 // V2 spells the Task tool `subagent` (input { agent, description, prompt, ... }); the core's gates
-// are written against the V1 name and args, so the adapter translates in both directions.
+// are written against the `task` name and its `subagent_type` arg, so the adapter translates both ways.
 function resultTextV2(result: unknown): string {
   if (typeof result === "string") return result
   const content = (result as { content?: unknown } | undefined)?.content
@@ -1399,9 +1139,8 @@ function resultTextV2(result: unknown): string {
   return result === undefined ? "" : JSON.stringify(result)
 }
 
-// OpenCode V2 adapter (shapes proven on 2.2.0 by the B1 probe). Not available on V2: the V1
-// command.execute.before hook has no global equivalent, so slash-command activation is not
-// replayed; skill loads still activate workflows through the skill tool hook.
+// OpenCode V2 adapter (shapes proven on 2.2.0 by the B1 probe). V2 has no slash-command hook, so
+// slash-command activation is not replayed; skill loads activate workflows through the skill tool hook.
 async function setupV2(ctx: GuardCtxV2) {
   const core = await createGuardCore()
   const registrations: RegistrationV2[] = []
@@ -1471,11 +1210,10 @@ async function setupV2(ctx: GuardCtxV2) {
   }
 }
 
-// Dual-mode default export (the shape proven on V2 2.2.0 by the B1 probe). Do not add named
-// function exports: OpenCode V1 would treat each one as a second plugin.
+// V2-only default export since Q184 S2 (the shape proven on V2 2.2.0 by the B1 probe). Do not add
+// named function exports or a `server` property: the tracked-plugin load check fails on either.
 export default {
   id: "systematic-routing-guard",
   setup: setupV2,
-  server: serverV1,
 }
 void logObservedLine("[systematic-routing-guard] module evaluated").catch(() => undefined)

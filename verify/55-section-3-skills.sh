@@ -44,7 +44,7 @@ fi
 # is a hard failure because the owner removes it once (no auto-delete here). The
 # reviewed recovery manifest never lists these names, so this fixed list is the
 # only detection surface. Do not derive it from the manifest.
-retiredWorkflowSkills=("workflow-sdd-secure")
+retiredWorkflowSkills=("workflow-sdd-secure" "workflow-systematic" "pm-handoff")
 retiredWorkflowSkillsFound=0
 for retired_skill in "${retiredWorkflowSkills[@]}"; do
   if [ -d "$SKILLS_DIR/$retired_skill" ]; then
@@ -64,6 +64,9 @@ fi
 # never replace it with a glob. A missing COMMANDS_DIR is a legitimate state
 # (no commands installed) and must NOT become a directory-existence failure;
 # the per-name [ -f ] test already yields no match.
+if [ "${OC_MAJOR:-0}" = "2" ]; then
+  echo "   info: retired SDD slash-command scan skipped on V2; the V2 config root has no managed commands/ tree"
+else
 retiredSddCommands=("sdd-apply" "sdd-archive" "sdd-code" "sdd-continue" "sdd-explore" "sdd-ff" "sdd-init" "sdd-new" "sdd-onboard" "sdd-research" "sdd-status" "sdd-verify")
 retiredSddCommandsFound=0
 for retired_cmd in "${retiredSddCommands[@]}"; do
@@ -74,5 +77,6 @@ for retired_cmd in "${retiredSddCommands[@]}"; do
 done
 if [ "${#retiredSddCommands[@]}" -gt 0 ] && [ "$retiredSddCommandsFound" -eq 0 ]; then
   echo "   ok: no retired SDD commands present"
+fi
 fi
 

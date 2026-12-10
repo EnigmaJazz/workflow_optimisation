@@ -9,10 +9,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, te
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
+import { makeV2 } from "./v2-harness"
 import {
-  isPmOnlyWriter,
-  PM_ONLY_WRITERS,
-  pmRequiredRouteSkill,
   READ_ONLY_SPECIALIST_PATTERNS,
   ROUTE_STAGES,
   setTaskWriteFileForTests,
@@ -25,12 +23,15 @@ if (!homedir().startsWith(tmpdir()) && !homedir().startsWith("/tmp")) {
 
 const GUARD = join(import.meta.dir, "..", "..", "global-config", "plugins", "systematic-routing-guard.ts")
 const ODD = "workflow-odd-secure"
-const SYS = "workflow-systematic"
 
 let root: string
 let warnSpy: ReturnType<typeof spyOn>
 let guard: any
-let hooks: any
+let v2: ReturnType<typeof makeV2>
+let cleanups: Array<() => Promise<void>> = []
+// The agent the host reports for each session. OpenCode V2 supplies it on every tool event;
+// an absent entry models an event without an agent (an unbound session).
+const agentOf = new Map<string, string | undefined>()
 
 const keyRoot = () => join(root, ".local", "share", "opencode", "routing-keys")
 const sessionDir = (sid: string) => join(keyRoot(), sid)
@@ -52,7 +53,6 @@ function marker(sid: string, name: string) {
   mkdirSync(sessionDir(sid), { recursive: true })
   writeFileSync(join(sessionDir(sid), name), "x")
 }
-const markAdvice = (sid: string, route = ODD) => marker(sid, `artifact-${route}-advice`)
 const hasFile = (sid: string, name: string) => existsSync(join(sessionDir(sid), name))
 const logText = () => (existsSync(logFile()) ? readFileSync(logFile(), "utf8") : "")
 const logCount = (needle: string) => logText().split("\n").filter((l) =>
@@ -63,15 +63,40 @@ const consoleCount = (needle: string) =>
     String(c[0]).includes(needle) && !String(c[0]).includes("workflow key status="),
   ).length
 
-const before = (tool: string, sid: string, args: Record<string, unknown>) =>
-  hooks["tool.execute.before"]({ tool, sessionID: sid, callID: "c1" }, { args })
-const after = (tool: string, sid: string, args: Record<string, unknown>, output: unknown = "") =>
-  hooks["tool.execute.after"]({ tool, sessionID: sid, callID: "c1", args }, { args, output, title: "", metadata: {} })
-const dispatch = (sid: string, subagent: string) =>
-  before("task", sid, { subagent_type: subagent, description: "do work", prompt: "do work" })
-const message = (sid: string, agent: string) => hooks["chat.message"]({ sessionID: sid, agent })
-const sessionCreated = (child: string, parent: string) =>
-  hooks.event({ event: { type: "session.created", properties: { info: { id: child, parentID: parent } } } })
+const v2Event = (tool: string, sid: string, input: Record<string, unknown>, agent: string | undefined) =>
+  ({ tool, sessionID: sid, ...(agent === undefined ? {} : { agent }), id: "c1", messageID: "m1", input })
+const before = (tool: string, sid: string, input: Record<string, unknown>, agent = agentOf.get(sid)) =>
+  v2.hooks["tool:execute.before"](v2Event(tool, sid, input, agent))
+const after = (tool: string, sid: string, input: Record<string, unknown>, result: unknown, agent = agentOf.get(sid)) =>
+  v2.hooks["tool:execute.after"]({ ...v2Event(tool, sid, input, agent), status: "completed", result })
+const dispatch = (sid: string, agent: string, description = "do work") =>
+  before("subagent", sid, { agent, description, prompt: "do work" })
+// execute.after only: it never observes the agent, so a skill load reads the persisted binding.
+const skill = (sid: string, id: string, on = v2, agent = agentOf.get(sid)) => on.hooks["tool:execute.after"](
+  { ...v2Event("skill", sid, { id }, agent), status: "completed", result: { content: [{ type: "text", text: "loaded" }] } })
+const subagentDone = (sid: string, child: string) =>
+  after("subagent", sid, { agent: "general", description: "do work", prompt: "do work" }, {
+    output: { sessionID: child, status: "completed" },
+    content: [{ type: "text", text: `<subagent sessionID="${child}" state="completed">\nok\n</subagent>` }],
+    metadata: { sessionID: child },
+  })
+// V1 chat.message split onto V2: the prompt hook starts the turn, and the agent is observed from
+// the host-supplied agent of the session's next tool event (here a non-gated `read`).
+const message = async (sid: string, agent: string | undefined) => {
+  agentOf.set(sid, agent)
+  await v2.hooks["session:prompt"]({ sessionID: sid, prompt: { parts: [] } })
+  await before("read", sid, {})
+}
+const settle = () => new Promise((r) => setTimeout(r, 60))
+const sessionCreated = async (child: string, parent: string, ctx = v2) => {
+  ctx.sessions.set(child, { id: child, parentID: parent })
+  ctx.emit({ type: "session.created", data: { sessionID: child } })
+  await settle()
+}
+const setupInstance = async (ctx = makeV2()) => {
+  cleanups.push(await guard.default.setup(ctx.ctx))
+  return ctx
+}
 
 // Positive control for absence assertions: proves this test's guard output really lands under the
 // per-test state root, so "no warning" / "no marker" cannot pass vacuously.
@@ -94,10 +119,12 @@ beforeEach(async () => {
   process.env.SYSTEMATIC_ROUTING_GUARD_STATE_ROOT = root
   process.env.SYSTEMATIC_ROUTING_GUARD_MODE = "warn"
   guard = await import(GUARD)
-  hooks = await guard.default.server({} as any)
+  agentOf.clear()
+  v2 = await setupInstance()
 })
 
-afterEach(() => {
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) await cleanup()
   delete process.env.SYSTEMATIC_ROUTING_GUARD_STATE_ROOT
   delete process.env.SYSTEMATIC_ROUTING_GUARD_MODE
   rmSync(root, { recursive: true, force: true })
@@ -139,24 +166,10 @@ describe("0. state-root seam", () => {
 
     await expect(before("host_git_commit", "ses_log_rejection", {})).resolves.toBeUndefined()
   })
-
-  test("failed message-agent binding writes report one best-effort breadcrumb", async () => {
-    const validSession = "ses_binding_write_control"
-    await expect(message(validSession, "pm-odd")).resolves.toBeUndefined()
-    expect(readFileSync(join(sessionDir(validSession), ".agent"), "utf8")).toContain("pm-odd")
-    expect(consoleCount("message-agent binding write failed")).toBe(0)
-
-    const failedSession = "ses_binding_write_failure"
-    mkdirSync(keyRoot(), { recursive: true })
-    writeFileSync(sessionDir(failedSession), "not a directory")
-    await expect(message(failedSession, "pm-odd")).resolves.toBeUndefined()
-    await expect(message(failedSession, "pm-odd")).resolves.toBeUndefined()
-    expect(consoleCount(`message-agent binding write failed (session: ${failedSession},`)).toBe(1)
-  })
 })
 
 describe("7. exported stage table", () => {
-  test("plugin exports no function besides its dual-mode default object", () => {
+  test("plugin exports no named function; its default object carries the id and setup, and no server", () => {
     const functionExports = Object.entries(guard)
       .filter(([, value]) => typeof value === "function")
       .map(([name]) => name)
@@ -165,65 +178,49 @@ describe("7. exported stage table", () => {
     expect(typeof guard.default).toBe("object")
     expect(guard.default.id).toBe("systematic-routing-guard")
     expect(typeof guard.default.setup).toBe("function")
-    expect(typeof guard.default.server).toBe("function")
+    const hasServer = (value: object) => Object.prototype.hasOwnProperty.call(value, "server")
+    expect(hasServer(guard.default)).toBe(false)
+    // Mutation control: the same predicate detects a server property added to the default export.
+    expect(hasServer({ ...guard.default, server: async () => ({}) })).toBe(true)
   })
 
-  test("plugin factory returns its recognized hooks", () => {
-    const recognizedHooks = Object.keys(hooks).sort()
-    expect(recognizedHooks).toEqual([
-      "chat.message",
-      "command.execute.before",
-      "event",
-      "tool.execute.after",
-      "tool.execute.before",
-    ])
-    console.log(`[plugin factory hooks] ${recognizedHooks.join(", ")}`)
+  test("setup registers the prompt, execute.before and execute.after hooks", () => {
+    expect(Object.keys(v2.hooks).sort()).toEqual(["session:prompt", "tool:execute.after", "tool:execute.before"])
   })
 
   test("ROUTE_STAGES is exported and well formed", () => {
     const stages = ROUTE_STAGES as Record<string, Array<Record<string, unknown>>>
-    expect(Object.keys(stages).sort()).toEqual([ODD, SYS])
+    expect(Object.keys(stages).sort()).toEqual([ODD])
     for (const [route, list] of Object.entries(stages)) {
       const ids = list.map((s) => s.id)
       expect(new Set(ids).size).toBe(ids.length)
       for (const s of list) {
-        expect(s.artifactPattern !== undefined || (Array.isArray(s.skillMarkers) && s.skillMarkers.length > 0)).toBe(true)
+        expect(s.artifactPattern).toBeInstanceOf(RegExp)
       }
       expect(route.startsWith("workflow-")).toBe(true)
     }
-    expect(stages[ODD].map((s) => s.id)).toEqual(["advice", "tracker"])
-    expect(stages[SYS].map((s) => s.id)).toEqual(["requirements", "advice", "plan", "review"])
+    expect(stages[ODD].map((s) => s.id)).toEqual(["tracker"])
   })
 
   test("READ_ONLY_SPECIALIST_PATTERNS is exported", () => {
     expect(Array.isArray(READ_ONLY_SPECIALIST_PATTERNS)).toBe(true)
   })
 
-  test("PM_ONLY_WRITERS is exported with a closed membership predicate", () => {
-    expect(PM_ONLY_WRITERS).toEqual(["odd-apply", "gentle-ai-worker"])
-    expect(isPmOnlyWriter("odd-apply")).toBe(true)
-    expect(isPmOnlyWriter("gentle-ai-worker")).toBe(true)
-    expect(isPmOnlyWriter("gentle-ai-worker-local")).toBe(false)
-    expect(isPmOnlyWriter("general")).toBe(false)
-    expect(isPmOnlyWriter("pm-odd")).toBe(false)
-  })
-
   // ADAPTER_WORKFLOW_SKILLS is module-private, so membership is exercised through its
-  // observable consequence: the orchestrator-writer warning fires only when the session holds a
+  // observable consequence: a gated host tool reports a missing key unless the session holds a
   // valid key whose skill is in that set. A workflow-sdd-secure-only key must NOT satisfy it,
   // while an odd-secure key must, so the absence assertion cannot pass on an empty fixture.
   test("workflow-sdd-secure is not an adapter workflow skill (key detection control)", async () => {
     const exSdd = "ses_adapter_sdd_absent"
-    await message(exSdd, "gentle-orchestrator")
     seedKey(exSdd, "workflow-sdd-secure")
-    await dispatch(exSdd, "systematic-implementer")
-    expect(logCount("orchestrator dispatched writing specialist systematic-implementer")).toBe(0)
+    await before("host_git_commit", exSdd, {})
+    expect(logCount(`workflow key status: missing (no valid adapter workflow key exists)`)).toBe(1)
 
     const control = "ses_adapter_odd_present"
-    await message(control, "gentle-orchestrator")
     seedKey(control, ODD)
-    await dispatch(control, "systematic-implementer")
-    expect(logCount("orchestrator dispatched writing specialist systematic-implementer")).toBe(1)
+    await before("host_git_commit", control, {})
+    expect(logCount(control)).toBe(0)
+    expect(logCount("workflow key status: missing")).toBe(1)
   })
 })
 
@@ -246,48 +243,17 @@ describe("1. specialist rule: deny by default", () => {
     expect(logCount("specialist mystery-writer dispatched before tracker")).toBe(1)
   })
 
-  test("a PM coordinator dispatched by the orchestrator is not treated as a writer", async () => {
-    seedKey("ses_pm_orchestrator", ODD)
-    marker("ses_pm_orchestrator", `artifact-${ODD}-tracker`)
-    await dispatch("ses_pm_orchestrator", "pm-odd")
-    expect(logCount("specialist pm-odd")).toBe(0)
-    await probe()
-  })
-
-  test("unknown pm-* names remain coordinators, not writers", async () => {
-    seedKey("ses_pm_unknown", ODD)
-    await dispatch("ses_pm_unknown", "pm-not-registered")
-    expect(logCount("specialist pm-not-registered")).toBe(0)
-    await probe()
-  })
-
-  test("PM dispatch does not require writer-stage evidence", async () => {
-    seedKey("ses_pm_no_stage", ODD)
-    await dispatch("ses_pm_no_stage", "pm-odd")
-    expect(logCount("specialist pm-odd dispatched before tracker")).toBe(0)
-    await probe()
-  })
-
-  test("odd-apply is admitted at the ODD tracker stage", async () => {
+  test("retired odd-apply is no longer a listed writer at the ODD tracker stage", async () => {
     seedKey("ses_odd_apply", ODD)
     marker("ses_odd_apply", `artifact-${ODD}-tracker`)
-    markAdvice("ses_odd_apply")
     await dispatch("ses_odd_apply", "odd-apply")
-    expect(logCount("specialist odd-apply")).toBe(0)
+    expect(logCount("specialist odd-apply")).toBe(1)
     await probe()
-  })
-
-  test("odd-apply is not admitted at the Systematic plan stage", async () => {
-    seedKey("ses_odd_apply_sys", SYS)
-    marker("ses_odd_apply_sys", `artifact-${SYS}-plan`)
-    await dispatch("ses_odd_apply_sys", "odd-apply")
-    expect(logCount(`${SYS} specialist odd-apply is not allowed at plan stage`)).toBe(1)
   })
 
   test("listed writer after the tracker exists does not warn", async () => {
     seedKey("ses_s4", ODD)
     marker("ses_s4", `artifact-${ODD}-tracker`)
-    markAdvice("ses_s4")
     await dispatch("ses_s4", "general")
     expect(logCount("specialist general")).toBe(0)
     await probe()
@@ -302,20 +268,15 @@ describe("1. specialist rule: deny by default", () => {
 
   test("every declared writer is allowed once the tracker exists", async () => {
     const sid = "ses_s5b"
-    // Bind a PM so the two PM-only writer names are dispatched by a sanctioned
-    // dispatcher; the local writer remains dispatchable regardless.
-    await message(sid, "pm-odd")
     seedKey(sid, ODD)
     marker(sid, `artifact-${ODD}-tracker`)
-    markAdvice(sid)
     for (const name of ["general", "systematic-implementer", "frontend-dev", "frontend-dev-premium",
       "frontend-apply", "frontend-apply-local", "jd-fix-agent", "pr-comment-resolver",
       "bug-reproduction-validator", "design-iterator",
-      "odd-apply", "gentle-ai-worker", "gentle-ai-worker-local"]) {
+      "gentle-ai-worker", "gentle-ai-worker-local"]) {
       await dispatch(sid, name)
     }
     expect(logCount("specialist")).toBe(0)
-    expect(logCount("PM-only writer")).toBe(0)
     await probe()
   })
 
@@ -329,15 +290,34 @@ describe("1. specialist rule: deny by default", () => {
 
   test("read-only specialists are exempt", async () => {
     seedKey("ses_s6", ODD)
-    for (const name of ["explore", "gentle-ai-explore", "gentle-ai-verify", "gentle-ai-verify-routine", "vision", "architecture-strategist", "spec-flow-analyzer", "git-history-analyzer",
+    for (const name of ["explore", "gentle-ai-explore", "gentle-ai-verify-lean", "vision", "architecture-strategist", "spec-flow-analyzer", "git-history-analyzer",
       "issue-intelligence-analyst", "pattern-recognition-specialist", "deployment-verification-agent",
       "repo-research-analyst", "best-practices-researcher", "framework-docs-researcher",
       "learnings-researcher", "correctness-reviewer", "review-refuter", "review-risk",
-      "asi-review-risk", "asi-review-validator", "advisor-design-pre", "jd-judge-a", "jd-judge-b"]) {
+      "asi-review-risk", "asi-review-validator", "jd-judge-a", "jd-judge-b"]) {
       await dispatch("ses_s6", name)
     }
     expect(logCount("specialist")).toBe(0)
     await probe()
+  })
+
+  // Q180: the lean-route verifier is a read-only specialist, so it is exempt from the
+  // writer-stage gates exactly like `gentle-ai-verify`. The paired control below proves
+  // the exemption comes from an exact anchored alternative, not a prefix match.
+  test("the lean verifier is classified as a read-only specialist", async () => {
+    seedKey("ses_lean_readonly", ODD)
+    await dispatch("ses_lean_readonly", "gentle-ai-verify-lean")
+    expect(logCount("specialist gentle-ai-verify-lean")).toBe(0)
+    expect(logCount("before tracker")).toBe(0)
+    await probe()
+  })
+
+  test("a name that merely extends the lean verifier is still a writer", async () => {
+    seedKey("ses_lean_prefix_control", ODD)
+    await dispatch("ses_lean_prefix_control", "gentle-ai-verify-lean2")
+    expect(
+      logCount(`${ODD} specialist gentle-ai-verify-lean2 dispatched before tracker stage artifact exists`),
+    ).toBe(1)
   })
 
   test("no valid route key means no specialist gating", async () => {
@@ -347,53 +327,29 @@ describe("1. specialist rule: deny by default", () => {
   })
 })
 
-describe("1b. orchestrator writer dispatch warning", () => {
-  test("warns when the orchestrator dispatches a writer despite completed route setup", async () => {
-    const sid = "ses_orchestrator_writer"
-    await message(sid, "gentle-orchestrator")
-    seedKey(sid, ODD)
-    marker(sid, `artifact-${ODD}-tracker`)
+// The generic-task block is the guard's one refusal. Q182 U1a keeps it; these are its controls.
+describe("1b. generic-task block", () => {
+  const blockingInstance = async () => {
+    process.env.SYSTEMATIC_ROUTING_GUARD_MODE = "block"
+    return setupInstance()
+  }
+  const genericTask = (on: ReturnType<typeof makeV2>, sid: string, description: string) =>
+    on.hooks["tool:execute.before"](v2Event("subagent", sid, { agent: "general", description, prompt: description }, "gentle-orchestrator"))
 
-    await expect(dispatch(sid, "systematic-implementer")).resolves.toBeUndefined()
-
-    expect(logCount("orchestrator dispatched writing specialist systematic-implementer")).toBe(1)
-    expect(logText()).toContain("orchestrator must delegate through the route coordinator")
+  test("a generic implementation task under an active ce:work workflow is refused", async () => {
+    const on = await blockingInstance()
+    await skill("ses_generic_block", "ce:work", on)
+    await expect(genericTask(on, "ses_generic_block", "implement the feature")).rejects.toThrow(
+      "blocked generic `general` delegation while `ce:work` is active",
+    )
   })
 
-  test("does not warn when the orchestrator dispatches a coordinator", async () => {
-    const sid = "ses_orchestrator_coordinator"
-    await message(sid, "gentle-orchestrator")
-    seedKey(sid, ODD)
-    await dispatch(sid, "pm-odd")
-    expect(logCount("orchestrator dispatched writing specialist")).toBe(0)
-    await probe()
-  })
-
-  test("does not warn when the orchestrator dispatches a read-only specialist", async () => {
-    const sid = "ses_orchestrator_readonly"
-    await message(sid, "gentle-orchestrator")
-    seedKey(sid, ODD)
-    await dispatch(sid, "advisor-design-pre")
-    expect(logCount("orchestrator dispatched writing specialist")).toBe(0)
-    await probe()
-  })
-
-  test("does not warn when a non-orchestrator worker dispatches a writer", async () => {
-    const sid = "ses_worker_writer"
-    await message(sid, "systematic-implementer")
-    seedKey(sid, ODD)
-    marker(sid, `artifact-${ODD}-tracker`)
-    await dispatch(sid, "frontend-apply")
-    expect(logCount("orchestrator dispatched writing specialist")).toBe(0)
-    await probe()
-  })
-
-  test("does not apply the orchestrator writer warning without a valid route key", async () => {
-    const sid = "ses_orchestrator_no_key"
-    await message(sid, "gentle-orchestrator")
-    await dispatch(sid, "systematic-implementer")
-    expect(logCount("orchestrator dispatched writing specialist")).toBe(0)
-    await probe()
+  test("a utility-only generic task under the same workflow still resolves", async () => {
+    const on = await blockingInstance()
+    await skill("ses_generic_utility", "ce:work", on)
+    await expect(genericTask(on, "ses_generic_utility", "run the test suite")).resolves.toBeUndefined()
+    // Positive control: the same instance refuses implementation work in that session.
+    await expect(genericTask(on, "ses_generic_utility", "implement the feature")).rejects.toThrow("blocked generic")
   })
 })
 
@@ -401,8 +357,7 @@ describe("1b. orchestrator writer dispatch warning", () => {
 // Every case seeds BOTH the agent binding (message) AND a valid route key; without them the
 // stage gates never fire and the "no warning" assertions would pass vacuously.
 describe("1d. tiny-fix one-shot permit", () => {
-  const tinyDispatch = (sid: string, subagent: string) =>
-    before("task", sid, { subagent_type: subagent, description: "[tiny-fix] tiny", prompt: "tiny" })
+  const tinyDispatch = (sid: string, subagent: string) => dispatch(sid, subagent, "[tiny-fix] tiny")
 
   test("exempts a writer dispatch from every stage gate", async () => {
     const sid = "ses_tiny_exempt"
@@ -411,9 +366,7 @@ describe("1d. tiny-fix one-shot permit", () => {
 
     await expect(tinyDispatch(sid, "gentle-ai-worker")).resolves.toBeUndefined()
 
-    expect(logCount("orchestrator dispatched writing specialist gentle-ai-worker")).toBe(0)
     expect(logCount("dispatched before tracker")).toBe(0)
-    expect(logCount("dispatched before advice record")).toBe(0)
     expect(logCount("tiny-fix permit consumed")).toBe(1)
   })
 
@@ -422,13 +375,8 @@ describe("1d. tiny-fix one-shot permit", () => {
     await message(sid, "gentle-orchestrator")
     seedKey(sid, ODD)
 
-    await expect(before("task", sid, {
-      subagent_type: "gentle-ai-worker",
-      description: "tiny fix for the routing guard",
-      prompt: "do work",
-    })).resolves.toBeUndefined()
+    await expect(dispatch(sid, "gentle-ai-worker", "tiny fix for the routing guard")).resolves.toBeUndefined()
 
-    expect(logCount("orchestrator dispatched writing specialist gentle-ai-worker")).toBe(1)
     expect(logCount(`${ODD} specialist gentle-ai-worker dispatched before tracker`)).toBe(1)
     expect(logCount("tiny-fix permit consumed")).toBe(0)
     await probe()
@@ -439,13 +387,9 @@ describe("1d. tiny-fix one-shot permit", () => {
     await message(sid, "gentle-orchestrator")
     seedKey(sid, ODD)
 
-    await before("task", sid, {
-      subagent_type: "gentle-ai-worker",
-      description: "please do this [tiny-fix]",
-      prompt: "do work",
-    })
+    await dispatch(sid, "gentle-ai-worker", "please do this [tiny-fix]")
 
-    expect(logCount("orchestrator dispatched writing specialist gentle-ai-worker")).toBe(1)
+    expect(logCount(`${ODD} specialist gentle-ai-worker dispatched before tracker`)).toBe(1)
     expect(logCount("tiny-fix permit consumed")).toBe(0)
     await probe()
   })
@@ -480,7 +424,7 @@ describe("1d. tiny-fix one-shot permit", () => {
   test("the executable-file tripwire flags script paths and shebang content", async () => {
     const sid = "ses_tiny_executable_parent"
     const child = "ses_tiny_executable_child"
-    await message(sid, "pm-odd")
+    await message(sid, "gentle-orchestrator")
     seedKey(sid, ODD)
     await tinyDispatch(sid, "gentle-ai-worker-astra")
     await sessionCreated(child, sid)
@@ -501,7 +445,7 @@ describe("1d. tiny-fix one-shot permit", () => {
     await message(sid, "gentle-orchestrator")
     seedKey(sid, ODD)
 
-    await tinyDispatch(sid, "gentle-ai-verify")
+    await tinyDispatch(sid, "gentle-ai-verify-lean")
     expect(logCount("tiny-fix permit consumed")).toBe(0)
 
     await sessionCreated("ses_tiny_nonwriter_child", sid)
@@ -511,7 +455,7 @@ describe("1d. tiny-fix one-shot permit", () => {
 
     // No standing session exemption: a later writer dispatch without the flag still warns.
     await dispatch(sid, "gentle-ai-worker")
-    expect(logCount("orchestrator dispatched writing specialist gentle-ai-worker")).toBe(1)
+    expect(logCount(`${ODD} specialist gentle-ai-worker dispatched before tracker`)).toBe(1)
   })
 
   test("a tiny-fix child's own sandbox_write is exempt from the bootstrap gate", async () => {
@@ -533,176 +477,42 @@ describe("1d. tiny-fix one-shot permit", () => {
   })
 })
 
-// PM-only writers (`odd-apply`, `gentle-ai-worker`) are refused by the permission
-// layer; this guard emits warning-only guidance naming the PM-only rule.
-describe("1e. PM-only writer dispatch warning", () => {
-  test("orchestrator dispatching a PM-only writer warns exactly once", async () => {
-    const sid = "ses_pm_only_orchestrator"
-    await message(sid, "gentle-orchestrator")
-    seedKey(sid, ODD)
-    await dispatch(sid, "odd-apply")
-    expect(logCount("non-PM dispatcher gentle-orchestrator dispatched PM-only writer odd-apply")).toBe(1)
-    expect(consoleCount("PM-only writer odd-apply")).toBe(1)
-  })
-
-  test("an unbound dispatcher of a PM-only writer warns exactly once", async () => {
-    const sid = "ses_pm_only_unbound"
-    seedKey(sid, ODD)
-    await dispatch(sid, "gentle-ai-worker")
-    expect(logCount("non-PM dispatcher unbound dispatched PM-only writer gentle-ai-worker")).toBe(1)
-    expect(consoleCount("PM-only writer gentle-ai-worker")).toBe(1)
-  })
-
-  test("a PM dispatcher of a PM-only writer does not warn", async () => {
-    for (const [sid, pm, writer] of [
-      ["ses_pm_only_pm_odd", "pm-odd", "odd-apply"],
-      ["ses_pm_only_pm_sys", "pm-systematic", "gentle-ai-worker"],
-    ] as const) {
-      await message(sid, pm)
-      seedKey(sid, ODD)
-      await dispatch(sid, writer)
-      expect(logCount(`PM-only writer ${writer}`)).toBe(0)
-    }
-    await probe()
-  })
-
-  test("the local writer under the orchestrator is not PM-only", async () => {
-    const sid = "ses_pm_only_local"
-    await message(sid, "gentle-orchestrator")
-    seedKey(sid, ODD)
-    await dispatch(sid, "gentle-ai-worker-local")
-    expect(logCount("PM-only writer gentle-ai-worker-local")).toBe(0)
-    await probe()
-  })
-})
-
 describe("2. route-namespaced stage markers", () => {
-  test("writing an ODD advice record writes namespaced advice markers before the hook returns", async () => {
-    await before("sandbox_write", "ses_advice_marker", { path: "odd/advice/feature-x.md", content: "advice" })
-    expect(hasFile("ses_advice_marker", `artifact-${ODD}-advice`)).toBe(true)
-    expect(hasFile("ses_advice_marker", `artifact-${SYS}-advice`)).toBe(true)
-  })
-
   test("writing the tracker writes the namespaced marker before the hook returns", async () => {
     seedKey("ses_m1", ODD)
     await before("sandbox_write", "ses_m1", { path: "odd/tasks/feature.md", content: "x" })
     expect(hasFile("ses_m1", `artifact-${ODD}-tracker`)).toBe(true)
   })
 
-  test("writing a plan writes the systematic namespaced marker", async () => {
-    await before("sandbox_write", "ses_m2", { path: "docs/plans/p-plan.md", content: "x" })
-    expect(hasFile("ses_m2", `artifact-${SYS}-plan`)).toBe(true)
-  })
-
   test("legacy ODD markers still satisfy the ODD tracker stage", async () => {
     for (const [sid, legacy] of [["ses_m3", "artifact-tracker"], ["ses_m4", "artifact-odd-tracker"]]) {
       seedKey(sid, ODD)
       marker(sid, legacy)
-      markAdvice(sid)
       await dispatch(sid, "general")
       expect(logCount(`specialist general dispatched before tracker`)).toBe(0)
     }
     await probe()
   })
 
-  test("an artifact-odd-* marker never satisfies another route's stage", async () => {
-    seedKey("ses_m5", SYS)
-    marker("ses_m5", "artifact-odd-plan")
-    await dispatch("ses_m5", "general")
-    expect(logCount(`${SYS} specialist general dispatched before plan stage artifact exists`)).toBe(1)
-  })
-
-  test("a legacy unnamespaced marker counts while its stage id is unique across routes", async () => {
-    seedKey("ses_m5b", SYS)
-    marker("ses_m5b", "artifact-plan")
-    await dispatch("ses_m5b", "general")
-    expect(logCount(`${SYS} specialist general dispatched before plan`)).toBe(0)
-    await probe()
-  })
-
   test("stageMarkerNames drops the legacy name once two routes share a stage id", () => {
     const table = {
       "workflow-odd-secure": [{ id: "tracker" }, { id: "plan" }],
-      "workflow-systematic": [{ id: "plan" }, { id: "review" }],
+      "workflow-alt": [{ id: "plan" }, { id: "review" }],
     }
-    const sys = stageMarkerNames("workflow-systematic", "plan", table)
-    expect(sys).toContain("artifact-workflow-systematic-plan")
+    const sys = stageMarkerNames("workflow-alt", "plan", table)
+    expect(sys).toContain("artifact-workflow-alt-plan")
     expect(sys).not.toContain("artifact-plan")
     expect(sys).not.toContain("artifact-odd-plan")
     const odd = stageMarkerNames("workflow-odd-secure", "tracker", table)
     expect(odd).toEqual(expect.arrayContaining(["artifact-workflow-odd-secure-tracker", "artifact-tracker", "artifact-odd-tracker"]))
-    const review = stageMarkerNames("workflow-systematic", "review", table)
+    const review = stageMarkerNames("workflow-alt", "review", table)
     expect(review).toContain("artifact-review")
-  })
-
-  test("a skill marker satisfies its stage (skills are route-agnostic)", async () => {
-    seedKey("ses_m6", SYS)
-    marker("ses_m6", "skill-ce-plan")
-    await dispatch("ses_m6", "general")
-    expect(logCount(`${SYS} specialist general dispatched before plan`)).toBe(0)
-    await probe()
   })
 
   test("child namespaced markers merge into the parent", async () => {
     marker("ses_child1", `artifact-${ODD}-tracker`)
-    await after("task", "ses_parent1", { subagent_type: "general" }, 'task id="ses_child1" completed')
+    await subagentDone("ses_parent1", "ses_child1")
     expect(hasFile("ses_parent1", `artifact-${ODD}-tracker`)).toBe(true)
-  })
-})
-
-describe("1c. pre-code advice stage", () => {
-  test("a writer dispatch without an advice record warns and still resolves", async () => {
-    const sid = "ses_advice_missing"
-    seedKey(sid, ODD)
-    marker(sid, `artifact-${ODD}-tracker`)
-
-    await expect(dispatch(sid, "systematic-implementer")).resolves.toBeUndefined()
-
-    expect(logCount(`${ODD} specialist systematic-implementer dispatched before advice record`)).toBe(1)
-  })
-
-  test("a Systematic writer dispatch also requires the shared advice record", async () => {
-    const sid = "ses_systematic_advice_missing"
-    seedKey(sid, SYS)
-    marker(sid, `artifact-${SYS}-plan`)
-
-    await expect(dispatch(sid, "systematic-implementer")).resolves.toBeUndefined()
-
-    expect(logCount(`${SYS} specialist systematic-implementer dispatched before advice record`)).toBe(1)
-  })
-
-  test("a writer dispatch after the advice record exists does not warn", async () => {
-    const sid = "ses_advice_present"
-    seedKey(sid, ODD)
-    marker(sid, `artifact-${ODD}-tracker`)
-    await before("sandbox_write", sid, { path: "odd/advice/feature-x.md", content: "advice" })
-
-    await dispatch(sid, "systematic-implementer")
-
-    expect(logCount(`${ODD} specialist systematic-implementer dispatched before advice record`)).toBe(0)
-    await probe()
-  })
-
-  test("a coordinator dispatch does not warn for missing advice", async () => {
-    const sid = "ses_advice_coordinator"
-    seedKey(sid, ODD)
-    marker(sid, `artifact-${ODD}-tracker`)
-
-    await dispatch(sid, "pm-odd")
-
-    expect(logCount("dispatched before advice record")).toBe(0)
-    await probe()
-  })
-
-  test("a read-only specialist dispatch does not warn for missing advice", async () => {
-    const sid = "ses_advice_readonly"
-    seedKey(sid, ODD)
-    marker(sid, `artifact-${ODD}-tracker`)
-
-    await dispatch(sid, "repo-research-analyst")
-
-    expect(logCount("dispatched before advice record")).toBe(0)
-    await probe()
   })
 })
 
@@ -734,7 +544,6 @@ describe("3. written-path extraction", () => {
       "",
     ].join("\n")
     await before("sandbox_apply_patch", "ses_p3", { patch })
-    expect(hasFile("ses_p3", `artifact-${SYS}-plan`)).toBe(true)
     expect(hasFile("ses_p3", `artifact-${ODD}-tracker`)).toBe(true)
   })
 
@@ -784,23 +593,12 @@ describe("3. written-path extraction", () => {
 
 describe("4. awaited writes", () => {
   test("loading an adapter skill mints its key before the hook returns", async () => {
-    await after("skill", "ses_w1", { name: ODD }, "loaded")
+    await skill("ses_w1", ODD)
     expect(hasFile("ses_w1", `${ODD}.key`)).toBe(true)
   })
 
-  test("loading a Systematic skill writes its skill marker before the hook returns", async () => {
-    await after("skill", "ses_w2", { name: "ce:plan" }, "loaded")
-    expect(hasFile("ses_w2", "skill-ce-plan")).toBe(true)
-  })
-
-  test("a qualified skill name is canonicalised to the same marker", async () => {
-    await after("skill", "ses_w2q", { name: "systematic:ce:plan" }, "loaded")
-    expect(hasFile("ses_w2q", "skill-ce-plan")).toBe(true)
-    expect(hasFile("ses_w2q", "skill-systematic-ce-plan")).toBe(false)
-  })
-
   test("task completion links the child before the hook returns", async () => {
-    await after("task", "ses_w3", { subagent_type: "general" }, 'task id="ses_w3child" done')
+    await subagentDone("ses_w3", "ses_w3child")
     expect(readFileSync(join(sessionDir("ses_w3child"), ".parent"), "utf8")).toBe("ses_w3")
     expect(JSON.parse(readFileSync(join(sessionDir("ses_w3child"), "inherited.key"), "utf8")).inherited_from).toBe("ses_w3")
   })
@@ -812,7 +610,7 @@ describe("4. awaited writes", () => {
     let watchdog: ReturnType<typeof setTimeout> | undefined
     try {
       await Promise.race([
-        after("task", "ses_timeout", { subagent_type: "general" }, 'task id="ses_timeoutchild" done'),
+        subagentDone("ses_timeout", "ses_timeoutchild"),
         new Promise<never>((_resolve, reject) => {
           watchdog = setTimeout(() => reject(new Error("task-result hook hung past watchdog")), 2000)
         }),
@@ -895,6 +693,17 @@ describe("5. key inheritance (up to three ancestors)", () => {
     const afterTs = JSON.parse(readFileSync(join(sessionDir("ses_r0"), `${ODD}.key`), "utf8")).last_active
     expect(afterTs).toBeGreaterThan(beforeTs + 60_000)
   })
+
+  test("a parent-linked session gets inherited-key minting, not its own key", async () => {
+    seedInherited("ses_linked_mint", "ses_linked_mint_parent")
+    await message("ses_linked_mint", "gentle-orchestrator")
+    await skill("ses_linked_mint", ODD)
+    expect(hasFile("ses_linked_mint", `${ODD}.key`)).toBe(false)
+    expect(hasFile("ses_linked_mint", "inherited.key")).toBe(true)
+    // Positive control: an unlinked session that loads the same skill mints its own key.
+    await skill("ses_unlinked_mint", ODD)
+    expect(hasFile("ses_unlinked_mint", `${ODD}.key`)).toBe(true)
+  })
 })
 
 describe("6. warning de-duplication", () => {
@@ -907,23 +716,13 @@ describe("6. warning de-duplication", () => {
 
   test("specialist warnings are de-duplicated", async () => {
     seedKey("ses_d2", ODD)
-    markAdvice("ses_d2")
     await dispatch("ses_d2", "general")
     await dispatch("ses_d2", "general")
     expect(consoleCount("specialist general")).toBe(1)
     expect(logCount("specialist general")).toBe(2)
   })
 
-  test("skill-load gate warnings are de-duplicated", async () => {
-    seedKey("ses_d3", SYS)
-    await after("skill", "ses_d3", { name: "ce:work" }, "loaded")
-    await after("skill", "ses_d3", { name: "ce:work" }, "loaded")
-    expect(consoleCount("ce-work")).toBe(1)
-    expect(logCount("ce-work")).toBe(2)
-  })
-
   test("host_review_start warnings are de-duplicated", async () => {
-    seedKey("ses_d4", SYS)
     await before("host_review_start", "ses_d4", {})
     await before("host_review_start", "ses_d4", {})
     expect(consoleCount("ses_d4")).toBe(1)
@@ -932,284 +731,9 @@ describe("6. warning de-duplication", () => {
 
   test("different failures for the same tool are not suppressed by each other", async () => {
     seedKey("ses_d5", ODD)
-    markAdvice("ses_d5")
     await dispatch("ses_d5", "general")
     await dispatch("ses_d5", "mystery-writer")
     expect(consoleCount("specialist general")).toBe(1)
     expect(consoleCount("specialist mystery-writer")).toBe(1)
-  })
-})
-
-// Q58/T6: the guard binds the most recently seen message agent per session and, for a PM
-// session, requires the PM's own route-directory adapter key before host mutations and the
-// review lifecycle. Warning-only: the binding is the latest observed message agent, not an
-// authenticated session identity, and a missing key never blocks the call.
-describe("8. PM own-route key binding", () => {
-  const pmWarning = (pm: string, route: string, tool: string, status = "missing") =>
-    `${pm} requires its own ${route} route key before ${tool} (PM session key status: ${status})`
-
-  test("binds the latest message agent under the state root", async () => {
-    await message("ses_pm_bind", "pm-odd")
-    expect(hasFile("ses_pm_bind", ".agent")).toBe(true)
-    expect(readFileSync(join(sessionDir("ses_pm_bind"), ".agent"), "utf8")).toContain("pm-odd")
-  })
-
-  test("a PM host mutation without its own key warns and still resolves", async () => {
-    await message("ses_pm_commit", "pm-odd")
-    await expect(before("host_git_commit", "ses_pm_commit", {})).resolves.toBeUndefined()
-    expect(logText()).toContain(pmWarning("pm-odd", ODD, "host_git_commit"))
-    expect(logCount("pm-odd requires its own")).toBe(1)
-  })
-
-  test("a PM review start without its own key warns and still resolves", async () => {
-    await message("ses_pm_review_start", "pm-systematic")
-    await expect(before("host_review_start", "ses_pm_review_start", {})).resolves.toBeUndefined()
-    expect(logText()).toContain(pmWarning("pm-systematic", SYS, "host_review_start"))
-    expect(logCount("pm-systematic requires its own")).toBe(1)
-  })
-
-  test("maps each PM to its own route adapter key", async () => {
-    for (const [pm, route] of [
-      ["pm-odd", ODD],
-      ["pm-systematic", SYS],
-    ]) {
-      const sid = `ses_pm_map_${pm.replace(/-/g, "_")}`
-      await message(sid, pm)
-      await before("host_git_commit", sid, {})
-      expect(logText()).toContain(pmWarning(pm, route, "host_git_commit"))
-    }
-    await probe()
-  })
-
-  test("own fresh route key means silence", async () => {
-    await message("ses_pm_ok", "pm-odd")
-    seedKey("ses_pm_ok", ODD)
-    await before("host_git_commit", "ses_pm_ok", {})
-    expect(logCount("ses_pm_ok")).toBe(0)
-    expect(logCount("requires its own")).toBe(0)
-    await probe()
-  })
-
-  test("a wrong-route own key cannot satisfy the PM requirement", async () => {
-    await message("ses_pm_wrong", "pm-odd")
-    seedKey("ses_pm_wrong", SYS)
-    await before("host_git_commit", "ses_pm_wrong", {})
-    expect(logCount(pmWarning("pm-odd", ODD, "host_git_commit"))).toBe(1)
-  })
-
-  test("an inherited route key cannot satisfy the PM requirement", async () => {
-    seedKey("ses_pm_inh_parent", ODD)
-    seedInherited("ses_pm_inh_child", "ses_pm_inh_parent")
-    await message("ses_pm_inh_child", "pm-odd")
-    await before("host_git_commit", "ses_pm_inh_child", {})
-    expect(logCount(pmWarning("pm-odd", ODD, "host_git_commit"))).toBe(1)
-  })
-
-  test("an unrelated ancestor key cannot mask the missing own key", async () => {
-    seedKey("ses_pm_anc_parent", SYS)
-    seedInherited("ses_pm_anc_child", "ses_pm_anc_parent")
-    await message("ses_pm_anc_child", "pm-odd")
-    await before("host_git_commit", "ses_pm_anc_child", {})
-    expect(logCount(pmWarning("pm-odd", ODD, "host_git_commit"))).toBe(1)
-  })
-
-  test("an expired own key warns as expired and is not revived by refresh", async () => {
-    await message("ses_pm_expired", "pm-odd")
-    seedKey("ses_pm_expired", ODD, 31)
-    const keyPath = join(sessionDir("ses_pm_expired"), `${ODD}.key`)
-    const beforeTs = JSON.parse(readFileSync(keyPath, "utf8")).last_active
-    await before("host_git_commit", "ses_pm_expired", {})
-    const afterTs = JSON.parse(readFileSync(keyPath, "utf8")).last_active
-    expect(afterTs).toBe(beforeTs)
-    expect(logCount(pmWarning("pm-odd", ODD, "host_git_commit", "expired"))).toBe(1)
-  })
-
-  test("a parent-linked PM mints its own key when it loads its adapter skill", async () => {
-    seedInherited("ses_pm_mint", "ses_pm_mint_parent")
-    await message("ses_pm_mint", "pm-odd")
-    await after("skill", "ses_pm_mint", { name: ODD }, "loaded")
-    expect(hasFile("ses_pm_mint", `${ODD}.key`)).toBe(true)
-    await before("host_git_commit", "ses_pm_mint", {})
-    expect(logCount("requires its own")).toBe(0)
-    await probe()
-  })
-
-  test("a non-PM parent-linked session keeps inherited-key minting", async () => {
-    seedInherited("ses_nonpm_mint", "ses_nonpm_mint_parent")
-    await message("ses_nonpm_mint", "gentle-orchestrator")
-    await after("skill", "ses_nonpm_mint", { name: ODD }, "loaded")
-    expect(hasFile("ses_nonpm_mint", `${ODD}.key`)).toBe(false)
-    expect(hasFile("ses_nonpm_mint", "inherited.key")).toBe(true)
-  })
-
-  test("a newer message agent replaces the previous binding", async () => {
-    await message("ses_pm_latest", "pm-odd")
-    await message("ses_pm_latest", "pm-systematic")
-    await before("host_git_commit", "ses_pm_latest", {})
-    expect(logCount(pmWarning("pm-systematic", SYS, "host_git_commit"))).toBe(1)
-    expect(logCount("pm-odd requires")).toBe(0)
-  })
-
-  test("a non-PM message agent clears the PM requirement", async () => {
-    await message("ses_pm_clear", "pm-odd")
-    await message("ses_pm_clear", "gentle-orchestrator")
-    await before("host_git_commit", "ses_pm_clear", {})
-    expect(logCount("requires its own")).toBe(0)
-    await probe()
-  })
-
-  test("tool.execute.before uses the persisted binding, not input.agent or output.agent", async () => {
-    await message("ses_pm_input", "pm-odd")
-    await hooks["tool.execute.before"](
-      { tool: "host_git_commit", sessionID: "ses_pm_input", callID: "c1", agent: "pm-sdd" },
-      { args: {}, agent: "pm-systematic" },
-    )
-    expect(logText()).toContain(pmWarning("pm-odd", ODD, "host_git_commit"))
-    expect(logCount("pm-sdd requires")).toBe(0)
-    expect(logCount("pm-systematic requires")).toBe(0)
-  })
-
-  test("every host_review_* lifecycle call requires the PM own key", async () => {
-    const tools = [
-      "host_review_start",
-      "host_review_capture_result",
-      "host_review_capture_refuter",
-      "host_review_capture_validation",
-      "host_review_capture_correction_plan",
-      "host_review_capture_unachievable",
-      "host_review_acknowledge_approved",
-      "host_review_recover",
-      "host_review_validate",
-    ]
-    await message("ses_pm_lifecycle", "pm-odd")
-    for (const tool of tools) {
-      await expect(before(tool, "ses_pm_lifecycle", {})).resolves.toBeUndefined()
-      expect(logCount(pmWarning("pm-odd", ODD, tool))).toBe(1)
-    }
-  })
-
-  test("every gated host mutation requires the PM own key", async () => {
-    const tools = [
-      "host_git_commit",
-      "host_git_push",
-      "host_gh_issue_create",
-      "host_plan_append",
-      "host_register_project",
-      "host_sandbox_result_install",
-    ]
-    await message("ses_pm_hosts", "pm-odd")
-    for (const tool of tools) {
-      await before(tool, "ses_pm_hosts", {})
-      expect(logCount(pmWarning("pm-odd", ODD, tool))).toBe(1)
-      expect(logText()).toContain(`workflow key status=missing (session: ses_pm_hosts)`)
-    }
-  })
-
-  test("the retired pm-sdd identity is no longer host-mutation gated", async () => {
-    const tools = ["host_sandbox_result_install", "host_sdd_archive_compose"]
-    await message("ses_pm_derived_hosts", "pm-sdd")
-    for (const tool of tools) {
-      await before(tool, "ses_pm_derived_hosts", {})
-      expect(logCount(pmWarning("pm-sdd", "workflow-sdd-secure", tool))).toBe(0)
-    }
-    await probe()
-  })
-
-  test("the PM rule does not gate sandbox writes or task dispatch", async () => {
-    await message("ses_pm_scope", "pm-odd")
-    await before("sandbox_write", "ses_pm_scope", { path: "src/x.ts", content: "x" })
-    await dispatch("ses_pm_scope", "pm-odd")
-    expect(logCount("requires its own")).toBe(0)
-    await probe()
-  })
-
-  test("the binding persists for a new plugin factory in the same session", async () => {
-    await message("ses_pm_resume", "pm-odd")
-    hooks = await guard.default.server({} as any)
-    await before("host_git_commit", "ses_pm_resume", {})
-    expect(logCount(pmWarning("pm-odd", ODD, "host_git_commit"))).toBe(1)
-  })
-
-  test("an invalid session id cannot persist a binding or warn as a PM", async () => {
-    await expect(message("ses_bad/id", "pm-odd")).resolves.toBeUndefined()
-    await expect(before("host_git_commit", "ses_bad/id", {})).resolves.toBeUndefined()
-    expect(logCount("requires its own")).toBe(0)
-  })
-
-  test("a message without an agent clears the previous PM binding", async () => {
-    await message("ses_pm_no_agent", "pm-odd")
-    await hooks["chat.message"]({ sessionID: "ses_pm_no_agent" })
-    await before("host_git_commit", "ses_pm_no_agent", {})
-    expect(logCount("requires its own")).toBe(0)
-    await message("ses_pm_no_agent", "pm-odd")
-    await before("host_git_commit", "ses_pm_no_agent", {})
-    expect(logCount(pmWarning("pm-odd", ODD, "host_git_commit"))).toBe(1)
-  })
-
-  test("a malformed persisted binding is treated as no binding", async () => {
-    await message("ses_pm_malformed", "pm-odd")
-    mkdirSync(sessionDir("ses_pm_malformed"), { recursive: true })
-    writeFileSync(join(sessionDir("ses_pm_malformed"), ".agent"), "{not-json", "utf8")
-    await expect(before("host_git_commit", "ses_pm_malformed", {})).resolves.toBeUndefined()
-    expect(logCount("requires its own")).toBe(0)
-    await message("ses_pm_malformed", "pm-odd")
-    await before("host_git_commit", "ses_pm_malformed", {})
-    expect(logCount(pmWarning("pm-odd", ODD, "host_git_commit"))).toBe(1)
-  })
-})
-
-// Q58/T6 correction: the adapter map must be an own-property-only identity lookup. A plain
-// object literal inherits Object.prototype members, so `constructor`, `toString` and `__proto__`
-// would otherwise resolve to inherited members and masquerade as PM route requirements.
-describe("9. PM adapter map own-property lookup", () => {
-  test("resolves each configured PM identity to its adapter skill", () => {
-    expect(pmRequiredRouteSkill("pm-odd")).toBe("workflow-odd-secure")
-    expect(pmRequiredRouteSkill("pm-systematic")).toBe("workflow-systematic")
-    expect(pmRequiredRouteSkill("pm-sdd")).toBeNull()
-  })
-
-  test("an Astra PM alias binds to its base PM adapter skill", () => {
-    expect(pmRequiredRouteSkill("pm-odd-astra")).toBe("workflow-odd-secure")
-    expect(pmRequiredRouteSkill("pm-systematic-astra")).toBe("workflow-systematic")
-    expect(pmRequiredRouteSkill("pm-sdd-astra")).toBeNull()
-    expect(pmRequiredRouteSkill("pm-odd-astra-extra")).toBeNull()
-  })
-
-  test("constructor is not a PM identity", () => {
-    expect(pmRequiredRouteSkill("constructor")).toBeNull()
-  })
-
-  test("toString is not a PM identity", () => {
-    expect(pmRequiredRouteSkill("toString")).toBeNull()
-  })
-
-  test("__proto__ is not a PM identity", () => {
-    expect(pmRequiredRouteSkill("__proto__")).toBeNull()
-  })
-
-  test("an unknown pm- name is not a PM identity", () => {
-    expect(pmRequiredRouteSkill("pm-unknown")).toBeNull()
-  })
-
-  test("a prototype-member message agent does not trip the PM warning", async () => {
-    await message("ses_pm_proto_name", "constructor")
-    await before("host_git_commit", "ses_pm_proto_name", {})
-    expect(logCount("requires its own")).toBe(0)
-    // Positive control: the same run still warns for a configured PM, so the zero above is a
-    // real absence, not a broken log.
-    await message("ses_pm_proto_ctl", "pm-odd")
-    await before("host_git_commit", "ses_pm_proto_ctl", {})
-    expect(logCount(`pm-odd requires its own ${ODD} route key before host_git_commit`)).toBe(1)
-  })
-
-  test("a retired pm-sdd identity does not trip the PM warning", async () => {
-    await message("ses_pm_sdd_retired", "pm-sdd")
-    await before("host_git_commit", "ses_pm_sdd_retired", {})
-    expect(logCount("requires its own")).toBe(0)
-    // Positive control: the same run still warns for a live PM, so the zero above is a
-    // real absence, not a broken log.
-    await message("ses_pm_sdd_retired_ctl", "pm-odd")
-    await before("host_git_commit", "ses_pm_sdd_retired_ctl", {})
-    expect(logCount(`pm-odd requires its own ${ODD} route key before host_git_commit`)).toBe(1)
   })
 })

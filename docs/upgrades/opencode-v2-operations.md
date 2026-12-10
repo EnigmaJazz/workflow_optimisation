@@ -52,12 +52,11 @@ Four consequences follow, and they are the whole runbook:
 `<derived root>/../home/.config/opencode/systematic.jsonc`, because Systematic reads `$HOME/.config`
 whatever `XDG_CONFIG_HOME` says (`scripts/derive-v2-config.py:720-730`).
 
-Older text in this repository describes the V1 deployment model and still stands for V1:
-`CLAUDE.md` ("Source → review → mirror", and "Deployment is not complete at commit"),
-`WORKFLOW.md` ("Changes that deploy outside a git repo", "Health-check plugin lifecycle") and
-`docs/TODO.md` Q53 ("a restart alone applies nothing … verifier mirror → restart"). Every one of
-those statements is correct for V1 and wrong for V2, where the repair step is `derive --apply`
-instead of the verifier mirror. Where they disagree with this runbook, this runbook governs V2.
+The V1 deployment model is history, not a fallback: **V1 is retired; do not start it.** Some older text in this
+repository still describes it (`CLAUDE.md` "Source → review → mirror"; `WORKFLOW.md` "Changes that deploy outside a
+git repo" and "Health-check plugin lifecycle"; `docs/TODO.md` Q53). Every one of those statements is wrong for V2,
+where the repair step is `derive --apply` instead of the verifier mirror and V1 never runs again. Where they
+disagree with this runbook, this runbook governs.
 
 What `derive` rewrites rather than copies is recorded in its docstring
 (`scripts/derive-v2-config.py:7-19`): `plugin` becomes `plugins`; exact registry pins become
@@ -96,7 +95,7 @@ Pick the row, run the sequence, restart only when the row says so.
 | `cli.json` (V2 CLI config) | `global-config/cli.json` | same | yes | preflight "config in sync" |
 | Local MCP server code | `global-config/mcp/<name>/` | same; `derive` rewrites the server command into the derived root and adds V2-owned env (`scripts/derive-v2-config.py:222-241`) | yes | preflight; the MCP tools answer |
 | Plugin source | `global-config/plugins/*.ts` | tests → commit → review → `derive --apply` | yes (plugin JavaScript loads at start) | preflight "tool registration" is PASS |
-| Plugin version pin | `global-config/opencode.json` (`plugin` array) and `global-config/tui.json` | [`plugin_pins.py`](#plugin-updates) → `derive --apply` | yes | preflight "config in sync" |
+| Plugin version pin | `global-config/opencode.json` (`plugin` array) | [`plugin_pins.py`](#plugin-updates) → `derive --apply` | yes | preflight "config in sync" |
 | Verifier modules or `verify-workflow.sh` | `verify/`, `verify-workflow.sh` | [`verifier_manifest.py update`](#digest-pin-after-verifier-edits) → review → commit → `derive --apply` | yes | `verifier_manifest.py check`; preflight |
 | systemd unit or GitHub drop-in | `changesets/opencode-v2-units/` | `changeset.py apply` → `systemctl --user daemon-reload` | yes, if the unit changed | preflight "unit files" is PASS |
 | AFT backport | installed plugin cache (outside git) | [`patch-aft-v2-schema.py`](#the-aft-constraint) | yes | `--check`; preflight "tool registration" |
@@ -139,14 +138,20 @@ The order is forced. Each step says who runs it (see [Who runs what](#who-runs-w
    `.bak-<timestamp>` beside it. If the output reads `refused:`, nothing was written.
 7. **Restart (owner).** `systemctl --user restart secure-opencode-v2.service`. Restart
    `opencode-perm-v2.service` too only when that unit or its script changed.
-8. **Verify (read-only, anyone).** Run the verifier with the V2 binary resolving first on `PATH`:
-   it derives the major version from `opencode --version` (`verify/21-opencode-major.sh:5-26`). If
-   that detection returns 0 (no `opencode` on `PATH`, or an unparseable version), set
-   `WORKFLOW_VERIFY_OPENCODE_MAJOR=2` explicitly — an undetected V2 behaves as V1 and tries to
-   repair the V1 tree.
+8. **Verify (read-only, anyone).** The verifier decides the major itself: an explicit
+   `WORKFLOW_VERIFY_OPENCODE_MAJOR`, then the V2 prefix binary
+   (`~/.local/share/opencode-v2/prefix/node_modules/.bin/opencode`) by absolute path, then `opencode` on
+   `PATH` (`verify/21-opencode-major.sh:32-73`). The prefix is prepended only if it reports 2;
+   an auto-detected V2 binary on `PATH` leaves `PATH` unchanged.
+   An undeterminable major stops with exit 2 and `OPENCODE_MAJOR_UNKNOWN`, never a V1 guess.
+   V1 is retired: a determinable major 1 (forced, detected, or `opencode` on `PATH`) stops with exit 2 and
+   `OPENCODE_V1_RETIRED: ...` before any check runs, so the verifier never reports or repairs the retired tree.
+   Forced 2 requires the prefix to report 2; otherwise it exits 2 without running `opencode` on `PATH`:
+   `OPENCODE_MAJOR_MISMATCH: major 2 forced but the V2 prefix binary is absent or not V2`.
+   The health-check plugin states the major it knows.
 
    ```fish
-   bash verify-workflow.sh < /dev/null
+   bash ~/ai-workspace/workflow_optimisation-main/verify-workflow.sh < /dev/null
    python3 scripts/opencode-v2-preflight.py --stack
    ```
 
@@ -161,7 +166,7 @@ The order is forced. Each step says who runs it (see [Who runs what](#who-runs-w
    The key is read from the systemd manager; never paste it into a file or a terminal that logs:
 
    ```fish
-   env POOL_PROXY_KEY=(systemctl --user show-environment | grep '^POOL_PROXY_KEY=' | string replace 'POOL_PROXY_KEY=' '') bash verify-workflow.sh --behavioral
+   env POOL_PROXY_KEY=(systemctl --user show-environment | grep '^POOL_PROXY_KEY=' | string replace 'POOL_PROXY_KEY=' '') bash ~/ai-workspace/workflow_optimisation-main/verify-workflow.sh --behavioral
    ```
 
 10. **Record the deploy.** One row in `ROUTER-LOG.md` with the commit and the deploy target
@@ -327,7 +332,7 @@ session does not show the V1 FAILED banner by default. Whether the live V2 launc
 AFT is the one plugin with a V2-only version, set in `V2_PLUGIN_VERSIONS` (`scripts/derive-v2-config.py`):
 
 - The shared source (`global-config/opencode.json`, `global-config/tui.json`) pins
-  `@cortexkit/aft-opencode@0.62.0` exactly, because V1 (the rollback) was proven with it.
+  `@cortexkit/aft-opencode@0.62.0` exactly, because V1 (retired) was last proven with it.
 - `V2_PLUGIN_VERSIONS` maps AFT to **0.66.0**, so the derived V2 config carries `@cortexkit/aft-opencode@~0.66.0`
   and `derive` prints a note saying V2 runs it. Being a `~x.y.z` range, it takes patch updates through
   `v2-plugin-autoupdate.py` like the other plugins; a minor or major move is a deliberate edit of that map.
@@ -361,23 +366,23 @@ proxy key or a token; when a probe needs it, read it from the systemd manager as
 | A unit file was applied by a set | `python3 scripts/changeset.py revert --journal <journal-root>/opencode-v2-units/<run>/journal.jsonl --journal-root backups/changesets --allow-root ~/.config/systemd/user`, newest journal first, then `systemctl --user daemon-reload`. A hand-edited unit is reported as `drift` and left alone. |
 | A plugin update broke the server | `v2-plugin-autoupdate.py` rolls itself back (exit 4) and pins the previous exact version. For a manual pin, `git revert` the pin commit (or approve a different version with `plugin_pins.py`), then `derive --apply` and restart. |
 | AFT 0.66.0 misbehaves on V2 | Set `V2_PLUGIN_VERSIONS` back to `{"@cortexkit/aft-opencode": "0.63.5"}`, `derive --apply`, restart. Per the AFT 0.64 release notes (not tested here), 0.64+ builds a new index store and leaves the pre-0.64 index folders in place, which 0.63.5 reuses, so do not run `aft cache prune-legacy` while 0.63.5 is the rollback. If 0.63.5 still refuses or fails on its index after rollback, remove its index folders so it rebuilds them. The 0.62.0 schema patch route applies only to a rollback to 0.62.0. |
-| The whole stack | Stop V2 (`systemctl --user stop secure-opencode-v2.service opencode-perm-v2.service`), start V1 (`systemctl --user start secure-opencode.service opencode-perm.service`), then `bash verify-workflow.sh < /dev/null`. V1's files were never changed by any V2 operation. |
+| The whole stack | V1 is retired; do not start it. In the checkout you derive from (`~/ai-workspace/workflow_optimisation-main`), `git revert` the commits that broke V2 (do not check out an older commit: the next deploy would bring them back), then `python3 scripts/derive-v2-config.py --source global-config --sandbox-repo ~/agent-sandbox-integration --target ~/.local/share/opencode-v2/config/opencode --apply`, `systemctl --user restart secure-opencode-v2.service`, and `WORKFLOW_VERIFY_OPENCODE_MAJOR=2 bash verify-workflow.sh < /dev/null` followed by `python3 scripts/opencode-v2-preflight.py --stack`. Before the derive and restart, check the selected revision's verifier pin (required): in that checkout, (a) read `VERIFY_SCRIPT` with `grep -m1 'const VERIFY_SCRIPT =' global-config/plugins/workflow-health-check.ts` and confirm that absolute path exists (`test -f <path>`); (b) confirm `sha256sum <path>` equals the `VERIFY_SCRIPT_SHA256` from `grep -m1 'const VERIFY_SCRIPT_SHA256' global-config/plugins/workflow-health-check.ts`; (c) check the runtime checkout, the directory `<dir>` that holds that `<path>` (not the derive checkout): run `python3 <dir>/scripts/verifier_manifest.py check`, which reads its own checkout, not the working directory, and must report the manifest current with the `verify/` modules beside `<path>`. From Q184 S2 U1 the path is `~/ai-workspace/workflow_optimisation-main/verify-workflow.sh`. Revisions before Q184 S2 U1 (for example `a88801f`) point at `~/ai-workspace/workflow_optimisation/verify-workflow.sh`, so that checkout must hold the same bytes before the restart, or the plugin refuses the verifier. Before changing the V2 CLI, record the exact `@opencode/cli` version from the verified working `~/.local/share/opencode-v2/prefix/package.json` in the deployment record outside the prefix; if CLI rollback is needed, use `npm install --prefix ~/.local/share/opencode-v2/prefix --save-exact --no-audit --no-fund @opencode/cli@<recorded-version>`, then restart V2 and rerun the checks above; if no known-good pin was recorded, stop and recover one from verified deployment evidence rather than guessing. |
 | Data | V1's `opencode.db` was only read by the swap and stayed the archive; after the cutover V2 writes its own copy under `~/.local/share/opencode-v2/data/opencode/`, so V1 does not see V2-era sessions. The database-level recovery commands belong to [`opencode-v2-cutover.md`](opencode-v2-cutover.md) ("Recovery"). |
 
-Rolling back to V1 is a service switch, not a file edit, and it is temporary state: V1 resumes from
-the pre-cutover history.
+Rolling back means restoring the last known-good V2 source and re-deriving it; V1 is retired and is never started,
+so a rollback never involves a service switch between stacks.
 
 ## V1 versus V2
 
-| | V1 (rollback) | V2 (live) |
+| | V1 (retired, do not start) | V2 (live) |
 |---|---|---|
 | Units | `secure-opencode.service`, `opencode-perm.service` | `secure-opencode-v2.service`, `opencode-perm-v2.service` |
 | Config root | `~/.config/opencode` | `~/.local/share/opencode-v2/config/opencode` |
 | Data root | `~/.local/share/opencode` | `~/.local/share/opencode-v2/data` |
 | Port | 4096 | 4097 |
 | Binary | system `opencode` | `~/.local/share/opencode-v2/prefix/node_modules/.bin/opencode2` (exact pin) |
-| Deploy | verifier mirrors `global-config/` → `~/.config/opencode`, then restart | owner runs `derive --apply` → derived root, then restart |
-| Verifier role | repairs the live config | reports drift, never repairs (`V2_CONFIG_ROOT_DRIFT`) |
+| Deploy | retired: no V1 deploy runs again | owner runs `derive --apply` → derived root, then restart |
+| Verifier role | retired: a V1 run refuses with `OPENCODE_V1_RETIRED` | reports drift, never repairs (`V2_CONFIG_ROOT_DRIFT`) |
 | Config key | `plugin` | `plugins` |
 | Plugin pins | exact | `~x.y.z` patch ranges |
 | TUI config file | `tui.json` | `cli.json` (`tui.json` is not carried; `tui.jsonc` is never migrated) |
@@ -387,7 +392,9 @@ the pre-cutover history.
 | Restart | `systemctl --user restart secure-opencode.service` | `systemctl --user restart secure-opencode-v2.service` |
 
 The service units conflict (`Conflicts=secure-opencode.service` in
-`changesets/opencode-v2-units/secure-opencode-v2.service`), so only one stack runs at a time.
+`changesets/opencode-v2-units/secure-opencode-v2.service`), so only one stack runs at a time. The V1 column is
+historical: it records what the retired stack was, and no command in it is runnable — **V1 is retired; do not start it.**
+A rollback of the V2 stack is the [Rollback](#rollback) procedure above, never a switch to this column.
 
 ## Common failure modes
 

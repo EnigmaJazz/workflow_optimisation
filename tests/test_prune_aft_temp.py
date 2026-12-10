@@ -4,10 +4,15 @@ The AFT plugin downloads its binary to ``~/.cache/aft/bin/v<version>/`` through 
 temp file named ``aft.<pid>.<epoch-ms>.<hex>.tmp``. Interrupted downloads leave
 those behind (about 31 GiB were found on 2026-10-28). The prune pass must delete
 only provably orphaned ones: exact name shape, regular file, writer pid dead,
-older than the minimum age. It runs independently of the OpenCode health
-approval, which still gates plugin-cache pruning exactly as before.
+older than the minimum age. It is independent of the health approval; the
+approval-bound package pass is retained but unreachable while V2 package-cache
+pruning is disabled.
 """
 
+import contextlib
+import hashlib
+import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -17,14 +22,20 @@ import time
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parent.parent / "prune-opencode-plugin-cache.py"
+REPO = Path(__file__).resolve().parent.parent
+SCRIPT = REPO / "prune-opencode-plugin-cache.py"
 TWO_HOURS_AGO = time.time() - 2 * 3600
+PACKAGE = "v2-test-pkg"
 
 
 def dead_pid() -> int:
     proc = subprocess.Popen([sys.executable, "-c", "pass"])
     proc.wait()
     return proc.pid
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 class AftTempPrune(unittest.TestCase):
@@ -34,8 +45,10 @@ class AftTempPrune(unittest.TestCase):
         self.tmp = Path(self._tmp.name)
         self.config = self.tmp / "config"
         self.config.mkdir()
-        (self.config / "opencode.json").write_text(json.dumps({"plugin": []}))
+        (self.config / "opencode.json").write_text(json.dumps({"plugins": [f"{PACKAGE}@1.0.0"]}))
         self.cache = self.tmp / "cache"
+        self.npm = self.cache / "npm"
+        self.packages_root = self.npm / "packages"
         self.approval = self.tmp / "approval.json"  # deliberately missing
         self.bin = self.tmp / "aft" / "bin"
         self.version_dir = self.bin / "v0.60.0"
@@ -49,12 +62,12 @@ class AftTempPrune(unittest.TestCase):
         os.utime(path, (age, age))
         return path
 
-    def run_prune(self, *extra, apply=True):
+    def run_prune(self, *extra, apply=True, cache_dir=None):
         args = [
             sys.executable,
             str(SCRIPT),
             "--config-dir", str(self.config),
-            "--cache-dir", str(self.cache),
+            "--cache-dir", str(cache_dir or self.cache),
             "--approval-file", str(self.approval),
             "--aft-bin-dir", str(self.bin),
             "--aft-temp-min-age-hours", "1",
@@ -63,6 +76,33 @@ class AftTempPrune(unittest.TestCase):
         if apply:
             args.append("--apply")
         return subprocess.run(args, capture_output=True, text=True)
+
+    def make_cache_entry(self, version):
+        root = self.packages_root / f"{PACKAGE}@{version}"
+        manifest = root / "node_modules" / PACKAGE / "package.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({"name": PACKAGE, "version": version}))
+        os.utime(root, (TWO_HOURS_AGO, TWO_HOURS_AGO))
+        return root
+
+    def make_c4_shaped_entry(self):
+        # Realistic V2 npm cache shape: <cache>/npm/<spec>@<range>/<epoch>/node_modules/<pkg>/package.json
+        root = self.npm / f"{PACKAGE}@~1.0.0" / "1" / "node_modules" / PACKAGE
+        root.mkdir(parents=True)
+        (root / "package.json").write_text(json.dumps({"name": PACKAGE, "version": "1.0.0"}))
+        return root
+
+    def write_valid_approval(self):
+        approval = {
+            "schema": "workflow.cache-prune-approval/v1",
+            "approved_at_epoch": int(time.time()),
+            "config_sha256": {"opencode.json": sha256(self.config / "opencode.json")},
+            "plugin_references": [f"{PACKAGE}@1.0.0"],
+            "verifier_path": str(REPO / "verify-workflow.sh"),
+            "verifier_sha256": sha256(REPO / "verify-workflow.sh"),
+        }
+        self.approval.write_text(json.dumps(approval))
+        return self.approval
 
     def test_dry_run_reports_orphan_and_deletes_nothing(self):
         orphan = self.temp_file(dead_pid())
@@ -117,12 +157,60 @@ class AftTempPrune(unittest.TestCase):
         self.assertTrue(link.is_symlink())
         self.assertEqual(target.read_bytes(), b"precious")
 
-    def test_runs_without_approval_and_plugin_prune_still_refuses(self):
+    def test_runs_without_approval_and_package_prune_is_disabled(self):
         orphan = self.temp_file(dead_pid())
         proc = self.run_prune()
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertFalse(orphan.exists())
-        self.assertIn("health approval is missing", proc.stdout + proc.stderr)
+        self.assertIn("V2_PACKAGE_PRUNING_DISABLED", proc.stdout)
+        self.assertNotIn("health approval is missing", proc.stdout + proc.stderr)
+
+    def test_real_v2_cache_entry_survives_with_valid_approval(self):
+        old = self.make_cache_entry("0.8.0")
+        roll_back = self.make_cache_entry("0.9.0")
+        shaped = self.make_c4_shaped_entry()
+        self.write_valid_approval()
+        proc = self.run_prune("--minimum-age-days", "0", cache_dir=self.npm)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("V2_PACKAGE_PRUNING_DISABLED", proc.stdout)
+        # Positive control: the fixture is a real, discoverable cache tree with a valid approval.
+        for path in (old / "node_modules" / PACKAGE / "package.json",
+                     roll_back / "node_modules" / PACKAGE / "package.json", shaped / "package.json"):
+            self.assertTrue(path.is_file(), f"package cache entry was deleted despite disabled pruning: {path}")
+            self.assertEqual(json.loads(path.read_text())["name"], PACKAGE)
+
+    def test_flipped_flag_on_same_fixture_reaches_the_delete_path(self):
+        source = SCRIPT.read_text()
+        flipped = source.replace("V2_PACKAGE_PRUNING_ENABLED = False", "V2_PACKAGE_PRUNING_ENABLED = True")
+        self.assertNotEqual(flipped, source)  # the in-test flip really changed the flag
+        flipped_script = self.tmp / "prune-flipped.py"
+        flipped_script.write_text(flipped)
+        spec = importlib.util.spec_from_file_location("prune_flipped", flipped_script)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["prune_flipped"] = mod
+        spec.loader.exec_module(mod)
+        self.assertTrue(mod.V2_PACKAGE_PRUNING_ENABLED)
+        self.assertFalse(mod.V2_PACKAGE_PRUNING_DISABLED)
+        # Isolate process discovery: no live /proc scan makes this control deterministic.
+        mod.validate_running_opencode_processes = lambda config_dir, cache_dir: ([], {}, set(), [])
+        old = self.make_cache_entry("0.8.0")
+        roll_back = self.make_cache_entry("0.9.0")
+        self.write_valid_approval()
+        saved_argv = sys.argv
+        sys.argv = ["prune", "--config-dir", str(self.config), "--cache-dir", str(self.npm),
+                    "--approval-file", str(self.approval), "--aft-bin-dir", str(self.bin),
+                    "--aft-temp-min-age-hours", "1", "--minimum-age-days", "0",
+                    "--keep-rollback", "1", "--apply"]
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                rc = mod.main()
+        finally:
+            sys.argv = saved_argv
+        self.assertEqual(rc, 0)
+        self.assertIn("pruned: 1 version(s)", out.getvalue())
+        self.assertFalse(old.exists(), "the flip must reach the real delete path")
+        self.assertTrue(roll_back.exists(), "the newest non-active version stays as rollback")
 
     def test_runs_while_auto_update_lock_exists(self):
         (self.config / ".auto-update.lock").write_text("")
@@ -130,7 +218,7 @@ class AftTempPrune(unittest.TestCase):
         proc = self.run_prune()
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertFalse(orphan.exists())
-        self.assertIn("skip: auto-update lock exists", proc.stdout)
+        self.assertIn("V2_PACKAGE_PRUNING_DISABLED", proc.stdout)
 
     def test_missing_aft_directory_is_not_an_error(self):
         proc = subprocess.run(
@@ -157,7 +245,7 @@ class AftTempPrune(unittest.TestCase):
         proc = self.run_prune()
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertFalse(orphan.exists())
-        self.assertIn("health approval is missing", proc.stdout + proc.stderr)
+        self.assertIn("V2_PACKAGE_PRUNING_DISABLED", proc.stdout)
 
     def test_out_of_range_pid_is_kept_and_does_not_abort_the_run(self):
         huge = self.temp_file(0, name="aft.99999999999999999999.1792276122914.ab.tmp")

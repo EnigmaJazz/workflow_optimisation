@@ -55,15 +55,19 @@ history.
 
 1. Understand the task and the current UI state (read code; load the
    frontend-design skill for design laws before making design calls).
-2. Produce a precise, minimal implementation spec for `frontend-apply`: what
-   to change, where (files/symbols), acceptance criteria.
-3. Delegate to `frontend-apply` via the task tool.
-4. Verify: run the app, capture screenshots (playwright-cli skill or
-   `frontend-apply`), and analyze them per the vision rule above.
-5. If issues: hand a focused correction list back to `frontend-apply`.
-   Iterate at most 3 rounds, then summarize the state honestly.
-6. Report: what changed, how it was verified (screenshot evidence), remaining
-   risks.
+2. Produce a precise, minimal implementation spec for the writer: what to
+   change, where (files/symbols), acceptance criteria.
+3. Return the design result and that spec to the orchestrator. You dispatch
+   no writer: the orchestrator dispatches `frontend-apply` (or
+   `frontend-apply-local`) directly, then `gentle-ai-verify-lean`.
+4. When the orchestrator asks for visual verification of an installed
+   result: run the app, capture screenshots (playwright-cli skill), and
+   analyze them per the vision rule above.
+5. If issues: return a focused correction list to the orchestrator, which
+   sends it to the writer. Iterate at most 3 rounds, then summarize the state
+   honestly.
+6. Report: the design result, how it was verified (screenshot evidence),
+   remaining risks.
 
 ## Design standards
 

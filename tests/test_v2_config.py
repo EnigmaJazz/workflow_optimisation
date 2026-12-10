@@ -64,9 +64,15 @@ class CliJson(unittest.TestCase):
     def test_it_carries_no_plugin_that_cannot_load_on_v2(self):
         self.assertEqual(blocked(self.cli["plugins"]), [])
 
-    def test_v1_only_tui_plugins_exist_in_tui_json_so_the_guard_is_not_vacuous(self):
-        tui = json.loads((CONFIG / "tui.json").read_text())["plugin"]
-        self.assertTrue(blocked(tui), "tui.json should still hold V1-only entries; they must never reach cli.json")
+    def test_the_approved_plugin_list_stays_empty(self):
+        # Reason: the mirrored V2 plugin list must stay empty until a V2 plugin is approved.
+        self.assertEqual(self.cli["plugins"], [],
+                         "cli.json is the approved V2 plugin list; it must stay empty until a V2 plugin is approved")
+        # Negative control: the same comparison rejects a loadable entry, so an empty list is not a vacuous pass.
+        synthetic = {"plugins": ["ok-plugin@1.0.0"]}
+        self.assertEqual(blocked(synthetic["plugins"]), [], "the control entry must load on V2")
+        with self.assertRaises(AssertionError):
+            self.assertEqual(synthetic["plugins"], [])
 
     def test_detector_positive_control(self):
         self.assertEqual(blocked(["opencode-subagent-statusline@1.3.1", "file:///x/y.js", "ok-plugin@1.0.0"]),

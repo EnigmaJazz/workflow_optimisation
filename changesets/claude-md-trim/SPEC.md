@@ -9,8 +9,8 @@ The coordinator applies the result on the host with scripts/changeset.py after r
 - S1. A change set `changesets/claude-md-trim/changeset.json` (schema workflow-changeset/v1) with
   `block_replace` ops on `~/.claude/CLAUDE.md` for the `gentle-ai:orchestrator` and
   `gentle-ai:agent-routing` blocks. `expect_before` must equal, byte for byte,
-  `upstream/orchestrator.md` and `upstream/agent-routing.md` (snapshots taken 2026-11-10 from the live
-  file; `tests/test_claude_overlay.py` builds the fixture from those two files, so no whole-file copy is kept).
+  `upstream/orchestrator.md` and `upstream/agent-routing.md` (snapshots refreshed 2026-12-10 from a real gentle-ai 5.2.0 sync, persona gentleman;
+  originally taken 2026-11-10; `tests/test_claude_overlay.py` builds the fixture from those two files, so no whole-file copy is kept).
   Note: `gentle-ai:remote-authorization` is nested inside agent-routing; keep its markers and its
   text in the replacement verbatim.
 - S2. The replacement keeps in each block only a short pointer (a few lines) plus any rule that
@@ -53,3 +53,15 @@ commits, checks and the S# covered.
 - Superseded sets (`claude-advisor-triggers`, superseded by `claude-model-routing`) are retired
   or skipped, so the check does not exit 1 on every run.
 - Tests cover all three cases, each with a positive control.
+
+## Amendment A2 (2026-12-10) after gentle-ai 5.2.0
+- The skill `file_create` op left `claude-md-trim`. The owner maintains the skill after the first
+  install, so a persistent set that compares its bytes conflicted for ever. First-time install is the
+  separate one-shot set `changesets/claude-orchestration-skill` (not in `PERSISTENT`). Its `skill.md`
+  is the 2026-11-10 text and is not refreshed with the upstream snapshots.
+- `expect_before` and `upstream/*.md` now hold the gentle-ai 5.2.0 blocks, cut with the
+  `changeset.py` `block_span` rules.
+- The checker reports a conflict in a non-persistent set as `drifted` (exit code unaffected).
+  A persistent-set conflict still exits 1.
+- After each gentle-ai upgrade run `scripts/claude-overlay-check.py --refresh-upstream <sync CLAUDE.md>`
+  (see `docs/upgrades/claude-md-trim.md`). It refuses when a marker is not unique.

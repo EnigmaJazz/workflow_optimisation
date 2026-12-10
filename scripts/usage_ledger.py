@@ -32,8 +32,10 @@ import math
 import os
 import re
 import sqlite3
+import subprocess
 import sys
 import uuid
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 try:
@@ -65,8 +67,8 @@ PROXY_WINDOWS = (("fiveHour", "5h"), ("weekly", "7d"), ("monthly", "month"))
 CODEX_WINDOWS = {300: "5h", 10080: "7d"}  # rate-limit window_minutes -> ledger window
 STATUSLINE_SEGMENT = r"[0-9]+[dhm](?: [0-9]+[dhm])*"
 STATUSLINE_LINE = re.compile(
-    rf"^session (?P<session>[0-9]{{1,3}})%, resets in (?P<session_reset>{STATUSLINE_SEGMENT})"
-    rf" · week (?P<week>[0-9]{{1,3}})%, resets in (?P<week_reset>{STATUSLINE_SEGMENT})$")
+    rf"^session (?P<session>[0-9]{{1,3}})%(?:, resets in (?P<session_reset>{STATUSLINE_SEGMENT}))?"
+    rf" · week (?P<week>[0-9]{{1,3}})%(?:, resets in (?P<week_reset>{STATUSLINE_SEGMENT}))?$")
 QUOTA_SCHEMA = """CREATE TABLE IF NOT EXISTS quota (
   source TEXT NOT NULL, subscription TEXT NOT NULL,
   window TEXT NOT NULL CHECK (window IN ('5h','7d','month')), ts TEXT NOT NULL,
@@ -143,6 +145,23 @@ def connect():
     except Exception:
         db.close()
         raise
+    return db
+
+
+def connect_read_only():
+    """For `route`: never create, migrate or write the ledger. A missing ledger or quota table reads as empty."""
+    # realpath, not abspath: resolve "link/.." the way the kernel does, so the checked and opened file agree
+    path = os.path.realpath(os.environ.get("USAGE_LEDGER_DB") or os.path.expanduser("~/.local/state/usage-ledger/ledger.sqlite"))
+    if os.path.exists(path):
+        db = sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True)
+        if db.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:
+            db.close()
+            raise LedgerError("future ledger schema version")
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='quota'").fetchone():
+            return db
+        db.close()
+    db = sqlite3.connect(":memory:")
+    db.execute(QUOTA_SCHEMA)
     return db
 
 
@@ -710,6 +729,24 @@ def statusline_files(root):
     return sorted(p for p in glob.glob(os.path.join(root, "**", "*"), recursive=True) if os.path.isfile(p))
 
 
+def statusline_reset(mtime, text):
+    """mtime + a `[Nd] [Nh] [Nm]` countdown + its smallest shown unit, as an ISO time; None without a countdown.
+
+    The renderer truncates the countdown and renders before mtime, so the real reset is earlier than
+    mtime + countdown + unit. Adding the unit keeps the estimate at or after the real reset: an estimate
+    never ends a window early (a premature rollover would mark a full window as empty)."""
+    if not text:
+        return None
+    units = {"d": 86400, "h": 3600, "m": 60}
+    parts = re.findall(r"([0-9]+)([dhm])", text)
+    if not parts:
+        return None
+    # The renderer shows minutes, or hours, below a day and omits a zero hour after days ("1d" = 24h-25h), so
+    # the truncation is under 1 m with minutes shown and under 1 h otherwise.
+    secs = sum(int(n) * units[u] for n, u in parts) + (60 if any(u == "m" for _, u in parts) else 3600)
+    return iso_utc(mtime + timedelta(seconds=secs))
+
+
 def statusline_sync(db, a, floor_ms, floor_day):
     """READ the last rendered statusline line per file; nothing is ever written under the root."""
     root = a.statusline_root
@@ -738,15 +775,94 @@ def statusline_sync(db, a, floor_ms, floor_day):
             continue
         if last is None or parse_ts(ts) > parse_ts(last):
             last = ts
-        for window, pct in (("5h", int(m["session"])), ("7d", int(m["week"]))):
+        mtime = parse_ts(ts)
+        for window, pct, reset in (("5h", int(m["session"]), m["session_reset"]), ("7d", int(m["week"]), m["week_reset"])):
             key = (window, ts)
             if key not in samples or pct > samples[key]["used_pct"]:
+                try:
+                    resets_at = statusline_reset(mtime, reset)
+                except (OverflowError, ValueError):
+                    resets_at = None
                 samples[key] = dict(source="claude-statusline", subscription="claude", window=window,
-                                    ts=ts, used_pct=float(pct), resets_at=None, cap_usd=None)
+                                    ts=ts, used_pct=float(pct), resets_at=resets_at, cap_usd=None)
     counts = {"inserted": 0, "updated": 0, "unchanged": 0}
     for key in sorted(samples):
         counts[put_quota(db, **samples[key])] += 1
     return counts, last, seen, rejected, 0, ok
+
+
+AGY_TIMEOUT_S = 60
+AGY_ARGV_TAIL = ["-p", "/usage", "--output-format", "json"]
+AGY_SUBSCRIPTIONS = {"gemini-": "antigravity", "3p-": "antigravity-3p"}
+AGY_WINDOWS = {"5h": "5h", "weekly": "7d"}
+AGY_UNUSED_RESET = "1970-01-02T00:00:00Z"  # an unused bucket reports the 1970 epoch
+
+
+def quota_fraction(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value) and 0 <= value <= 1
+    except OverflowError:  # a huge JSON integer
+        return False
+
+
+def agy_buckets(doc):
+    """The bucket list of an `agy /usage` document; any other shape is a bad source."""
+    if not isinstance(doc, dict) or doc.get("status") != "SUCCESS":
+        raise BadSource()
+    try:
+        groups = doc["command"]["data"]["groups"]
+        if not isinstance(groups, list) or not all(isinstance(g, dict) and isinstance(g.get("buckets"), list)
+                                                   and g["buckets"] for g in groups) or not groups:
+            raise BadSource()
+        return [b for g in groups for b in g["buckets"]]
+    except (KeyError, TypeError):
+        raise BadSource()
+
+
+def agy_sync(db, a, floor_ms, floor_day):
+    """Run `agy /usage` (zero token cost) and store one quota row per known bucket."""
+    # run the file that was checked, never a PATH lookup; join, not abspath: abspath folds "link/.." lexically
+    path = a.agy if os.path.isabs(a.agy) else os.path.join(os.getcwd(), a.agy)
+    if not (os.path.isfile(path) and os.access(path, os.X_OK)):
+        raise MissingSource()
+    try:
+        proc = subprocess.run([path, *AGY_ARGV_TAIL], capture_output=True, stdin=subprocess.DEVNULL,
+                              timeout=AGY_TIMEOUT_S, check=False)
+        if proc.returncode != 0:
+            raise BadSource()
+        buckets = agy_buckets(json.loads(proc.stdout))
+    except (subprocess.SubprocessError, OSError, ValueError):
+        raise BadSource()
+    ts, rejected, rows, seen = now_iso(), 0, {}, {}
+    unused = parse_ts(AGY_UNUSED_RESET)
+    for bucket in buckets:
+        if not isinstance(bucket, dict):
+            rejected += 1
+            continue
+        bid, window, fraction = bucket.get("id"), bucket.get("window"), bucket.get("remaining_fraction")
+        subscription = next((sub for prefix, sub in AGY_SUBSCRIPTIONS.items()
+                             if isinstance(bid, str) and bid.startswith(prefix)), None)
+        if (subscription is None or not isinstance(window, str) or window not in AGY_WINDOWS
+                or not quota_fraction(fraction)):
+            rejected += 1
+            continue
+        reset = quota_reset(bucket.get("reset_time"))
+        if reset is not None and parse_ts(reset) <= unused:
+            reset = None
+        seen[(subscription, AGY_WINDOWS[window])] = seen.get((subscription, AGY_WINDOWS[window]), 0) + 1
+        rows[(subscription, AGY_WINDOWS[window])] = dict(
+            source="antigravity-usage", subscription=subscription, window=AGY_WINDOWS[window], ts=ts,
+            used_pct=round((1 - fraction) * 100, 2), resets_at=reset, cap_usd=None)
+    for key, n in seen.items():
+        if n > 1:  # two or more buckets for one window: store none, reject each
+            del rows[key]
+            rejected += n
+    counts = {"inserted": 0, "updated": 0, "unchanged": 0}
+    for key in sorted(rows):
+        counts[put_quota(db, **rows[key])] += 1
+    return counts, ts, len(buckets), rejected, 0, True
 
 
 V2_PROJECTED = """SELECT id, session_id, time_created,
@@ -909,6 +1025,7 @@ def sync(db, a):
         ("codex-limits", lambda d, x, f, day: jsonl_sync(d, "codex-limits", x.codex_root, bool(x.since),
                                                          f, day, codex_quota_events, put_quota)),
         ("claude-statusline", statusline_sync),
+        ("antigravity-usage", agy_sync),
     )]
     if a.json_out:
         print(json.dumps({"schema_version": SCHEMA_VERSION,
@@ -968,6 +1085,38 @@ def die(msg):
     sys.exit(3)
 
 
+QUOTA_WINDOWS = ("5h", "7d", "month")
+
+
+QUOTA_MAX_AGE_HOURS = 24 * 366  # bounds timedelta(hours=...) well inside its range
+
+
+def finite_number(v):
+    try:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    except OverflowError:  # a huge JSON integer
+        return False
+
+
+def validate_quota_thresholds(qt):
+    if not isinstance(qt, dict):
+        raise ValueError("quota_thresholds must be an object")
+    for sub, windows in qt.items():
+        if sub.startswith("_"):
+            continue
+        if not isinstance(windows, dict):
+            raise ValueError(f"{sub}: windows must be an object")
+        for window, t in windows.items():
+            if window not in QUOTA_WINDOWS or not isinstance(t, dict):
+                raise ValueError(f"{sub}: window must be one of {QUOTA_WINDOWS}")
+            d, k, h = (t.get(x) for x in ("downgrade_at", "skip_tier3_at", "max_age_hours"))
+            if not all(finite_number(v) for v in (d, k, h)):
+                raise ValueError(f"{sub} {window}: downgrade_at, skip_tier3_at, max_age_hours must be finite numbers")
+            if not 0 < d <= k <= 100 or not 0 < h <= QUOTA_MAX_AGE_HOURS:
+                raise ValueError(f"{sub} {window}: need 0 < downgrade_at <= skip_tier3_at <= 100 "
+                                 f"and 0 < max_age_hours <= {QUOTA_MAX_AGE_HOURS}")
+
+
 def load_config(path):
     if not path:
         return {}
@@ -979,6 +1128,7 @@ def load_config(path):
                 raise ValueError(f"{sub}: unit must be tokens|calls; limit and window_hours must be positive")
             if not 0 < t["downgrade_at"] <= t["skip_tier3_at"] <= 1:
                 raise ValueError(f"{sub}: need 0 < downgrade_at <= skip_tier3_at <= 1")
+        validate_quota_thresholds(cfg.get("quota_thresholds", {}))
     except (OSError, ValueError, KeyError, TypeError) as e:
         die(f"bad config {path}: {e!r}")
     return cfg
@@ -1016,6 +1166,24 @@ def report(db, a):
         print("\t".join(("window", str(session), s.isoformat(), e.isoformat(), str(tokens))))
 
 
+def quota_state(pct, t):
+    return 2 if pct >= t["skip_tier3_at"] else 1 if pct >= t["downgrade_at"] else 0
+
+
+def latest_sample(db, sub, window, now):
+    """Newest quota sample with ts <= now as (when, ts, used_pct, resets_at), or None."""
+    samples = []
+    for ts, pct, resets in db.execute("SELECT ts, used_pct, resets_at FROM quota WHERE subscription=? AND window=?",
+                                      (sub, window)):
+        try:  # parsed, not string-compared: ts formats differ; an unparseable row is skipped
+            when = parse_ts(ts)
+        except (ValueError, TypeError, OverflowError, OSError):
+            continue
+        if when <= now:
+            samples.append((when, ts, pct, resets))
+    return max(samples, key=lambda x: x[:3]) if samples else None
+
+
 def check(db, a):
     cfg = load_config(a.config)
     now = parse_ts(a.now) if a.now else datetime.now(timezone.utc)
@@ -1028,7 +1196,206 @@ def check(db, a):
         state = 2 if frac >= t["skip_tier3_at"] else 1 if frac >= t["downgrade_at"] else 0
         worst = max(worst, state)
         print(f"{sub}\t{STATES[state]}\t{used}/{t['limit']} {t['unit']} in {t['window_hours']}h")
+    for sub, windows in sorted(cfg.get("quota_thresholds", {}).items()):
+        if sub.startswith("_"):
+            continue
+        for window, t in sorted(windows.items()):
+            latest = latest_sample(db, sub, window, now)
+            if not latest or now - latest[0] > timedelta(hours=t["max_age_hours"]):
+                print(f"{sub}\t{window}\tunknown\tno recent sample")
+                continue
+            _, ts, pct, _ = latest
+            state = quota_state(pct, t)
+            worst = max(worst, state)
+            print(f"{sub}\t{window}\t{STATES[state]}\t{pct:.15g}% (sample {ts})")
     return worst
+
+
+# --------------------------------------------------------------------------- route
+
+ROUTE_POOLS = ("opencode", "codex", "claude", "antigravity", "antigravity-claude")  # the pools a route config may name
+ROUTE_TASKS = {"question": ("opencode", "codex", "claude"),
+               "plan": ("antigravity", "codex", "antigravity-claude", "claude"),
+               "implement": ("antigravity", "claude", "opencode"), "advise": ("antigravity-claude", "claude")}
+ANTIGRAVITY_TASKS = ("plan", "implement")  # antigravity is legal only here; codex never implements
+ANTIGRAVITY_CLAUDE_TASKS = ("plan", "advise")  # antigravity-claude is legal only here
+ADVISE_POOLS = ("antigravity-claude", "claude")  # advisor-ladder step 1 is Opus only; Codex is step 2
+INDEPENDENT_PLAN_POOLS = ("antigravity", "codex")  # Q189: other model families than the Claude Tier 2
+WINDOW_HOURS = {"5h": 5, "7d": 168, "month": 720}  # fixed window lengths for the pace term (Q188 A3)
+PACE_RANK = {"expiring": 0, "steady": 1, "rest": 2}
+SAME_CYCLE = timedelta(hours=2)  # resets_at values this close belong to one window cycle
+WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+def in_peak(cfg, now):
+    """True when `now` (UTC) falls in a configured peak range on a configured weekday."""
+    peak = cfg.get("peak_hours") or {}
+    if WEEKDAYS[now.weekday()] not in peak.get("days", ()):
+        return False
+    minute = now.hour * 60 + now.minute
+    for rng in peak.get("utc", ()):
+        (h1, m1), (h2, m2) = (map(int, part.split(":")) for part in rng.split("-"))
+        if h1 * 60 + m1 <= minute < h2 * 60 + m2:
+            return True
+    return False
+
+
+def window_state(db, sub, window, t, now):
+    """(used_pct, state) for one window, or None when unknown (no sample, or sample older than max_age_hours)."""
+    latest = latest_sample(db, sub, window, now)
+    if not latest or now - latest[0] > timedelta(hours=t["max_age_hours"]):
+        return None
+    _, _, pct, resets = latest
+    try:
+        if resets is not None and parse_ts(resets) <= now:  # fresh sample, window has reset since
+            return 0, 0
+    except (ValueError, TypeError, OverflowError, OSError):
+        pass
+    return pct, quota_state(pct, t)
+
+
+def subscription_state(db, cfg, sub, now):
+    """(headroom, state) when every configured window is known, else None."""
+    windows = cfg.get("quota_thresholds", {}).get(sub)
+    states = [window_state(db, sub, w, t, now) for w, t in (windows or {}).items()]
+    if not states or None in states:
+        return None
+    return 100 - max(u for u, _ in states), max(st for _, st in states)
+
+
+def long_window_surplus(db, cfg, sub, now):
+    """(surplus, hours_left) from a member's long window only; None when any input is unknown."""
+    window = (cfg.get("long_window") or {}).get(sub)
+    t = (cfg.get("quota_thresholds", {}).get(sub) or {}).get(window)
+    latest = latest_sample(db, sub, window, now) if t else None
+    if not latest or now - latest[0] > timedelta(hours=t["max_age_hours"]) or not latest[3]:
+        return None
+    try:
+        hours_left = (parse_ts(latest[3]) - now).total_seconds() / 3600
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+    if hours_left <= 0:
+        return None
+    old = None
+    for ts, pct, resets in db.execute("SELECT ts, used_pct, resets_at FROM quota WHERE subscription=? AND window=?",
+                                      (sub, window)):
+        try:
+            when, reset = parse_ts(ts), parse_ts(resets)
+        except (ValueError, TypeError, OverflowError, OSError):
+            continue
+        if now - timedelta(hours=24) <= when <= now and abs(reset - parse_ts(latest[3])) <= SAME_CYCLE \
+                and (old is None or when < old[0]):
+            old = (when, pct)
+    gap = (latest[0] - old[0]).total_seconds() / 3600 if old else 0
+    if gap < 2:
+        return None, hours_left  # the reset is known; the burn is not
+    headroom = 100 - latest[2]  # surplus lies in [0, headroom]: a falling use cannot add quota
+    return min(headroom, max(0.0, headroom - (latest[2] - old[1]) / gap * hours_left)), hours_left
+
+
+def long_window_pace(db, cfg, sub, now):
+    """(projected, over_pace) from the newest long-window sample itself; None when the pace is unknown.
+
+    projected = used_pct * window_hours / max(window_hours - hours_left, min_elapsed_hours), with hours_left
+    taken at the sample time, so the projection changes only with a new sample: the use at the reset if the
+    pace so far holds. A reset padded past the window (hours_left > window_hours) meets the floor.
+    Over pace: projected > the window's skip_tier3_at. Unknown: no sample, an expired sample, no or an
+    unparseable resets_at, or a reset that has elapsed.
+    """
+    window = (cfg.get("long_window") or {}).get(sub)
+    t = (cfg.get("quota_thresholds", {}).get(sub) or {}).get(window)
+    latest = latest_sample(db, sub, window, now) if t and window in WINDOW_HOURS else None
+    if not latest or now - latest[0] > timedelta(hours=t["max_age_hours"]):
+        return None
+    try:
+        reset = parse_ts(latest[3]) if latest[3] else None
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+    if latest[2] == 0 and (reset is None or reset <= parse_ts(AGY_UNUSED_RESET)):
+        return 0, False  # an unused bucket (Q189): pace known, projected 0
+    if reset is None or reset <= now:
+        return None
+    span, left_at_sample = WINDOW_HOURS[window], (reset - latest[0]).total_seconds() / 3600
+    projected = latest[2] * span / max(span - left_at_sample, cfg.get("min_elapsed_hours", 12))
+    return projected, projected > t["skip_tier3_at"]
+
+
+def route_pool(db, cfg, pool, spec, now):
+    """Route row for one pool. pace_class (Q188): `expiring` = the Q187 surplus tests, pace known, not over pace,
+    projected <= 100 and every window of every eligible member at state 0; `steady` = pace known, not over pace, every window of every eligible member at state 0;
+    `rest` = the others. Mixed members take the worst member: any unknown pace is unknown, any over pace is over."""
+    row = {"eligible": False, "headroom": None, "reason": None, "expiring": False, "surplus": None,
+           "hours_left": None, "projected": None, "over_pace": None, "pace_class": None}
+    if pool == "opencode" and in_peak(cfg, now):
+        return {**row, "reason": "peak hours"}
+    members = {m: subscription_state(db, cfg, m, now) for m in spec["members"]}
+    ok = {m: v for m, v in members.items() if v and v[1] < 2}
+    if not ok:
+        why = ", ".join(f"{m} {'unknown' if v is None else STATES[v[1]]}" for m, v in members.items())
+        return {**row, "reason": f"no eligible member ({why})"}
+    paces = [long_window_pace(db, cfg, m, now) for m in ok]
+    projected, over = (None, None) if None in paces else (max(p for p, _ in paces), any(o for _, o in paces))
+    steady = over is False and all(v[1] == 0 for v in ok.values())
+    row.update(eligible=True, headroom=min(v[0] for v in ok.values()), reason="ok", projected=projected,
+               over_pace=over, pace_class="steady" if steady else "rest")
+    longs = [long_window_surplus(db, cfg, m, now) for m in ok]
+    if None in longs:
+        return row
+    row["hours_left"] = max(x[1] for x in longs)
+    if any(x[0] is None for x in longs):
+        return row
+    row["surplus"] = min(x[0] for x in longs)
+    hours = cfg.get("use_before_reset_hours") or {}
+    if steady and projected <= 100 and all(
+            x[1] <= hours.get(cfg["long_window"][m], 0) and x[0] >= cfg.get("min_surplus", 10)
+            for m, x in zip(ok, longs)):
+        row.update(expiring=True, pace_class="expiring")
+    return row
+
+
+def route(db, a):
+    cfg = load_config(a.config)
+    now = parse_ts(a.now) if a.now else datetime.now(timezone.utc)
+    pools = cfg.get("route_pools")
+    if not isinstance(pools, dict) or not all(isinstance(v, dict) and v.get("members") for v in pools.values()):
+        die("bad config: route_pools must map pool names to {members: [...]}")
+    if set(pools) - set(ROUTE_POOLS):
+        die(f"bad config: route_pools allows only {ROUTE_POOLS}, got {sorted(set(pools) - set(ROUTE_POOLS))}")
+    if not isinstance(cfg.get("route_tasks", {}), dict):
+        die("bad config: route_tasks must map task names to pool lists")
+    floor = cfg.get("min_elapsed_hours", 12)
+    if not finite_number(floor) or floor <= 0:
+        die("bad config: min_elapsed_hours must be a positive finite number")
+    tasks = {**ROUTE_TASKS, **cfg.get("route_tasks", {})}
+    order = tasks.get(a.task)
+    if order is None:
+        die(f"unknown task {a.task!r}: use {sorted(tasks)}")
+    if not isinstance(order, (list, tuple)) or set(order) - set(ROUTE_POOLS) or (
+            "antigravity" in order and a.task not in ANTIGRAVITY_TASKS) or (
+            "antigravity-claude" in order and a.task not in ANTIGRAVITY_CLAUDE_TASKS) or (
+            "codex" in order and a.task == "implement") or (a.task == "advise" and set(order) - set(ADVISE_POOLS)):
+        die(f"bad config: route_tasks.{a.task} must list pools from {ROUTE_POOLS}; "
+            f"antigravity only in {ANTIGRAVITY_TASKS}; antigravity-claude only in {ANTIGRAVITY_CLAUDE_TASKS}; "
+            f"codex never in implement; advise only {ADVISE_POOLS}")
+    rows = [{"pool": pool, **route_pool(db, cfg, pool, pools[pool], now)} for pool in order if pool in pools]
+    best = [r for r in rows if r["eligible"]]  # rows are in tie order and sorted() is stable
+    ranked = [r["pool"] for r in sorted(best, key=lambda r: (
+        PACE_RANK[r["pace_class"]], *((r["hours_left"], -r["surplus"]) if r["expiring"] else (-r["headroom"], 0))))]
+    if a.task == "plan":  # owner condition (Q189): an eligible Gemini or Codex drafter ranks before any Claude pool
+        ranked = [p for p in ranked if p in INDEPENDENT_PLAN_POOLS] + [p for p in ranked if p not in INDEPENDENT_PLAN_POOLS]
+    choice = ranked[0] if ranked else None
+    if a.json_out:
+        print(json.dumps({"pools": rows, "ranked": ranked, "choice": choice}))
+    else:
+        f = lambda v: "-" if v is None else f"{v:.15g}"
+        for r in rows:
+            pace = "-" if r["pace_class"] is None else \
+                f"{r['pace_class']}:{'unknown' if r['projected'] is None else format(r['projected'], '.1f')}"
+            print(f"{r['pool']}\t{'yes' if r['eligible'] else 'no'}\t{f(r['headroom'])}\t{r['reason']}\t"
+                  f"{'yes' if r['expiring'] else 'no'}\t{f(r['surplus'])}\t{f(r['hours_left'])}\t{pace}")
+        print(f"ranked {','.join(ranked) or 'none'}")
+        print(f"choice {choice or 'none'}")
+    return 0 if choice else 2
 
 
 # --------------------------------------------------------------------------- rollup
@@ -1038,7 +1405,7 @@ ROLLUP_GROUPS = ("claude", "openai", "opencode-go", "opencode-cc", "google-api",
 ROLLUP_WINDOWS = ("5h", "7d", "month")
 ROLLUP_TZ = "Europe/London"
 ROLLUP_SOURCES = ("claude", "codex", "opencode", "opencode-v2", "proxy-polls",
-                  "codex-limits", "claude-statusline")
+                  "codex-limits", "claude-statusline", "antigravity-usage")
 ROLLUP_COLS = ("row_type date subscription tier calls input output cache_read cache_write "
                "cost_usd cost_observed_calls window sample_count max_used_pct "
                "observed_increase_pct comparable_delta_count source status last_seen "
@@ -1046,7 +1413,8 @@ ROLLUP_COLS = ("row_type date subscription tier calls input output cache_read ca
 
 ROLLUP_CAPABILITIES = {"claude": ["usage"], "codex": ["usage"], "opencode": ["usage"],
                        "opencode-v2": ["usage"], "proxy-polls": ["quota"],
-                       "codex-limits": ["quota"], "claude-statusline": ["quota"]}
+                       "codex-limits": ["quota"], "claude-statusline": ["quota"],
+                       "antigravity-usage": ["quota"]}
 
 
 def rollup_dates(frm, to):
@@ -1274,8 +1642,8 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     home = os.path.expanduser
 
-    def cmd(name, fn, **defaults):
-        s = sub.add_parser(name)
+    def cmd(name, fn, aliases=(), **defaults):
+        s = sub.add_parser(name, aliases=aliases)
         s.set_defaults(fn=fn)
         for flag, default in defaults.items():
             s.add_argument("--" + flag.replace("_", "-"), default=default)
@@ -1295,6 +1663,8 @@ def main(argv=None):
     s.add_argument("--opencode-db", default=home("~/.local/share/opencode-v2/data/opencode/opencode.db"))
     s.add_argument("--statusline-root", default=home("~/.codecast/statusline"),
                    help="Claude statusline READ root: the last rendered line is read, never written")
+    s.add_argument("--agy", default=home("~/.local/bin/agy"),
+                   help="Antigravity CLI; `agy -p /usage --output-format json` supplies its quota")
     s.add_argument("--json", action="store_true", dest="json_out",
                    help="emit {schema_version:2,sources:[...]} with allow-listed counts only")
     r = cmd("record", record, tier=None, ts=None, kind="usage", session=None, model=None, project=None, stage=None)
@@ -1305,7 +1675,11 @@ def main(argv=None):
     r.add_argument("--stage", default=None,
                    help="filter stage; proxy-only compatibility alias for agent")
     r.add_argument("--window-hours", type=float, default=5)
-    cmd("check", check, now=None).add_argument("--config", required=True)
+    cmd("check", check, aliases=("status",), now=None).add_argument("--config", required=True)
+    s = cmd("route", route, now=None)
+    s.add_argument("--config", required=True)
+    s.add_argument("--task", default="question", help="question (default), plan or implement")
+    s.add_argument("--json", action="store_true", dest="json_out")
     s = sub.add_parser("rollup", help="derive usage, quota and coverage for inclusive local days")
     s.set_defaults(fn=rollup)
     s.add_argument("--from", dest="date_from", required=True, help="first local day YYYY-MM-DD")
@@ -1322,7 +1696,7 @@ def main(argv=None):
             print("usage_ledger: rollup dates are outside the supported range", file=sys.stderr)
             sys.exit(2)
     try:
-        db = connect()
+        db = connect_read_only() if a.cmd == "route" else connect()
     except LedgerError:
         die("incompatible ledger database")
     try:

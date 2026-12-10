@@ -30,19 +30,16 @@ deploys and self-heals all of it. Changes here take effect in every project on t
 HOME="$(mktemp -d)" bun test tests/routing-guard
 HOME="$(mktemp -d)" bun test tests/routing-guard -t "<test name pattern>"
 
-# use-grep-tool plugin tests (load the user-owned files under ~/.config/opencode/plugins; they fail if absent)
-bun test tests/use-grep-tool
-
 # Python tests (change-set tool, plugin cache integrity)
 python3 -m unittest discover -s tests
 python3 -m unittest tests/test_changeset.py -v
 python3 -m unittest tests.test_changeset.<Class>.<test_name>
 
-# Verifier: health check + self-heal + deploy mirror. MUTATES ~/.config/opencode.
-bash verify-workflow.sh                        # full run (includes paid runtime probes)
-bash verify-workflow.sh --recover-config-only  # restore config overlays only, no probes
-bash verify-workflow.sh --behavioral           # adds Task fan-out and read-only probes
-WORKFLOW_VERIFY_PLUGIN_LOADS_ONLY=1 bash verify-workflow.sh   # only load-check the plugins
+# Verifier (V2): read-only health check; reports drift, repairs nothing. Run the entry in the deploy checkout.
+bash ~/ai-workspace/workflow_optimisation-main/verify-workflow.sh                        # full run (includes paid runtime probes)
+bash ~/ai-workspace/workflow_optimisation-main/verify-workflow.sh --recover-config-only  # read-only derive dry run of the config root, no probes
+bash ~/ai-workspace/workflow_optimisation-main/verify-workflow.sh --behavioral           # adds Task fan-out and read-only probes
+WORKFLOW_VERIFY_PLUGIN_LOADS_ONLY=1 bash ~/ai-workspace/workflow_optimisation-main/verify-workflow.sh   # only load-check the plugins
 ```
 
 The owner's interactive shell is Fish: commands suggested to the owner must be Fish-compatible
@@ -50,15 +47,11 @@ The owner's interactive shell is Fish: commands suggested to the owner must be F
 
 ## Architecture
 
-**Source → review → deploy.** `global-config/` is the canonical copy. On V1 the live copy is
-`~/.config/opencode` (`opencode.json`, `tui.json`, `AGENTS.md`, `systematic.jsonc`,
-`rate-limit-fallback.json`, `plugins/`, `skills/`) and `verify-workflow.sh` regenerates it from
-`global-config/` after a timestamped backup under `backups/`. On V2 the live copy is the derived
-root `~/.local/share/opencode-v2/config/opencode`, produced by `scripts/derive-v2-config.py --apply`
-and never edited by hand; the V2 verifier only reports drift. Neither live copy is edited in place.
-`gentle-ai sync` and plugin auto-updates overwrite live files; the V1 verifier restores the
-user-owned overlays while preserving safe newer plugin pins, and on V2 the answer to drift is
-another `derive --apply`.
+**Source → review → deploy.** `global-config/` is the canonical copy. The only live copy is the
+V2 derived root `~/.local/share/opencode-v2/config/opencode`, produced by
+`scripts/derive-v2-config.py --apply` and never edited by hand. V1 is retired (owner, 28/11/26).
+`gentle-ai sync` and plugin auto-updates can overwrite live files; the V2 verifier only reports
+drift, and the answer to drift is another `derive --apply`.
 
 **`verify-workflow.sh`** (a thin entry over about 6,000 lines in `verify/NN-*.sh` modules; its
 header comment is the index of every check). Path overrides are `WORKFLOW_VERIFY_*` environment variables, which is how to point it at
@@ -70,7 +63,7 @@ plugins must stay inert under that flag.
 inside the entry. `global-config/plugins/workflow-health-check.ts` pins the sha256 of the entry in
 `VERIFY_SCRIPT_SHA256` and refuses to run a mismatched script, so one digest binds everything. After
 any edit to the entry or a module run `python3 scripts/verifier_manifest.py update` (regenerates the
-manifest and the pin; `check` verifies without writing), then deploy: on V1 a verifier run re-mirrors the plugin, on V2 `derive --apply` and a restart.
+manifest and the pin; `check` verifies without writing), then deploy: `derive --apply` and a restart.
 Tests that parse the verifier read it through `tests/verifier_source.py`. See `WORKFLOW.md`
 "Health-check plugin lifecycle".
 
@@ -84,7 +77,7 @@ sessions), and route-namespaced stage markers (`artifact-<route>-<stage>`, `skil
 for tests only. Where the spec and the tests disagree, the tests win.
 
 **Route skills** (`global-config/skills/workflow-*`): `workflow-route` is loaded for every task
-and selects `workflow-odd-secure`, `workflow-systematic` or `workflow-sdd-secure`. The specialist
+and selects `workflow-odd-secure` or `workflow-sdd-secure`. The specialist
 policy is therefore stated in three places that must agree: the guard's `ROUTE_STAGES`, the task
 permissions in `opencode.json`, and these skills.
 
@@ -97,10 +90,8 @@ upgrades.
 **Deployment is not complete at commit.** For the Gentle AI v4 upgrade,
 [`docs/upgrades/gentle-ai-v4.md`](docs/upgrades/gentle-ai-v4.md) is the authority for execution,
 activation, recovery and completion checks; restarts remain the owner's action. A source change
-takes effect only after: deploy (V1 verifier mirror; V2 `derive --apply`) → the owner
-restarts the live OpenCode unit (`secure-opencode-v2.service` on V2; `secure-opencode.service`, plus
-`ai-proxy.service` for the port-18900 server, on V1) → verifier passes. Restarts are the owner's
-action.
+takes effect only after: `derive --apply` → the owner restarts `secure-opencode-v2.service`
+→ the verifier passes. Restarts are the owner's action.
 
 ## Tracking documents
 
@@ -129,7 +120,8 @@ exists only in a plan or tracker is a defect in that file.
 - **Tests first for behaviour changes, with no vacuous passes.** An absence assertion needs a
   positive control proving the probe can detect the thing.
 - **Forward-compatible by default** (`docs/PLAN.md` Constraints): no new dependency on SDD,
-  `host_sdd_*`, `strict_tdd` or V1-only plugin hooks; plugins dual-mode; version-neutral
+  `host_sdd_*`, `strict_tdd` or V1-only plugin hooks; plugins V2-only (V1 is retired, Q184 S2 —
+  `astra-sol-upgrade.ts` and `workflow-health-check.ts` export `setup` only); version-neutral
   headings; verifier checks anchored on stable markers, not prose.
 - **Upgrades are non-destructive**: delivered through the change-set tool, revertible without
   overwriting drift, on branches stacked `main` → gentle-ai v4 → OpenCode V2.
@@ -139,7 +131,6 @@ exists only in a plan or tracker is a defect in that file.
 - **Native review** takes one work-unit commit as its candidate, assessed with
   `--base-ref <last reviewed boundary> --committed-only`. A whole-branch candidate is refused
   with `lens_context_budget_exceeded`.
-- **Advice is mandatory for every non-trivial change**, from the `advisor-*` subagents,
-  dispatched from the OpenCode TUI. `opencode run --agent advisor-*` silently falls back to the
-  primary agent (queue Q51).
+- **Plan check before implementation (lean route, Q182)**: Tier 2 and Codex check the plan before
+  the writer starts; there is no OpenCode advice seat.
 - `backups/`, `.atl/` and `.sandbox-state/` are generated and ignored.

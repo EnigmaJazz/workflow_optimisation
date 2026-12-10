@@ -4,14 +4,19 @@ Every test drives the CLI as production does, with synthetic fixtures only.
 Run: python3 -m unittest tests.test_usage_ledger -v
 """
 
+import contextlib
 import glob
+import importlib.util
+import io
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -19,7 +24,7 @@ SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "usage_ledger.py"
 SECRET = "SECRET-MESSAGE-CONTENT"
 JSON_COLS = ["source", "status", "inserted", "updated", "unchanged", "last_seen", "rejected"]
 SYNC_SOURCES = ["claude", "codex", "opencode", "opencode-v2",
-                "proxy-polls", "codex-limits", "claude-statusline"]
+                "proxy-polls", "codex-limits", "claude-statusline", "antigravity-usage"]
 LEGACY_SCHEMA = """CREATE TABLE usage (
   source TEXT NOT NULL, key TEXT NOT NULL, ts TEXT NOT NULL, subscription TEXT NOT NULL, tier TEXT,
   kind TEXT NOT NULL DEFAULT 'usage', session TEXT, model TEXT, project TEXT, stage TEXT,
@@ -49,6 +54,8 @@ class Case(unittest.TestCase):
         self.db = self.tmp / "ledger.sqlite"
 
     def run_proc(self, *args, env=None):
+        if args and args[0] == "sync" and "--agy" not in args:  # the real agy must never run in tests
+            args = (*args, "--agy", self.tmp / "none-agy")
         e = {**os.environ, "USAGE_LEDGER_DB": str(self.db), **(env or {})}
         return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], capture_output=True, text=True, env=e)
 
@@ -444,6 +451,138 @@ class Check(Case):
     def test_example_config_is_valid(self):
         example = SCRIPT.with_name("usage-ledger.example.json")
         self.run_cli("check", "--config", example, "--now", self.NOW)
+
+    def test_status_alias_matches_check(self):
+        cfg = self.config(**self.CFG, quota_thresholds={"claude": {"5h": QuotaCheck.T}})
+        for tokens, pct, expect in ((100, 20, 0), (700, 20, 1), (900, 95, 2)):
+            self.db.unlink(missing_ok=True)
+            self.record("claude", "2", "2026-11-04T10:00:00Z", input=str(tokens))
+            c = sqlite3.connect(self.db)
+            try:
+                c.execute("insert into quota values ('s','claude','5h','2026-11-04T11:00:00Z',?,null,null)", (pct,))
+                c.commit()
+            finally:
+                c.close()
+            want = self.run_proc("check", "--config", cfg, "--now", self.NOW)
+            got = self.run_proc("status", "--config", cfg, "--now", self.NOW)
+            self.assertEqual(want.returncode, expect, want.stdout + want.stderr)
+            self.assertEqual(got.returncode, want.returncode, got.stdout + got.stderr)
+            self.assertEqual(got.stdout, want.stdout)
+        bad_cfg = self.config(thresholds={"x": {"unit": "usd"}})
+        want_bad = self.run_proc("check", "--config", bad_cfg, "--now", self.NOW)
+        got_bad = self.run_proc("status", "--config", bad_cfg, "--now", self.NOW)
+        self.assertEqual((want_bad.returncode, got_bad.returncode), (3, 3))
+        unknown = self.run_proc("statuz", "--config", cfg, "--now", self.NOW)
+        self.assertEqual(unknown.returncode, 2, unknown.stdout + unknown.stderr)
+
+
+class QuotaCheck(Case):
+    NOW = "2026-12-04T12:00:00Z"
+    T = {"downgrade_at": 70, "skip_tier3_at": 90, "max_age_hours": 6}
+
+    def put(self, pct, ts="2026-12-04T11:00:00Z", sub="claude", window="5h"):
+        self.run_cli("report")  # creates the schema
+        c = sqlite3.connect(self.db)
+        try:
+            c.execute("insert into quota values ('s',?,?,?,?,null,null)", (sub, window, ts, pct))
+            c.commit()
+        finally:
+            c.close()
+
+    def qcheck(self, t=None, expect=0, **cfg):
+        qt = cfg.pop("quota_thresholds", {"claude": {"5h": t or self.T}})
+        return self.run_cli("check", "--config", self.config(quota_thresholds=qt, **cfg),
+                            "--now", self.NOW, expect=expect)
+
+    def test_states_at_the_boundaries(self):
+        for pct, expect, state in ((69.99, 0, "ok"), (70, 1, "downgrade-model"), (89.99, 1, "downgrade-model"),
+                                   (90, 2, "skip-tier3"), (100, 2, "skip-tier3")):
+            self.db.unlink(missing_ok=True)
+            self.put(pct)
+            out = self.qcheck(expect=expect)
+            self.assertEqual(out.split("\t")[:3], ["claude", "5h", state], out)
+            self.assertIn(f"{pct:g}% (sample 2026-12-04T11:00:00Z)", out)
+        self.db.unlink()
+        self.put(89.99999)  # just under the skip threshold: never printed as 90%
+        out = self.qcheck(expect=1)
+        self.assertIn("downgrade-model\t89.99999% (sample", out)
+
+    def test_newest_sample_wins_over_an_older_higher_one(self):
+        self.put(95, ts="2026-12-04T10:00:00Z")  # same second: string order and time order differ
+        self.put(10, ts="2026-12-04T10:00:00.500Z")
+        self.assertEqual(self.qcheck().split("\t")[2], "ok")
+        self.db.unlink()
+        self.put(10, ts="2026-12-04T10:00:00Z")
+        self.put(95, ts="2026-12-04T10:00:00.500Z")
+        self.assertEqual(self.qcheck(expect=2).split("\t")[2], "skip-tier3")
+
+    def test_unparseable_sample_ts_is_skipped(self):
+        self.put(99, ts="not-a-date")
+        self.assertEqual(self.qcheck().split("\t")[2], "unknown")  # positive control: the row exists
+        self.put(95, ts="2026-12-04T11:00:00Z")
+        self.assertEqual(self.qcheck(expect=2).split("\t")[2], "skip-tier3")
+
+    def test_stale_or_missing_sample_is_unknown_and_never_blocks(self):
+        out = self.qcheck()  # no ledger rows at all
+        self.assertEqual(out.strip(), "claude\t5h\tunknown\tno recent sample")
+        self.put(99, ts="2026-12-04T05:59:00Z")  # 6h01m old
+        self.assertEqual(self.qcheck().strip(), "claude\t5h\tunknown\tno recent sample")
+        self.assertEqual(self.qcheck({**self.T, "max_age_hours": 7}, expect=2).split("\t")[2], "skip-tier3")
+
+    def test_sample_after_now_is_ignored(self):
+        self.put(99, ts="2026-12-04T12:00:01Z")
+        self.put(5, ts="2026-12-04T11:00:00Z")
+        self.assertEqual(self.qcheck().split("\t")[2], "ok")
+        self.db.unlink()
+        self.put(99, ts="2026-12-04T12:00:01Z")
+        self.assertEqual(self.qcheck().split("\t")[2], "unknown")
+
+    def test_invalid_config_values_exit_3(self):
+        bad = [{"downgrade_at": 0, "skip_tier3_at": 90, "max_age_hours": 6},
+               {"downgrade_at": 91, "skip_tier3_at": 90, "max_age_hours": 6},
+               {"downgrade_at": 70, "skip_tier3_at": 101, "max_age_hours": 6},
+               {"downgrade_at": 70, "skip_tier3_at": 90, "max_age_hours": 0},
+               {"downgrade_at": True, "skip_tier3_at": 90, "max_age_hours": 6},
+               {"downgrade_at": 70, "skip_tier3_at": 90, "max_age_hours": True},
+               {"downgrade_at": 70, "skip_tier3_at": float("inf"), "max_age_hours": 6},
+               {"downgrade_at": 70, "skip_tier3_at": 90, "max_age_hours": float("nan")},
+               {"downgrade_at": "70", "skip_tier3_at": 90, "max_age_hours": 6},
+               {"downgrade_at": 70, "skip_tier3_at": 90},
+               {"downgrade_at": 70, "skip_tier3_at": 90, "max_age_hours": 1e20}]
+        for t in bad:
+            self.qcheck(t, expect=3)
+        self.qcheck(quota_thresholds={"claude": {"1d": self.T}}, expect=3)
+        self.qcheck(quota_thresholds=[], expect=3)
+        self.qcheck(quota_thresholds={"claude": []}, expect=3)
+        huge = self.tmp / "huge.json"
+        huge.write_text('{"quota_thresholds": {"claude": {"5h": {"downgrade_at": %s, "skip_tier3_at": 90, '
+                        '"max_age_hours": 6}}}}' % ("9" * 401))
+        self.run_cli("check", "--config", huge, "--now", self.NOW, expect=3)
+
+    def test_underscore_keys_are_ignored(self):
+        self.qcheck(_note="x")
+
+    def test_exit_code_combines_token_and_quota_states(self):
+        tok = {"thresholds": Check.CFG["thresholds"]}
+        self.record("claude", "2", "2026-12-04T10:00:00Z", input="800")  # token state 1
+        self.put(95)  # quota state 2
+        out = self.qcheck(expect=2, **tok)
+        self.assertIn("claude\tdowngrade-model\t800/1000", out)
+        self.assertIn("claude\t5h\tskip-tier3", out)
+        self.db.unlink()
+        self.record("claude", "2", "2026-12-04T10:00:00Z", input="950")  # token state 2
+        self.put(10)
+        self.qcheck(expect=2, **tok)
+
+    def test_real_thresholds_file_loads_and_names_match_the_ledger(self):
+        path = SCRIPT.with_name("usage-ledger.thresholds.json")
+        cfg = json.loads(path.read_text())
+        subs = {"claude", "openai", "opencode-go", "opencode-cc", "antigravity", "antigravity-3p"}
+        self.assertEqual(set(cfg["quota_thresholds"]), subs)
+        for sub, windows in cfg["quota_thresholds"].items():
+            self.assertTrue(set(windows) <= {"5h", "7d", "month"} and {"5h", "7d"} <= set(windows), sub)
+        out = self.run_cli("check", "--config", path, "--now", self.NOW)
+        self.assertEqual(out.count("unknown"), sum(len(w) for w in cfg["quota_thresholds"].values()))
 
 
 class Migration(Case):
@@ -971,11 +1110,12 @@ class U1Fixes(Case):
         result = {r["source"]: r for r in json.loads(out)["sources"]}
         self.assertEqual({s: r["rejected"] for s, r in result.items()},
                          {"claude": 12, "codex": 6, "opencode": 1, "opencode-v2": 7,
-                          "proxy-polls": 0, "codex-limits": 0, "claude-statusline": 0})
+                          "proxy-polls": 0, "codex-limits": 0, "claude-statusline": 0,
+                          "antigravity-usage": 0})
         rows = self.rows()
         self.assertEqual(len(rows), 5)  # four healthy sources plus valid parent of bad advisor
         self.assertEqual({r["source"] for r in rows}, {"claude", "codex", "opencode", "opencode-v2"})
-        self.assertEqual(set(result), set(SYNC_SOURCES))  # all seven sources report
+        self.assertEqual(set(result), set(SYNC_SOURCES))  # all eight sources report
         self.assertIn(SECRET, path.read_text())  # positive control for privacy scan
         self.assertNotIn(SECRET, json.dumps(rows) + out)
         self.assertNotIn(SECRET.encode(), self.db.read_bytes())
@@ -1173,16 +1313,31 @@ class Statusline(Case):
         out = self.table(self.sync())
         self.assertEqual(out["claude-statusline"]["inserted"], "2")
         got = self.quota()
-        expected = iso(datetime.fromtimestamp(p.stat().st_mtime, timezone.utc))
+        mt = datetime.fromtimestamp(p.stat().st_mtime, timezone.utc)
+        expected = iso(mt)
         self.assertEqual([(r["source"], r["subscription"], r["window"], r["used_pct"], r["resets_at"])
                           for r in got],
-                         [("claude-statusline", "claude", "5h", 2.0, None),
-                          ("claude-statusline", "claude", "7d", 10.0, None)])
+                         [("claude-statusline", "claude", "5h", 2.0, iso(mt + timedelta(hours=2 + 1))),
+                          ("claude-statusline", "claude", "7d", 10.0, iso(mt + timedelta(days=3, hours=1)))])
         self.assertEqual({r["ts"] for r in got}, {expected})
         again = self.table(self.sync())
         self.assertEqual((again["claude-statusline"]["inserted"],
                           again["claude-statusline"]["unchanged"]), ("0", "2"))
         self.assertEqual(self.quota(), got)
+
+    def test_reset_durations_are_stored_and_a_line_without_a_reset_still_imports(self):
+        t = utcnow().replace(microsecond=0) - timedelta(minutes=3)
+        self.statusline("a.txt", "session 26%, resets in 1h 29m \u00b7 week 10%, resets in 6d 13h\n", t)
+        self.sync()
+        self.assertEqual({r["window"]: r["resets_at"] for r in self.quota()},
+                         {"5h": iso(t + timedelta(hours=1, minutes=29 + 1)), "7d": iso(t + timedelta(days=6, hours=13 + 1))})
+        self.statusline("a.txt", "session 5% \u00b7 week 3%\n", t + timedelta(minutes=1))
+        self.statusline("b.txt", "session 9%, resets in 1h \u00b7 week 4%\n", t + timedelta(minutes=2))
+        self.sync()
+        got = {(r["ts"], r["window"]): (r["used_pct"], r["resets_at"]) for r in self.quota()}
+        self.assertEqual(got[(iso(t + timedelta(minutes=1)), "7d")], (3.0, None))
+        self.assertEqual(got[(iso(t + timedelta(minutes=2)), "5h")], (9.0, iso(t + timedelta(minutes=62 + 60))))
+        self.assertEqual(got[(iso(t + timedelta(minutes=2)), "7d")], (4.0, None))
 
     def test_multi_stamp_conflicts_resolve_to_the_maximum_with_unknown_reset(self):
         t = utcnow().replace(microsecond=0) - timedelta(minutes=3)
@@ -1190,7 +1345,7 @@ class Statusline(Case):
         self.statusline("b.txt", self.status_line("5", "4"), t)
         self.sync()
         self.assertEqual([(r["window"], r["used_pct"], r["resets_at"]) for r in self.quota()],
-                         [("5h", 5.0, None), ("7d", 10.0, None)])
+                         [("5h", 5.0, iso(t + timedelta(hours=2 + 1))), ("7d", 10.0, iso(t + timedelta(days=3, hours=1)))])
 
     def test_zero_is_valid_and_malformed_or_out_of_range_samples_are_skipped(self):
         t = utcnow().replace(microsecond=0) - timedelta(minutes=3)
@@ -1216,6 +1371,201 @@ class Statusline(Case):
         out = self.table(self.sync("--statusline-root", fresh))
         self.assertEqual(out["claude-statusline"]["status"], "missing")
         self.assertFalse(fresh.exists())
+
+
+AGY_SAMPLE = {
+    "conversation_id": "", "status": "SUCCESS", "response": "...", "duration_seconds": 0, "num_turns": 0,
+    "usage": {"input_tokens": 0, "output_tokens": 0},
+    "command": {"name": "usage", "data": {"description": "...", "groups": [
+        {"name": "Gemini Models", "description": "Models within this group: Gemini 4 Neon", "buckets": [
+            {"id": "gemini-weekly", "name": "Weekly Limit Remaining", "window": "weekly",
+             "remaining_fraction": 0.9727614521980286, "reset_time": "2026-12-11T06:23:23Z"},
+            {"id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h",
+             "remaining_fraction": 0.94985032081604, "reset_time": "2026-12-04T21:18:26Z"}]},
+        {"name": "Claude and GPT models", "description": "Models within this group: Claude Opus 5.5",
+         "buckets": [
+            {"id": "3p-weekly", "name": "Weekly Limit Remaining", "window": "weekly",
+             "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"},
+            {"id": "3p-5h", "name": "Five Hour Limit Remaining", "window": "5h",
+             "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"}]}]}}}
+
+
+def agy_doc(*buckets, status="SUCCESS"):
+    return {"status": status, "command": {"name": "usage", "data": {"groups": [
+        {"name": "g", "buckets": list(buckets)}]}}}
+
+
+def agy_bucket(bid="gemini-5h", window="5h", fraction=0.5, reset="2026-12-04T21:18:26Z"):
+    return {"id": bid, "window": window, "remaining_fraction": fraction, "reset_time": reset}
+
+
+class AntigravityUsage(Case):
+    ARGV = ["-p", "/usage", "--output-format", "json"]
+
+    def fake_agy(self, stdout=None, code=0, sleep=0, mode=0o755):
+        """A fake agy that records its argv; stdout is written verbatim (a dict is dumped as JSON)."""
+        out = stdout if isinstance(stdout, str) else json.dumps(AGY_SAMPLE if stdout is None else stdout)
+        (self.tmp / "agy-out.txt").write_text(out)
+        path = self.tmp / "agy"
+        path.write_text(f"#!{sys.executable}\n"
+                        "import json, pathlib, sys, time\n"
+                        "d = pathlib.Path(__file__).parent\n"
+                        "(d / 'agy-argv.json').write_text(json.dumps(sys.argv))\n"
+                        f"time.sleep({sleep})\n"
+                        "sys.stdout.write((d / 'agy-out.txt').read_text())\n"
+                        f"sys.exit({code})\n")
+        path.chmod(mode)
+        return path
+
+    def agy_sync(self, agy, *extra, expect=0):
+        out = self.sync("--agy", agy, "--json", *extra, expect=expect)
+        return {r["source"]: r for r in json.loads(out)["sources"]}["antigravity-usage"]
+
+    def agy_rows(self):
+        return [(r["subscription"], r["window"], r["used_pct"], r["resets_at"], r["source"], r["cap_usd"])
+                for r in self.quota("select * from quota where source='antigravity-usage'"
+                                    " order by subscription, window")]
+
+    def test_real_sample_yields_four_rows(self):
+        out = self.agy_sync(self.fake_agy())
+        self.assertEqual((out["status"], out["inserted"], out["rejected"]), ("ok", 4, 0))
+        self.assertEqual(self.agy_rows(), [
+            ("antigravity", "5h", 5.01, "2026-12-04T21:18:26.000Z", "antigravity-usage", None),
+            ("antigravity", "7d", 2.72, "2026-12-11T06:23:23.000Z", "antigravity-usage", None),
+            ("antigravity-3p", "5h", 0.0, None, "antigravity-usage", None),
+            ("antigravity-3p", "7d", 0.0, None, "antigravity-usage", None)])
+        self.assertEqual(len({r["ts"] for r in self.quota()}), 1)  # one sync time for the whole run
+        again = self.agy_sync(self.fake_agy())
+        self.assertEqual(again["status"], "ok")
+
+    def test_fake_receives_exactly_the_five_element_argv(self):
+        self.assertFalse((self.tmp / "agy-argv.json").exists())  # positive control: absent before the run
+        self.agy_sync(self.fake_agy())
+        argv = json.loads((self.tmp / "agy-argv.json").read_text())
+        self.assertEqual(len(argv), 5)
+        self.assertEqual(argv[1:], self.ARGV)
+        self.assertEqual(Path(argv[0]), self.tmp / "agy")
+
+    def test_rollup_shows_antigravity_five_hour_and_weekly_use(self):
+        self.agy_sync(self.fake_agy())
+        from zoneinfo import ZoneInfo
+        today = datetime.now(ZoneInfo("Europe/London")).date().isoformat()
+        doc = json.loads(self.run_cli("rollup", "--from", today, "--to", today, "--json"))
+        quota = doc["period"]["quota"]["antigravity"]
+        self.assertEqual((quota["5h"]["max_used_pct"], quota["7d"]["max_used_pct"]), (5.01, 2.72))
+        self.assertEqual(doc["period"]["quota"]["antigravity-3p"]["5h"]["max_used_pct"], 0.0)
+        cov = {c["source"]: c for c in doc["coverage"]}["antigravity-usage"]
+        self.assertEqual((cov["status"], cov["capabilities"]), ("ok", ["quota"]))
+
+    def test_missing_or_non_executable_binary_is_missing_and_isolated(self):
+        t = utcnow() - timedelta(hours=1)
+        self.claude_file("a.jsonl", [self.claude_event("m1", iso(t))])
+        for agy in (self.tmp / "none-agy", self.fake_agy(mode=0o644)):
+            out = self.table(self.sync("--claude-root", self.tmp / "claude", "--agy", agy))
+            self.assertEqual(out["antigravity-usage"]["status"], "missing")
+            self.assertEqual(out["claude"]["status"], "ok")
+        self.assertEqual(self.agy_rows(), [])
+
+    def test_failures_are_errors_and_other_sources_still_report(self):
+        t = utcnow() - timedelta(hours=1)
+        self.claude_file("a.jsonl", [self.claude_event("m1", iso(t))])
+        cases = {"non-zero exit": self.fake_agy(code=1),
+                 "bad json": self.fake_agy(stdout="not json " + SECRET),
+                 "status not SUCCESS": self.fake_agy(stdout=agy_doc(agy_bucket(), status="ERROR")),
+                 "no groups": self.fake_agy(stdout={"status": "SUCCESS", "command": {}})}
+        for label, agy in cases.items():
+            with self.subTest(label):
+                p = self.run_proc("sync", "--claude-root", self.tmp / "claude",
+                                  "--codex-root", self.tmp / "none-codex", "--proxy", self.tmp / "none-proxy.sqlite",
+                                  "--opencode-db", self.tmp / "none-v2.db",
+                                  "--statusline-root", self.tmp / "statusline", "--agy", agy)
+                self.assertEqual(p.returncode, 3, p.stdout + p.stderr)
+                out = self.table(p.stdout)
+                self.assertEqual(out["antigravity-usage"]["status"], "error")
+                self.assertEqual(out["claude"]["status"], "ok")
+                self.assertEqual(out["codex"]["status"], "missing")
+                self.assertNotIn(SECRET, p.stdout + p.stderr)
+        self.assertEqual(self.agy_rows(), [])
+        self.fake_agy(stdout="not json " + SECRET)  # positive control: the secret was on agy's stdout
+        self.assertIn(SECRET, (self.tmp / "agy-out.txt").read_text())
+
+    def test_timeout_is_an_error_and_other_sources_still_report(self):
+        spec = importlib.util.spec_from_file_location("usage_ledger_under_test", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        t = utcnow() - timedelta(hours=1)
+        self.claude_file("a.jsonl", [self.claude_event("m1", iso(t))])
+        args = ["sync", "--claude-root", str(self.tmp / "claude"), "--codex-root", str(self.tmp / "none-codex"),
+                "--proxy", str(self.tmp / "none-proxy.sqlite"), "--opencode-db", str(self.tmp / "none-v2.db"),
+                "--statusline-root", str(self.tmp / "statusline"), "--json"]
+        for sleep, expected in ((30, "error"), (0, "ok")):  # the fast run proves the probe can pass
+            agy = self.fake_agy(sleep=sleep)
+            buf = io.StringIO()
+            with mock.patch.dict(os.environ, {"USAGE_LEDGER_DB": str(self.db)}), \
+                    mock.patch.object(mod, "AGY_TIMEOUT_S", 1), \
+                    contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                code = mod.main(args + ["--agy", str(agy)])
+            result = {r["source"]: r["status"] for r in json.loads(buf.getvalue())["sources"]}
+            self.assertEqual(result["antigravity-usage"], expected)
+            self.assertEqual(result["claude"], "ok")
+            self.assertEqual(code, 3 if expected == "error" else 0)
+
+    def test_unknown_id_unknown_window_and_bad_fractions_are_rejected(self):
+        doc = agy_doc(agy_bucket(),  # positive control: one valid bucket is stored
+                      agy_bucket(bid="other-5h"), agy_bucket(window="monthly"),
+                      agy_bucket(bid="gemini-weekly", window="weekly", fraction=1.5),
+                      agy_bucket(bid="3p-5h", fraction=True), agy_bucket(bid="3p-weekly", window="weekly",
+                                                                           fraction=float("nan")))
+        out = self.agy_sync(self.fake_agy(stdout=doc))
+        self.assertEqual((out["status"], out["inserted"], out["rejected"]), ("ok", 1, 5))
+        self.assertEqual(self.agy_rows(), [("antigravity", "5h", 50.0, "2026-12-04T21:18:26.000Z",
+                                            "antigravity-usage", None)])
+        self.assertIn("NaN", (self.tmp / "agy-out.txt").read_text())  # the NaN really reached the script
+
+    def test_huge_fraction_and_duplicate_window_are_rejected(self):
+        doc = agy_doc(agy_bucket(bid="3p-5h"),  # positive control: stored
+                      agy_bucket(bid="gemini-a", fraction=0.2), agy_bucket(bid="gemini-b", fraction=0.9))
+        huge = json.dumps(agy_doc(agy_bucket(bid="3p-5h"), agy_bucket(bid="gemini-weekly", window="weekly",
+                                                                      fraction=7))).replace(": 7,", ": " + "9" * 401 + ",")
+        out = self.agy_sync(self.fake_agy(stdout=doc))
+        self.assertEqual((out["status"], out["inserted"], out["rejected"]), ("ok", 1, 2))
+        self.assertEqual([r[:2] for r in self.agy_rows()], [("antigravity-3p", "5h")])
+        three = agy_doc(agy_bucket(bid="3p-5h"), *(agy_bucket(bid=f"gemini-{i}", fraction=0.1 * i) for i in (1, 2, 3)))
+        out = self.agy_sync(self.fake_agy(stdout=three))
+        self.assertEqual((out["status"], out["rejected"]), ("ok", 3))
+        out = self.agy_sync(self.fake_agy(stdout=huge))
+        self.assertIn("9" * 401, (self.tmp / "agy-out.txt").read_text())  # the huge integer reached the script
+        self.assertEqual((out["status"], out["rejected"]), ("ok", 1))
+
+    def test_bad_bucket_containers_are_errors(self):
+        for groups in ([], [{"name": "g", "buckets": {}}], [{"name": "g", "buckets": ""}],
+                       [{"name": "g", "buckets": {"gemini-5h": 1}}], [{"name": "g", "buckets": []}]):
+            doc = {"status": "SUCCESS", "command": {"data": {"groups": groups}}}
+            self.assertEqual(self.agy_sync(self.fake_agy(stdout=doc), expect=3)["status"], "error", groups)
+
+    def test_relative_agy_path_runs_the_checked_file(self):
+        self.fake_agy()
+        e = {**os.environ, "USAGE_LEDGER_DB": str(self.db), "PATH": "/usr/bin:/bin"}
+        p = subprocess.run([sys.executable, str(SCRIPT), "sync", "--claude-root", "none", "--codex-root", "none",
+                            "--proxy", "none", "--opencode-db", "none", "--statusline-root", "none",
+                            "--agy", "agy", "--json"], capture_output=True, text=True, env=e, cwd=self.tmp)
+        status = {r["source"]: r for r in json.loads(p.stdout)["sources"]}["antigravity-usage"]["status"]
+        self.assertEqual(status, "ok", p.stderr)
+        self.assertEqual(Path(json.loads((self.tmp / "agy-argv.json").read_text())[0]), self.tmp / "agy")
+
+    def test_dotdot_through_a_symlink_runs_the_kernel_resolved_file(self):
+        agy = self.fake_agy()
+        (self.tmp / "v1" / "bin").mkdir(parents=True)
+        agy.rename(self.tmp / "v1" / "agy")
+        (self.tmp / "v1" / "agy-out.txt").write_text((self.tmp / "agy-out.txt").read_text())
+        (self.tmp / "link").symlink_to(self.tmp / "v1" / "bin")
+        self.assertFalse((self.tmp / "agy").exists())  # a lexical fold of link/.. finds nothing
+        out = self.agy_sync(f"{self.tmp}/link/../agy")
+        self.assertEqual((out["status"], out["inserted"]), ("ok", 4))
+
+    def test_default_agy_flag_is_documented(self):
+        p = self.run_proc("sync", "--help")
+        self.assertIn("--agy", p.stdout)
 
 
 class QuotaPrivacy(Case):
@@ -1478,7 +1828,7 @@ class Rollup(Case):
         cov = doc["coverage"]
         self.assertEqual([c["source"] for c in cov],
                          ["claude", "codex", "opencode", "opencode-v2", "proxy-polls",
-                          "codex-limits", "claude-statusline"])
+                          "codex-limits", "claude-statusline", "antigravity-usage"])
         self.assertEqual(list(cov[0]), ["source", "status", "last_attempt", "last_seen", "rejected",
                                         "capabilities"])
         self.assertEqual((cov[0]["status"], cov[0]["last_seen"]), ("ok", iso(t)))
@@ -1565,6 +1915,640 @@ class Rollup(Case):
                                                  "downgrade_at": 0.7, "skip_tier3_at": 0.9}})
         self.assertEqual(self.run_cli("check", "--config", cfg, "--now", "2026-11-04T12:00:00Z"),
                          "claude\tok\t10/100 tokens in 5h\n")
+
+
+class Route(Case):
+    NOW = "2026-12-04T12:00:00Z"  # a Friday, outside peak hours
+    PEAK = "2026-12-04T07:00:00Z"
+    T = {"downgrade_at": 70, "skip_tier3_at": 90, "max_age_hours": 6}
+    WINDOWS = {"5h": 48, "7d": 48, "month": 48}
+    POOLS = {"opencode": {"model": "m", "members": ["opencode-go", "opencode-cc"]},
+             "codex": {"members": ["openai"]}, "claude": {"members": ["claude"]}}
+    PEAK_CFG = {"days": ["mon", "tue", "wed", "thu", "fri"], "utc": ["01:00-04:00", "06:00-10:00"]}
+
+    UBR = dict(long_window={"claude": "7d", "openai": "7d", "antigravity": "7d", "antigravity-3p": "7d",
+                            "opencode-go": "month", "opencode-cc": "month"},
+               use_before_reset_hours={"7d": 48, "month": 168}, min_surplus=10)
+
+    def cfg(self, pools=None, subs=None, extra=None):
+        qt = {s: {w: {**self.T, "max_age_hours": h} for w, h in self.WINDOWS.items() if w != "month" or s.startswith("opencode")}
+              for s in subs or ("opencode-go", "opencode-cc", "openai", "claude")}
+        return self.config(quota_thresholds=qt, route_pools=pools or self.POOLS, peak_hours=self.PEAK_CFG,
+                           **self.UBR, **(extra or {}))
+
+    def put(self, sub, pct, window=None, ts="2026-12-04T00:00:00Z", resets=None):
+        self.run_cli("report")
+        c = sqlite3.connect(self.db)
+        try:
+            for w in [window] if window else [w for w in self.WINDOWS if w != "month" or sub.startswith("opencode")]:
+                c.execute("insert into quota values ('s',?,?,?,?,?,null)", (sub, w, ts, pct, resets))
+            c.commit()
+        finally:
+            c.close()
+
+    def route(self, now=None, expect=0, task=None, **kw):
+        args = ["--task", task] if task else []
+        out = self.run_cli("route", "--config", self.cfg(**kw), "--now", now or self.NOW, "--json", *args,
+                           expect=expect)
+        d = json.loads(out)
+        self.ranked = d["ranked"]
+        return d["choice"], {p["pool"]: p for p in d["pools"]}
+
+    def seed(self, sub, used, resets, long="7d", first=None, short=5, earlier=()):
+        """Long-window samples at 14:00 yesterday (first, default `used`) and 11:00 today; short windows at 11:00."""
+        for ts, pct, rs in (*earlier, ("2026-12-03T14:00:00Z", used if first is None else first, resets),
+                            ("2026-12-04T11:00:00Z", used, resets)):
+            self.put(sub, pct, window=long, ts=ts, resets=rs)
+        for w in ("5h", "7d", "month"):
+            if w != long and (w != "month" or sub.startswith("opencode")):
+                self.put(sub, short if w == "5h" else 10, window=w, ts="2026-12-04T11:00:00Z")
+
+    R20 = "2026-12-05T08:00:00Z"  # 20 h after NOW
+
+    def test_pool_close_to_its_weekly_reset_with_surplus_wins_over_more_headroom(self):
+        self.seed("claude", 60, self.R20)
+        self.seed("openai", 10, "2026-12-09T08:00:00Z")
+        choice, pools = self.route(pools={k: self.POOLS[k] for k in ("codex", "claude")})
+        self.assertEqual(choice, "claude")
+        self.assertEqual(self.ranked, ["claude", "codex"])
+        self.assertEqual((pools["claude"]["expiring"], pools["claude"]["surplus"], pools["claude"]["hours_left"]),
+                         (True, 40, 20))
+        self.assertFalse(pools["codex"]["expiring"])
+
+    def test_burn_that_uses_the_surplus_before_reset_gives_no_priority(self):
+        self.seed("claude", 60, self.R20, first=20)  # 40 points in 21 h: surplus 40 - 38.1 < 10
+        self.seed("openai", 10, "2026-12-09T08:00:00Z")
+        choice, pools = self.route(pools={k: self.POOLS[k] for k in ("codex", "claude")})
+        self.assertEqual(choice, "codex")
+        self.assertFalse(pools["claude"]["expiring"])
+
+    def test_samples_from_before_a_reset_are_not_used_for_burn(self):
+        old = ("2026-12-03T14:00:00Z", 0, "2026-12-03T20:00:00Z")  # previous cycle, used 0
+        for ts, pct in (("2026-12-04T06:00:00Z", 60), ("2026-12-04T11:00:00Z", 60)):
+            self.put("claude", pct, window="7d", ts=ts, resets=self.R20)
+        self.put("claude", 0, window="7d", ts=old[0], resets=old[2])
+        self.put("claude", 5, window="5h", ts="2026-12-04T11:00:00Z")
+        self.seed("openai", 10, "2026-12-09T08:00:00Z")
+        choice, pools = self.route(pools={k: self.POOLS[k] for k in ("codex", "claude")})
+        self.assertEqual((choice, pools["claude"]["surplus"]), ("claude", 40))
+
+    def test_two_claude_samples_with_resets_9_minutes_apart_share_a_cycle(self):
+        self.put("claude", 40, window="7d", ts="2026-12-03T14:00:00Z", resets="2026-12-05T08:00:00Z")
+        self.put("claude", 60, window="7d", ts="2026-12-04T11:00:00Z", resets="2026-12-05T08:09:00Z")
+        self.put("claude", 5, window="5h", ts="2026-12-04T11:00:00Z")
+        choice, pools = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertTrue(pools["claude"]["expiring"])
+        self.assertAlmostEqual(pools["claude"]["surplus"], 40 - 20 / 21 * (20 + 9 / 60), places=3)
+
+    def test_sparse_samples_give_unknown_burn_and_no_priority(self):
+        self.put("claude", 60, window="7d", ts="2026-12-04T11:00:00Z", resets=self.R20)
+        self.put("claude", 5, window="5h", ts="2026-12-04T11:00:00Z")
+        self.put("claude", 60, window="7d", ts="2026-12-04T10:00:00Z", resets=self.R20)  # only 1 h apart
+        _, pools = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((pools["claude"]["expiring"], pools["claude"]["surplus"]), (False, None))
+
+    def test_pool_outside_the_priority_window_gets_none(self):
+        self.seed("claude", 60, "2026-12-06T20:00:00Z")  # 56 h
+        self.seed("openai", 10, "2026-12-09T08:00:00Z")
+        choice, pools = self.route(pools={k: self.POOLS[k] for k in ("codex", "claude")})
+        self.assertEqual((choice, pools["claude"]["expiring"]), ("codex", False))
+
+    def test_expiring_pool_with_a_skip_tier3_short_window_is_ineligible(self):
+        self.seed("claude", 60, self.R20, short=95)
+        self.seed("openai", 10, "2026-12-09T08:00:00Z")
+        choice, pools = self.route(pools={k: self.POOLS[k] for k in ("codex", "claude")})
+        self.assertEqual((choice, pools["claude"]["eligible"], pools["claude"]["expiring"]), ("codex", False, False))
+        self.assertEqual(self.ranked, ["codex"])
+
+    def test_short_windows_never_reduce_the_surplus(self):
+        self.seed("claude", 40, self.R20, short=85)  # eligible (downgrade tier), little 5h room left
+        _, pools = self.route(pools={"claude": self.POOLS["claude"]})
+        # Q188 r2 A1: state 1 on any window is rest, never expiring; the surplus itself is unchanged
+        self.assertEqual((pools["claude"]["expiring"], pools["claude"]["surplus"]), (False, 60))
+
+    def test_fresh_sample_with_an_elapsed_reset_gives_no_priority(self):
+        self.seed("claude", 60, "2026-12-04T09:00:00Z")
+        _, pools = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((pools["claude"]["expiring"], pools["claude"]["hours_left"]), (False, None))
+
+    def test_opencode_needs_every_eligible_member_expiring(self):
+        self.seed("opencode-cc", 50, "2026-12-08T20:00:00Z", long="month")  # 104 h, inside 168 h
+        self.seed("opencode-go", 50, "2027-01-01T00:00:00Z", long="month")
+        self.seed("openai", 5, "2026-12-09T08:00:00Z")
+        pools = {k: self.POOLS[k] for k in ("opencode", "codex")}
+        choice, rows = self.route(pools=pools)
+        self.assertEqual((choice, rows["opencode"]["expiring"]), ("codex", False))
+        c = sqlite3.connect(self.db)  # positive control: both members inside the window
+        c.execute("delete from quota where subscription='opencode-go'")
+        c.commit()
+        c.close()
+        self.seed("opencode-go", 50, "2026-12-08T20:00:00Z", long="month")
+        choice, rows = self.route(pools=pools)
+        self.assertEqual((choice, rows["opencode"]["expiring"]), ("opencode", True))
+
+    def test_plan_task_can_choose_antigravity_and_question_never_does(self):
+        pools = {**self.POOLS, "antigravity": {"members": ["antigravity"]}}
+        subs = ("opencode-go", "opencode-cc", "openai", "claude", "antigravity")
+        self.put("antigravity", 5)
+        self.put("openai", 20)
+        self.put("claude", 20)
+        choice, rows = self.route(pools=pools, subs=subs, task="plan")
+        self.assertEqual((choice, sorted(rows)), ("antigravity", ["antigravity", "claude", "codex"]))
+        choice, rows = self.route(pools=pools, subs=subs)
+        self.assertEqual((choice, "antigravity" in rows), ("codex", False))
+        self.run_cli("route", "--config", self.cfg(pools=pools, subs=subs,
+                                                  extra={"route_tasks": {"question": ["antigravity", "codex"]}}),
+                     "--now", self.NOW, expect=3)
+
+    def test_plan_ties_prefer_antigravity_then_codex_then_claude_and_ranked_skips_ineligible(self):
+        pools = {**self.POOLS, "antigravity": {"members": ["antigravity"]}}
+        subs = ("opencode-go", "opencode-cc", "openai", "claude", "antigravity")
+        for sub in ("antigravity", "openai", "claude"):
+            self.put(sub, 20)
+        self.route(pools=pools, subs=subs, task="plan")
+        self.assertEqual(self.ranked, ["antigravity", "codex", "claude"])
+        self.put("openai", 95, ts="2026-12-04T01:00:00Z")  # newer, skip-tier3: codex ineligible
+        _, rows = self.route(pools=pools, subs=subs, task="plan")
+        self.assertEqual((rows["codex"]["eligible"], self.ranked), (False, ["antigravity", "claude"]))
+
+    def test_q187_review_fixes(self):
+        # sparse burn: one fresh long-window sample with a reset 20 h away keeps hours_left, not expiring
+        self.put("claude", 30, window="5h")
+        self.put("claude", 30, window="7d", ts="2026-12-04T11:30:00Z", resets="2026-12-05T08:00:00Z")
+        _, rows = self.route()
+        self.assertEqual((rows["claude"]["expiring"], rows["claude"]["surplus"], round(rows["claude"]["hours_left"])),
+                         (False, None, 20))
+        # falling use cannot raise surplus above headroom
+        self.db.unlink()
+        self.put("claude", 30, window="5h")
+        self.put("claude", 80, window="7d", ts="2026-12-04T01:00:00Z", resets="2026-12-05T08:00:00Z")
+        self.put("claude", 70, window="7d", ts="2026-12-04T11:00:00Z", resets="2026-12-05T08:00:00Z")
+        _, rows = self.route()
+        self.assertEqual(rows["claude"]["surplus"], 30)
+
+    # ------------------------------------------------------------ Q188 pace term (fixed clock: NOW)
+
+    AG = {**POOLS, "antigravity": {"members": ["antigravity"]}}
+    AG_SUBS = ("opencode-go", "opencode-cc", "openai", "claude", "antigravity")
+
+    @classmethod
+    def at(cls, hours):
+        """ISO time `hours` after the 11:00 sample of seed(): a reset `hours` away at the sample time."""
+        return (datetime(2026, 12, 4, 11, tzinfo=timezone.utc) + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def cfg_file(self, edit, **kw):
+        cfg = json.loads(Path(self.cfg(**kw)).read_text())
+        edit(cfg)
+        path = self.tmp / "edited.json"
+        path.write_text(json.dumps(cfg))
+        return path
+
+    def test_fresh_reset_is_not_over_pace(self):
+        self.seed("claude", 5, self.at(166))  # 2 h after the reset: 5 * 168 / max(2, 12) = 70
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((rows["claude"]["projected"], rows["claude"]["over_pace"], rows["claude"]["pace_class"]),
+                         (70, False, "steady"))
+        self.db.unlink()  # Claude +1 h pad: hours_left 169 > 168 clamps elapsed at 0
+        self.seed("claude", 5, self.at(169))
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((rows["claude"]["projected"], rows["claude"]["pace_class"]), (70, "steady"))
+        self.db.unlink()  # positive control: without the 12 h floor the same pool is over pace
+        self.seed("claude", 5, self.at(166))
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]}, extra={"min_elapsed_hours": 1})
+        self.assertEqual((rows["claude"]["projected"], rows["claude"]["over_pace"], rows["claude"]["pace_class"]),
+                         (420, True, "rest"))
+
+    def test_claude_26_pct_at_20_h_is_over_pace_and_ranks_after_a_steady_pool(self):
+        pools = {k: self.POOLS[k] for k in ("codex", "claude")}
+        self.seed("claude", 26, self.at(148))  # 26 * 168 / 20 = 218.4 > skip_tier3_at 90
+        self.seed("openai", 50, self.at(60))  # 50 * 168 / 108 = 77.8: steady, less headroom
+        choice, rows = self.route(pools=pools)
+        self.assertAlmostEqual(rows["claude"]["projected"], 218.4)
+        self.assertEqual((rows["claude"]["over_pace"], rows["claude"]["pace_class"]), (True, "rest"))
+        self.assertEqual((choice, self.ranked, rows["codex"]["pace_class"]), ("codex", ["codex", "claude"], "steady"))
+        self.db.unlink()  # positive control: the same use 108 h into the week is on pace and wins on headroom
+        self.seed("claude", 26, self.at(60))
+        self.seed("openai", 50, self.at(60))
+        choice, rows = self.route(pools=pools)
+        self.assertEqual((choice, rows["claude"]["over_pace"], rows["claude"]["pace_class"]), ("claude", False, "steady"))
+
+    def test_05_12_facts_route_implement_to_antigravity(self):
+        self.seed("claude", 26, self.at(148), short=77)
+        self.seed("antigravity", 5.7, self.at(142))
+        self.seed("opencode-go", 98, self.at(406), long="month")  # skip-tier3: ineligible member
+        self.seed("opencode-cc", 54.5, self.at(406), long="month")  # 54.5 * 720 / 314 = 125: over pace
+        choice, rows = self.route(pools=self.AG, subs=self.AG_SUBS, task="implement")
+        self.assertEqual((choice, sorted(rows)), ("antigravity", ["antigravity", "claude", "opencode"]))
+        self.assertEqual(self.ranked, ["antigravity", "opencode", "claude"])
+        self.assertEqual([rows[p]["pace_class"] for p in ("antigravity", "claude", "opencode")],
+                         ["steady", "rest", "rest"])
+        self.assertTrue(rows["claude"]["over_pace"] and rows["opencode"]["over_pace"])
+
+    def test_measured_burn_overrides_pace_toward_caution(self):
+        # pace alone allows expiry (60 * 168 / 148 = 68); the measured burn spends the surplus before reset
+        self.seed("claude", 60, self.R20, first=20)
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((rows["claude"]["over_pace"], rows["claude"]["expiring"], rows["claude"]["pace_class"]),
+                         (False, False, "steady"))
+        self.db.unlink()  # positive control: flat burn, same pace, is expiring
+        self.seed("claude", 60, self.R20)
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((rows["claude"]["expiring"], rows["claude"]["pace_class"]), (True, "expiring"))
+
+    def test_80_pct_at_130_h_with_38_h_left_and_flat_burn_is_not_expiring(self):
+        self.seed("claude", 80, self.at(38))  # Q187 alone: surplus 20 in 38 h; pace 80 * 168 / 130 = 103.4
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((rows["claude"]["surplus"], rows["claude"]["over_pace"]), (20, True))
+        self.assertEqual((rows["claude"]["expiring"], rows["claude"]["pace_class"]), (False, "rest"))
+        self.db.unlink()  # positive control: 60 % at 38 h left is on pace (77.5) and expiring
+        self.seed("claude", 60, self.at(38))
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((rows["claude"]["expiring"], rows["claude"]["pace_class"]), (True, "expiring"))
+
+    def test_weekly_projection_of_95_above_skip_tier3_at_90_is_not_expiring(self):
+        self.seed("claude", 95 * 122 / 168, self.at(46))  # projected 95: <= 100 but over pace; 7d state 0
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertAlmostEqual(rows["claude"]["projected"], 95)
+        self.assertEqual((rows["claude"]["over_pace"], rows["claude"]["expiring"], rows["claude"]["pace_class"]),
+                         (True, False, "rest"))
+        self.db.unlink()  # positive control: projected 89 is expiring
+        self.seed("claude", 89 * 122 / 168, self.at(46))
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((rows["claude"]["over_pace"], rows["claude"]["pace_class"]), (False, "expiring"))
+
+    def test_missing_resets_at_gives_pace_unknown_and_rest_without_a_crash(self):
+        pools = {k: self.POOLS[k] for k in ("codex", "claude")}
+        self.put("claude", 10)  # no resets_at: headroom 90
+        self.seed("openai", 50, self.at(60))  # steady, headroom 50
+        choice, rows = self.route(pools=pools)
+        self.assertEqual((rows["claude"]["projected"], rows["claude"]["over_pace"], rows["claude"]["pace_class"]),
+                         (None, None, "rest"))
+        self.assertEqual((choice, self.ranked), ("codex", ["codex", "claude"]))
+        out = self.run_cli("route", "--config", self.cfg(pools=pools), "--now", self.NOW)
+        self.assertEqual([line.split("\t")[7] for line in out.splitlines()[:2]], ["steady:77.8", "rest:unknown"])
+
+    def test_fresh_sample_with_an_elapsed_reset_gives_pace_unknown(self):
+        self.seed("claude", 60, "2026-12-04T09:00:00Z")
+        _, rows = self.route(pools={"claude": self.POOLS["claude"]})
+        self.assertEqual((rows["claude"]["projected"], rows["claude"]["pace_class"]), (None, "rest"))
+
+    def test_mixed_members_take_the_worst_member(self):
+        pools = {"opencode": self.POOLS["opencode"]}
+        self.seed("opencode-cc", 20, self.at(360), long="month")  # 20 * 720 / 360 = 40
+        self.seed("opencode-go", 50, self.at(360), long="month")  # 100: over pace
+        _, rows = self.route(pools=pools)
+        self.assertEqual((rows["opencode"]["projected"], rows["opencode"]["over_pace"], rows["opencode"]["pace_class"]),
+                         (100, True, "rest"))
+        self.db.unlink()  # one member without resets_at: the pool pace is unknown
+        self.seed("opencode-cc", 20, self.at(360), long="month")
+        self.put("opencode-go", 20)
+        _, rows = self.route(pools=pools)
+        self.assertEqual((rows["opencode"]["projected"], rows["opencode"]["pace_class"]), (None, "rest"))
+        self.db.unlink()  # positive control: both members on pace
+        self.seed("opencode-cc", 20, self.at(360), long="month")
+        self.seed("opencode-go", 30, self.at(360), long="month")
+        _, rows = self.route(pools=pools)
+        self.assertEqual((rows["opencode"]["projected"], rows["opencode"]["pace_class"]), (60, "steady"))
+
+    def test_downgrade_state_on_a_short_window_ranks_after_pools_at_state_0(self):
+        def thresholds(cfg):
+            cfg["quota_thresholds"]["openai"]["5h"].update(downgrade_at=85, skip_tier3_at=95)
+        pools = {k: self.POOLS[k] for k in ("codex", "claude")}
+        self.seed("claude", 10, self.at(60), short=75)  # 5h downgrade-model, headroom 25
+        self.seed("openai", 10, self.at(60), short=80)  # 5h state 0 under 85, headroom 20
+        out = json.loads(self.run_cli("route", "--config", self.cfg_file(thresholds, pools=pools), "--now", self.NOW,
+                                      "--json"))
+        self.assertEqual((out["choice"], out["ranked"]), ("codex", ["codex", "claude"]))
+        self.assertEqual([p["pace_class"] for p in out["pools"]], ["steady", "rest"])
+        self.db.unlink()  # positive control: claude at state 0 wins on headroom
+        self.seed("claude", 10, self.at(60), short=65)
+        self.seed("openai", 10, self.at(60), short=80)
+        out = json.loads(self.run_cli("route", "--config", self.cfg_file(thresholds, pools=pools), "--now", self.NOW,
+                                      "--json"))
+        self.assertEqual(out["ranked"], ["claude", "codex"])
+
+    def test_implement_task_pools_and_tie_order(self):
+        for sub in ("antigravity", "openai", "claude", "opencode-go", "opencode-cc"):
+            self.put(sub, 20)
+        choice, rows = self.route(pools=self.AG, subs=self.AG_SUBS, task="implement")
+        self.assertEqual((choice, self.ranked), ("antigravity", ["antigravity", "claude", "opencode"]))
+        self.assertNotIn("codex", rows)
+        for order in (["codex", "claude"], ["antigravity", "nope"]):  # codex is not an implementer
+            self.run_cli("route", "--config", self.cfg(pools=self.AG, subs=self.AG_SUBS,
+                                                      extra={"route_tasks": {"implement": order}}),
+                         "--now", self.NOW, "--task", "implement", expect=3)
+        self.route(pools=self.AG, subs=self.AG_SUBS, task="implement",  # positive control: a legal override loads
+                   extra={"route_tasks": {"implement": ["claude", "antigravity"]}})
+        self.assertEqual(self.ranked, ["claude", "antigravity"])
+
+    def test_expiring_needs_every_window_at_state_0(self):
+        pools = {k: self.POOLS[k] for k in ("codex", "claude")}
+        self.seed("claude", 40, self.R20, short=85)  # on pace (45.7), Q187 surplus 60, 5h downgrade-model
+        self.seed("openai", 10, self.at(60))  # steady
+        choice, rows = self.route(pools=pools)
+        self.assertEqual((rows["claude"]["over_pace"], rows["claude"]["expiring"], rows["claude"]["pace_class"]),
+                         (False, False, "rest"))
+        self.assertEqual((choice, self.ranked), ("codex", ["codex", "claude"]))
+        self.db.unlink()  # positive control: the same pool with its 5h window at state 0 stays expiring
+        self.seed("claude", 40, self.R20, short=5)
+        self.seed("openai", 10, self.at(60))
+        choice, rows = self.route(pools=pools)
+        self.assertEqual((choice, rows["claude"]["pace_class"]), ("claude", "expiring"))
+
+    def test_projection_does_not_change_without_a_new_sample(self):
+        pools = {"claude": self.POOLS["claude"]}
+        later = "2026-12-04T17:00:00Z"  # five hours after NOW, no new sample
+        self.seed("claude", 26, self.at(123))  # 45 h into the week at the sample: 26 * 168 / 45 = 97.1
+        rows = [self.route(now=now, pools=pools)[1]["claude"] for now in (self.NOW, later)]
+        self.assertAlmostEqual(rows[0]["projected"], 26 * 168 / 45)
+        self.assertEqual([(r["projected"], r["over_pace"], r["pace_class"]) for r in rows],
+                         [(rows[0]["projected"], True, "rest")] * 2)
+        self.put("claude", 30, window="7d", ts="2026-12-04T16:00:00Z", resets=self.at(123))  # control: new sample
+        _, new = self.route(now=later, pools=pools)
+        self.assertAlmostEqual(new["claude"]["projected"], 30 * 168 / 50)
+
+    def test_min_elapsed_hours_must_be_a_positive_finite_number(self):
+        self.put("claude", 10)
+        for value in (0, -1, "12", True, None, 1e400):
+            bad = self.cfg_file(lambda c: c.update(min_elapsed_hours=value), pools={"claude": self.POOLS["claude"]})
+            self.run_cli("route", "--config", bad, "--now", self.NOW, expect=3)
+        ok = self.cfg_file(lambda c: c.update(min_elapsed_hours=6), pools={"claude": self.POOLS["claude"]})
+        self.assertIn("choice claude", self.run_cli("route", "--config", ok, "--now", self.NOW))
+
+    def test_route_tasks_must_be_an_object(self):
+        cfg = json.loads(Path(self.cfg()).read_text())
+        for value in ("plan", "", [], False, 0, None):
+            cfg["route_tasks"] = value
+            bad = self.tmp / "bad-tasks.json"
+            bad.write_text(json.dumps(cfg))
+            self.run_cli("route", "--config", bad, "--now", self.NOW, expect=3)
+
+    def test_day_and_hour_countdowns_of_one_reset_share_a_cycle(self):
+        spec = importlib.util.spec_from_file_location("usage_ledger_under_test", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        t = datetime(2026, 12, 4, 0, 0, tzinfo=timezone.utc)
+        a = mod.parse_ts(mod.statusline_reset(t, "1d"))  # shown at T-24h30m
+        b = mod.parse_ts(mod.statusline_reset(t + timedelta(hours=4, minutes=30), "20h"))  # shown at T-20h
+        self.assertLessEqual(abs(a - b), timedelta(hours=2))
+
+    def test_route_never_creates_or_migrates_the_ledger(self):
+        self.db.unlink(missing_ok=True)
+        self.assertEqual(self.route(expect=2)[0], None)  # missing ledger: no data, choice none
+        self.assertFalse(self.db.exists())
+        c = sqlite3.connect(self.db)  # a v1 ledger: usage table without the later columns, no quota table
+        c.execute("create table usage (source text, key text, ts text, stage text)")
+        c.execute("insert into usage values ('opencode','k','2026-12-04T00:00:00Z','gentle-ai-worker')")
+        c.commit()
+        c.close()
+        before = self.db.read_bytes()
+        self.assertEqual(self.route(expect=2)[0], None)
+        self.assertEqual(self.db.read_bytes(), before)
+        self.db.unlink()
+        self.put("claude", 10)  # positive control: a current ledger still routes
+        self.assertEqual(self.route()[0], "claude")
+
+    def test_route_reads_the_kernel_resolved_ledger_and_refuses_a_future_schema(self):
+        self.put("claude", 10)
+        (self.tmp / "state" / "run").mkdir(parents=True)
+        self.db.rename(self.tmp / "state" / "ledger.sqlite")
+        (self.tmp / "work").mkdir()
+        (self.tmp / "work" / "current").symlink_to(self.tmp / "state" / "run")
+        decoy = sqlite3.connect(self.tmp / "work" / "ledger.sqlite")  # what a lexical fold of ".." would open
+        decoy.execute("create table quota (source,subscription,window,ts,used_pct,resets_at,cap_usd)")
+        decoy.commit()
+        decoy.close()
+        env = {"USAGE_LEDGER_DB": f"{self.tmp}/work/current/../ledger.sqlite"}
+        with mock.patch.dict(os.environ, env):
+            p = subprocess.run([sys.executable, str(SCRIPT), "route", "--config", str(self.cfg()), "--now", self.NOW],
+                               capture_output=True, text=True, env={**os.environ})
+        self.assertIn("choice claude", p.stdout, p.stderr)
+        c = sqlite3.connect(self.tmp / "state" / "ledger.sqlite")
+        c.execute("PRAGMA user_version=999")
+        c.commit()
+        c.close()
+        with mock.patch.dict(os.environ, env):
+            p = subprocess.run([sys.executable, str(SCRIPT), "route", "--config", str(self.cfg()), "--now", self.NOW],
+                               capture_output=True, text=True, env={**os.environ})
+        self.assertEqual(p.returncode, 3, p.stderr)
+
+    def test_unknown_pool_or_task_is_a_bad_config(self):
+        self.run_cli("route", "--config", self.cfg(pools={"other": {"members": ["claude"]}}), "--now", self.NOW, expect=3)
+        self.run_cli("route", "--config", self.cfg(), "--now", self.NOW, "--task", "nope", expect=3)
+
+    def test_cc_only_member_headroom_when_go_is_skip(self):
+        self.put("opencode-go", 97)
+        self.put("opencode-cc", 54)
+        choice, pools = self.route()
+        self.assertTrue(pools["opencode"]["eligible"])
+        self.assertEqual(pools["opencode"]["headroom"], 46)
+
+    def test_go_only_member_list_is_not_eligible_at_go_97(self):
+        self.put("opencode-go", 97)
+        self.put("opencode-cc", 54)
+        self.put("openai", 50)
+        _, pools = self.route(pools={**self.POOLS, "opencode": {"model": "m", "members": ["opencode-go"]}})
+        self.assertFalse(pools["opencode"]["eligible"])
+
+    def test_pool_headroom_is_the_smallest_member_headroom_so_codex_wins(self):
+        self.put("opencode-go", 60)
+        self.put("opencode-cc", 79)
+        self.put("openai", 71)
+        choice, pools = self.route()
+        self.assertEqual(pools["opencode"]["headroom"], 21)
+        self.assertEqual((choice, pools["codex"]["headroom"]), ("codex", 29))
+
+    def test_old_sample_with_past_reset_is_unknown(self):
+        self.put("openai", 99, ts="2026-12-01T11:00:00Z", resets="2026-12-01T12:00:00Z")
+        choice, pools = self.route(pools={"codex": self.POOLS["codex"]}, expect=2)
+        self.assertIsNone(choice)
+        self.assertFalse(pools["codex"]["eligible"])
+
+    def test_fresh_sample_past_reset_counts_as_zero(self):
+        self.put("openai", 99, ts="2026-12-04T11:00:00Z", resets="2026-12-04T11:30:00Z")
+        choice, pools = self.route(pools={"codex": self.POOLS["codex"]})
+        self.assertEqual((choice, pools["codex"]["headroom"]), ("codex", 100))
+
+    def test_future_reset_uses_the_sample(self):
+        self.put("openai", 80, resets="2026-12-04T15:00:00Z")
+        _, pools = self.route(pools={"codex": self.POOLS["codex"]})
+        self.assertEqual(pools["codex"]["headroom"], 20)
+
+    def test_missing_weekly_window_makes_subscription_unknown(self):
+        self.put("openai", 10, window="5h")
+        choice, pools = self.route(pools={"codex": self.POOLS["codex"]}, expect=2)
+        self.assertIsNone(choice)
+        self.assertFalse(pools["codex"]["eligible"])
+
+    def test_larger_headroom_wins(self):
+        self.put("opencode-go", 79)
+        self.put("opencode-cc", 79)
+        self.put("openai", 71)
+        self.assertEqual(self.route()[0], "codex")
+
+    def test_peak_hours_remove_opencode_but_not_others(self):
+        self.put("opencode-go", 1)
+        self.put("opencode-cc", 1)
+        self.put("openai", 50)
+        for now in (self.PEAK, "2026-12-04T01:00:00Z"):
+            choice, pools = self.route(now=now)
+            self.assertEqual((choice, pools["opencode"]["eligible"]), ("codex", False))
+        self.assertEqual(self.route(now="2026-12-04T04:00:00Z")[0], "opencode")  # range end is exclusive
+        self.assertEqual(self.route(now="2026-12-05T07:00:00Z")[0], "opencode")  # Saturday
+
+    def test_ties_go_to_opencode_then_codex(self):
+        for s in ("opencode-go", "opencode-cc", "openai", "claude"):
+            self.put(s, 50)
+        self.assertEqual(self.route()[0], "opencode")
+        self.assertEqual(self.route(now=self.PEAK)[0], "codex")
+
+    def test_downgrade_state_is_still_eligible(self):
+        self.put("openai", 75)
+        choice, pools = self.route(pools={"codex": self.POOLS["codex"]})
+        self.assertEqual((choice, pools["codex"]["eligible"]), ("codex", True))
+
+    def test_no_eligible_pool_prints_choice_none_and_exits_2(self):
+        self.put("openai", 95)
+        out = self.run_cli("route", "--config", self.cfg(pools={"codex": self.POOLS["codex"]}),
+                           "--now", self.NOW, expect=2)
+        self.assertTrue(out.rstrip().endswith("choice none"))
+
+    def test_text_output_lines(self):
+        self.put("openai", 50)
+        out = self.run_cli("route", "--config", self.cfg(pools={"codex": self.POOLS["codex"]}), "--now", self.NOW)
+        lines = out.splitlines()
+        self.assertEqual(lines[0].split("\t"), ["codex", "yes", "50", "ok", "no", "-", "-", "rest:unknown"])
+        self.assertEqual(lines[-1], "choice codex")
+
+    # ---- Q189 U1: antigravity-claude pool and the advise task -------------------------------------------
+
+    A3 = "1970-01-02T00:00:00Z"  # an unused Claude-and-GPT bucket reports this reset
+    AC = {**POOLS, "antigravity": {"members": ["antigravity"]}, "antigravity-claude": {"members": ["antigravity-3p"]}}
+    AC_SUBS = ("opencode-go", "opencode-cc", "openai", "claude", "antigravity", "antigravity-3p")
+
+    def advise(self, task="advise", **kw):
+        return self.route(pools=self.AC, subs=self.AC_SUBS, task=task, **kw)
+
+    def test_advise_picks_antigravity_claude_when_unused_and_claude_is_steady(self):
+        self.seed("claude", 20, "2026-12-09T08:00:00Z")
+        self.put("antigravity-3p", 0, resets=self.A3)
+        choice, rows = self.advise()
+        self.assertEqual((choice, self.ranked), ("antigravity-claude", ["antigravity-claude", "claude"]))
+        r = rows["antigravity-claude"]
+        self.assertEqual((r["pace_class"], r["projected"], r["over_pace"], r["expiring"]), ("steady", 0, False, False))
+        self.assertEqual(rows["claude"]["pace_class"], "steady")
+        self.assertEqual(sorted(rows), ["antigravity-claude", "claude"])
+
+    def test_unused_bucket_with_no_reset_is_also_steady(self):
+        self.seed("claude", 20, "2026-12-09T08:00:00Z")
+        self.put("antigravity-3p", 0)
+        _, rows = self.advise()
+        self.assertEqual(rows["antigravity-claude"]["pace_class"], "steady")
+
+    def test_used_bucket_with_old_reset_is_not_treated_as_unused(self):
+        self.put("antigravity-3p", 30, resets=self.A3)  # positive control: used > 0 keeps pace unknown
+        _, rows = self.route(pools=self.AC, subs=self.AC_SUBS, task="advise")
+        self.assertEqual(rows["antigravity-claude"]["pace_class"], "rest")
+
+    def test_advise_falls_back_to_claude_when_antigravity_claude_is_skip_or_stale(self):
+        self.seed("claude", 20, "2026-12-09T08:00:00Z")
+        self.put("antigravity-3p", 0, resets=self.A3)
+        self.assertEqual(self.advise()[0], "antigravity-claude")  # positive control
+        self.put("antigravity-3p", 95, ts="2026-12-04T05:00:00Z", resets="2026-12-09T08:00:00Z")
+        choice, rows = self.advise()
+        self.assertEqual((choice, rows["antigravity-claude"]["eligible"], self.ranked), ("claude", False, ["claude"]))
+        self.put("antigravity-3p", 0, ts="2026-12-01T00:00:00Z", resets=self.A3)  # stale: older than 48 h
+        db = sqlite3.connect(self.db)
+        db.execute("delete from quota where subscription='antigravity-3p' and ts > '2026-12-02'")
+        db.commit()
+        db.close()
+        choice, rows = self.advise()
+        self.assertEqual((choice, rows["antigravity-claude"]["eligible"]), ("claude", False))
+
+    def test_advise_with_both_ineligible_exits_2_with_choice_none(self):
+        self.put("claude", 95)
+        self.put("antigravity-3p", 90)
+        choice, _ = self.advise(expect=2)
+        self.assertEqual((choice, self.ranked), (None, []))
+
+    def test_plan_ranks_antigravity_before_antigravity_claude_at_equal_pace(self):
+        self.seed("claude", 20, "2026-12-09T08:00:00Z")
+        for sub in ("antigravity", "antigravity-3p"):
+            self.put(sub, 0, resets=self.A3)
+        self.put("openai", 95)
+        choice, _ = self.advise(task="plan")
+        self.assertEqual((choice, self.ranked), ("antigravity", ["antigravity", "antigravity-claude", "claude"]))
+
+    def test_antigravity_claude_is_legal_only_in_plan_and_advise(self):
+        for sub in ("claude", "antigravity-3p"):
+            self.put(sub, 20)
+        for task in ("advise", "plan"):  # positive controls
+            self.advise(task=task, extra={"route_tasks": {task: ["antigravity-claude", "claude"]}})
+        for task in ("question", "implement"):
+            self.run_cli("route", "--config", self.cfg(pools=self.AC, subs=self.AC_SUBS,
+                                                      extra={"route_tasks": {task: ["antigravity-claude", "claude"]}}),
+                         "--now", self.NOW, "--task", task, expect=3)
+
+    def test_plan_ranks_eligible_gemini_or_codex_before_steady_sonnet(self):
+        self.put("antigravity-3p", 0, resets=self.A3)  # unused: steady
+        self.put("antigravity", 60)  # pace unknown: rest, would rank after a steady pool
+        self.put("openai", 95)
+        self.put("claude", 95)
+        choice, rows = self.advise(task="plan")
+        self.assertEqual(rows["antigravity"]["pace_class"], "rest")
+        self.assertEqual((choice, self.ranked), ("antigravity", ["antigravity", "antigravity-claude"]))
+        self.put("antigravity", 95, ts="2026-12-04T05:30:00Z")  # positive control: no independent drafter left, Sonnet is chosen
+        self.assertEqual(self.advise(task="plan")[0], "antigravity-claude")
+
+    def test_antigravity_and_codex_are_refused_in_advise(self):
+        for sub in ("claude", "antigravity", "openai"):
+            self.put(sub, 20)
+        self.advise(task="plan", extra={"route_tasks": {"plan": ["antigravity", "claude"]}})  # positive control
+        self.run_cli("route", "--config", self.cfg(pools=self.AC, subs=self.AC_SUBS,
+                                                  extra={"route_tasks": {"advise": ["antigravity", "claude"]}}),
+                     "--now", self.NOW, "--task", "advise", expect=3)
+        self.run_cli("route", "--config", self.cfg(pools=self.AC, subs=self.AC_SUBS,
+                                                  extra={"route_tasks": {"advise": ["codex", "claude"]}}),
+                     "--now", self.NOW, "--task", "advise", expect=3)
+        self.advise(extra={"route_tasks": {"advise": ["claude"]}})  # positive control
+        self.assertEqual(self.ranked, ["claude"])
+
+    def test_real_config_has_the_advise_route_and_plan_order(self):
+        real = SCRIPT.parent / "usage-ledger.thresholds.json"
+        full = json.loads(real.read_text())
+        self.assertEqual(full["route_pools"]["antigravity-claude"], {"members": ["antigravity-3p"]})
+        self.assertEqual(full["route_tasks"]["advise"], ["antigravity-claude", "claude"])
+        self.assertEqual(full["route_tasks"]["plan"], ["antigravity", "codex", "antigravity-claude", "claude"])
+        self.assertEqual(full["long_window"]["antigravity-3p"], "7d")
+        for w in ("5h", "7d"):
+            t = full["quota_thresholds"]["antigravity-3p"][w]
+            self.assertEqual((t["downgrade_at"], t["skip_tier3_at"]), (70, 85))
+        p = self.run_proc("route", "--task", "advise", "--json", "--config", real, "--now", self.NOW)
+        self.assertIn(p.returncode, (0, 2), p.stderr)
+        self.assertIn("pools", json.loads(p.stdout))
+
+    def test_real_config_loads_and_matches_live_v2_and_proxy(self):
+        real = SCRIPT.parent / "usage-ledger.thresholds.json"
+        pool = json.loads(real.read_text())["route_pools"]["opencode"]
+        p = self.run_proc("route", "--config", real, "--now", self.NOW)
+        self.assertIn(p.returncode, (0, 2), p.stderr)
+        for task in ("plan", "implement"):
+            p = self.run_proc("route", "--task", task, "--config", real, "--now", self.NOW)
+            self.assertIn(p.returncode, (0, 2), p.stderr)
+        full = json.loads(real.read_text())
+        self.assertEqual((full["route_tasks"]["implement"], full["min_elapsed_hours"]),
+                         (["antigravity", "claude", "opencode"], 12))
+        v2 = Path.home() / ".local/share/opencode-v2/config/opencode/opencode.json"
+        reg = Path.home() / "opencode-go-proxy-worktrees/live/src/registry.jsonc"
+        if not (v2.is_file() and reg.is_file()):
+            self.skipTest("live V2 config or proxy registry absent")
+        agents = json.loads(v2.read_text())["agent"]
+        models = {agents[a]["model"].split("/", 1)[1] for a in ("gentle-orchestrator", "explore")}
+        self.assertEqual(models, {pool["model"]})
+        text = re.sub(r'("(?:\\.|[^"\\])*")|//[^\n]*', lambda m: m.group(1) or "", reg.read_text())
+        backends = json.loads(re.sub(r",(\s*[}\]])", r"\1", text))["models"][pool["model"]]["backends"]
+        names = {"go": "opencode-go", "cc": "opencode-cc"}
+        self.assertEqual({names[b] for b in backends}, set(pool["members"]))
 
 
 if __name__ == "__main__":

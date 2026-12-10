@@ -1,5 +1,4 @@
 """Verifier V2 mode (queue Q44): section 0 checks the V2 config root against a derive dry run instead of repairing V1 files."""
-import re
 import subprocess
 import sys
 import tempfile
@@ -112,17 +111,24 @@ class Wiring(unittest.TestCase):
     def test_the_script_parses(self):
         self.assertEqual(subprocess.run(["bash", "-n", str(SECTION)]).returncode, 0)
 
-    def test_v2_runs_the_checker_and_v1_keeps_every_recovery(self):
-        v2, _, v1 = self.text.partition('else\nmkdir -p "$OPENCODE_CONFIG_DIR"')
-        self.assertIn('[ "${OC_MAJOR:-0}" = "2" ]', v2)
-        self.assertIn("v2-config-check.py", v2)
-        self.assertNotIn("recover_opencode_config", v2)
-        for call in ("recover_opencode_config", "recover_tui_config", "recover-cli-config.py", "recover_agents_file",
-                     "recover_reviewed_router_skills", "recover_systematic_config", "recover_fallback_policy", "LOCAL_AUTO_UPDATE_SURFACE_INVALID"):
-            self.assertIn(call, v1, call)
-            self.assertEqual(len(re.findall(re.escape(call), self.text)), len(re.findall(re.escape(call), v1)), call)
+    def test_v2_runs_the_checker_and_the_v1_recovery_body_is_gone(self):
+        # Q184 S1a U3 deletes the V1 recovery body, so the section is the V2 check alone. The first two assertions
+        # are positive controls. The same scan must still find the V2 gate and its checker.
+        self.assertIn('[ "${OC_MAJOR:-0}" = "2" ]', self.text)
+        self.assertIn("v2-config-check.py", self.text)
+        for delegate in ("recover_opencode_config", "recover_tui_config", "recover-cli-config.py", "recover_agents_file",
+                         "recover_reviewed_router_skills", "recover_systematic_config", "recover_fallback_policy",
+                         "LOCAL_AUTO_UPDATE_SURFACE_INVALID"):
+            self.assertNotIn(delegate, self.text, delegate)
 
-    def test_the_v1_body_closes_before_the_shared_checks(self):
+    def test_the_section_has_no_v1_else_branch(self):
+        section, marker, shared = self.text.partition("\n# Muse and pre-V4.1 DeepSeek models")
+        self.assertTrue(marker, "shared-check marker missing")
+        branch = r"(?m)^[ \t]*(?:else|elif)\b"
+        self.assertRegex(shared, branch, "recovery-only branch is the positive control")
+        self.assertNotRegex(section, branch)
+
+    def test_the_section_closes_before_the_shared_checks(self):
         self.assertRegex(self.text, r"\nfi\n\n# Muse and pre-V4\.1 DeepSeek models")
 
 

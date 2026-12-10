@@ -1,7 +1,7 @@
 """Consume the auto-update plugin's pending-updates.json and bump pins in global-config/.
 
 The plugin only proposes. This tool is the human-approved apply step: it edits the canonical
-source (global-config/opencode.json and tui.json), never the live ~/.config/opencode. The
+source (global-config/opencode.json), never the live ~/.config/opencode. The
 verifier then mirrors the reviewed source as usual. Only entries named on the command line are
 changed, and only when the proposal verdict is "propose" and the source still holds the
 proposal's `current` pin.
@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 SCHEMA = "opencode-plugin-auto-update.pending/v1"
-CONFIG_FILES = ("opencode.json", "tui.json")
+CONFIG_FILES = ("opencode.json",)
 PLAIN_VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?")
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_DIR = ROOT / "global-config"

@@ -138,6 +138,8 @@ Once a set directory containing a `changeset.json` exists, the tooling below app
 
 ### Step 7: Restart ALL THREE services (ONE-WAY DOOR)
 
+> V1 runbook step (historical). V1 retired 28/11/26; the live unit is now `secure-opencode-v2.service`.
+
 Runtime state is lost on restart. This document resolves the source disagreement: `WORKFLOW.md:26`
 names `sandbox-broker.service` + `secure-opencode.service`, while `CLAUDE.md:88` and
 `docs/HANDOFF-2026-10-02.md:23` name `secure-opencode.service` + `ai-proxy.service`. The owner

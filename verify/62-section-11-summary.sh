@@ -6,7 +6,7 @@ elif [ "${#SKIPPED_MESSAGES[@]}" -gt 0 ]; then
   echo "   skipped: required checks were skipped; no cleanup approval issued"
 elif [ "$AUTO_REPAIRED" -ne 0 ]; then
   echo "   skipped: configuration was repaired; rerun after restart before cleanup is approved"
-elif write_cache_prune_approval; then
+elif write_cache_prune_approval "$CACHE_PRUNE_APPROVAL" "$RUNTIME_CONFIG_FILE" "$RUNTIME_CLI_CONFIG_FILE"; then
   echo "   ok: issued a config-bound cache-prune approval for scheduled maintenance"
 else
   fail "CACHE_PRUNE_APPROVAL_WRITE_FAILED: $CACHE_PRUNE_APPROVAL"

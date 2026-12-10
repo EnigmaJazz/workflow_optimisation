@@ -14,7 +14,7 @@ CHECKER = REPO / "verify" / "checkers" / "check-runtime-agents.cjs"
 CONFIG = REPO / "global-config" / "opencode.json"
 DERIVE = REPO / "scripts" / "derive-v2-config.py"
 TOOL = "host_review_acknowledge_approved"
-COORDINATORS = ("gentle-orchestrator", "pm-odd", "pm-systematic")
+COORDINATORS = ("gentle-orchestrator",)
 BEGIN_MARKER = "// acknowledge-grant-policy:begin"
 END_MARKER = "// acknowledge-grant-policy:end"
 
@@ -128,9 +128,9 @@ class AcknowledgeGrantPin(unittest.TestCase):
     def test_coordinator_requires_exact_own_allow_and_global_deny(self):
         baseline = self.derive(copy.deepcopy(self.source))
         mutations = (
-            ("removed exact key", lambda config: config["agent"]["pm-odd"]["permission"].pop(TOOL)),
-            ("exact ask", lambda config: config["agent"]["pm-odd"]["permission"].__setitem__(TOOL, "ask")),
-            ("wildcard only", lambda config: config["agent"]["pm-odd"].__setitem__("permission", {"host_review_*": "allow"})),
+            ("removed exact key", lambda config: config["agent"]["gentle-orchestrator"]["permission"].pop(TOOL)),
+            ("exact ask", lambda config: config["agent"]["gentle-orchestrator"]["permission"].__setitem__(TOOL, "ask")),
+            ("wildcard only", lambda config: config["agent"]["gentle-orchestrator"].__setitem__("permission", {"host_review_*": "allow"})),
             ("global allow", lambda config: config["permission"].__setitem__(TOOL, "allow")),
         )
         for label, mutate in mutations:

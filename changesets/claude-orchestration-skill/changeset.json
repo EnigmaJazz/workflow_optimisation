@@ -1,0 +1,13 @@
+{
+  "schema": "workflow-changeset/v1",
+  "id": "claude-orchestration-skill",
+  "description": "Q134: first-time install of the user skill gentle-ai-orchestration. One-shot and not persistent: the owner maintains the skill after creation, so a later difference is reported as drifted. The skill directory must already exist (file_create never creates directories).",
+  "ops": [
+    {
+      "op": "file_create",
+      "file": "~/.claude/skills/gentle-ai-orchestration/SKILL.md",
+      "content_file": "skill.md",
+      "mode": "0644"
+    }
+  ]
+}

@@ -5,11 +5,19 @@
     "opencode-go",
     "kinver",
     "opencode",
-    "google",
-    "claude-agent"
+    "google"
   ],
   "agentFallbackModels": {
     "frontend-apply": [
+      {
+        "providerID": "opencode-go",
+        "modelID": "deepseek-v4.1-flash@worker",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      },
       {
         "providerID": "deepseek",
         "modelID": "deepseek-flash",
@@ -148,48 +156,6 @@
       {
         "providerID": "deepseek",
         "modelID": "deepseek-flash",
-        "variant": "high",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      },
-      {
-        "providerID": "openrouter",
-        "modelID": "~google/gemini-flash-latest",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      }
-    ],
-    "pm-odd": [
-      {
-        "providerID": "opencode-go",
-        "modelID": "qwen3.8-flash",
-        "variant": "high",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      },
-      {
-        "providerID": "openrouter",
-        "modelID": "~google/gemini-flash-latest",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      }
-    ],
-    "pm-systematic": [
-      {
-        "providerID": "opencode-go",
-        "modelID": "qwen3.8-flash",
         "variant": "high",
         "capabilities": [
           "files",
@@ -235,28 +201,6 @@
   },
   "fallbackModels": {
     "opencode-go/deepseek-v4.1-flash": [
-      {
-        "providerID": "deepseek",
-        "modelID": "deepseek-flash",
-        "variant": "high",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      },
-      {
-        "providerID": "openrouter",
-        "modelID": "deepseek/deepseek-v4.1-flash",
-        "variant": "default",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      }
-    ],
-    "opencode-go/deepseek-v4.1-flash@worker": [
       {
         "providerID": "deepseek",
         "modelID": "deepseek-flash",
@@ -353,28 +297,6 @@
       {
         "providerID": "openrouter",
         "modelID": "~google/gemini-flash-latest",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      },
-      {
-        "providerID": "openrouter",
-        "modelID": "deepseek/deepseek-v4.1-flash",
-        "variant": "default",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      }
-    ],
-    "opencode-go/qwen3.8-flash": [
-      {
-        "providerID": "deepseek",
-        "modelID": "deepseek-flash",
-        "variant": "high",
         "capabilities": [
           "files",
           "tools",
@@ -632,7 +554,16 @@
         ]
       }
     ],
-    "opencode-go/longcat-2.5": [
+    "opencode-go/hy4-flash": [
+      {
+        "providerID": "opencode-go",
+        "modelID": "deepseek-v4.1-flash@worker",
+        "capabilities": [
+          "files",
+          "tools",
+          "vision"
+        ]
+      },
       {
         "providerID": "deepseek",
         "modelID": "deepseek-flash",
@@ -655,81 +586,6 @@
       }
     ],
     "opencode-go/hy4": [
-      {
-        "providerID": "deepseek",
-        "modelID": "deepseek-flash",
-        "variant": "high",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      },
-      {
-        "providerID": "openrouter",
-        "modelID": "deepseek/deepseek-v4.1-flash",
-        "variant": "default",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      }
-    ],
-    "opencode/hy4-flash-free": [
-      {
-        "providerID": "opencode-go",
-        "modelID": "hy4",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      },
-      {
-        "providerID": "deepseek",
-        "modelID": "deepseek-flash",
-        "variant": "high",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      },
-      {
-        "providerID": "openrouter",
-        "modelID": "deepseek/deepseek-v4.1-flash",
-        "variant": "default",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      }
-    ],
-    "claude-agent/haiku": [
-      {
-        "providerID": "deepseek",
-        "modelID": "deepseek-flash",
-        "variant": "high",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      },
-      {
-        "providerID": "openrouter",
-        "modelID": "deepseek/deepseek-v4.1-flash",
-        "variant": "default",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      }
-    ],
-    "opencode-go/ling-3.1-flash": [
       {
         "providerID": "deepseek",
         "modelID": "deepseek-flash",
@@ -925,28 +781,6 @@
           "vision"
         ]
       }
-    ],
-    "claude-agent": [
-      {
-        "providerID": "deepseek",
-        "modelID": "deepseek-flash",
-        "variant": "high",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      },
-      {
-        "providerID": "openrouter",
-        "modelID": "deepseek/deepseek-v4.1-flash",
-        "variant": "default",
-        "capabilities": [
-          "files",
-          "tools",
-          "vision"
-        ]
-      }
     ]
   },
   "fallbackModel": [
@@ -1054,19 +888,7 @@
   "noFallbackAgents": [
     "jd-judge-a",
     "jd-judge-b",
-    "advisor-design-pre",
-    "advisor-security-pre",
-    "advisor-integration-pre",
-    "advisor-testing-pre",
-    "advisor-maintainability-pre",
-    "advisor-design-post",
-    "advisor-security-post",
-    "advisor-integration-post",
-    "advisor-testing-post",
-    "advisor-maintainability-post",
-    "advisor-spec-pre",
-    "advisor-spec-post",
-    "advisor-evidence"
+    "stage-review"
   ],
   "logging": true
 }
