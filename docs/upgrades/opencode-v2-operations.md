@@ -214,6 +214,15 @@ and `.exists()` would call a dangling one absent. `--out` and `--target` may not
 V2 root or a V1 root, symlinks included; a `<path>/opencode.json` link into a protected root refuses the run even
 while the link itself dangles.
 
+Two entries that the sandbox installer writes into `config/opencode` are accepted, so a re-derive after an install does
+not refuse (Q190). `.q178-projection-anchor` is accepted only as a regular, non-link file owned by the current uid, not
+group- or other-writable, holding exactly `q178-reviewer-projection/v1` and a newline. `plugins/` is accepted only when
+it holds exactly `reviewer-server-isolation.ts` and `lib/reviewer-isolation-policy.ts`, with no link, no other entry,
+every node owner-owned and not group- or other-writable, and each file's sha256 equal to the `plugins` map in
+`control/q178-reviewer-manifest-v1.json` (a regular, non-link, owner-owned file with exactly those two keys; no other
+manifest field is read). Both are accepted at the target only. Derive never writes, deletes or changes them, the
+manifest or the publish step's view of them. Any other entry, or any failed property, keeps the refusal.
+
 The six reviewers are not required to match. Each keeps its own `model`, its own `variant` (an absent `variant` stays
 absent) and its own `prompt`. The seven built-ins are emitted disabled (`disable` and `disabled`
 true, all tools false, deny-only permission, canonical prompt carried verbatim). Whether the runtime honours that

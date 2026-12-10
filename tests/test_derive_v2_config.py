@@ -5625,3 +5625,143 @@ class EngramReadOnlyConfig(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewerInstallerEntries(unittest.TestCase):
+    """Q190: the sandbox installer's anchor and plugins/ are accepted only when every property holds, the manifest is
+    used only for the two plugin hashes, and the derive never changes them."""
+
+    PLUGIN_FILES = {"reviewer-server-isolation.ts": b"// entry\n", "lib/reviewer-isolation-policy.ts": b"// policy\n"}
+
+    def setUp(self):
+        self.m = load()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.src = reviewer_source(self.tmp / "src")
+        self.target = self.tmp / "root" / "config" / "opencode"
+        self.target.mkdir(parents=True)
+        self.manifest = self.tmp / "root" / "control" / "q178-reviewer-manifest-v1.json"
+        self.manifest.parent.mkdir()
+        patch = mock.patch.object(self.m, "REVIEWER_MANIFEST_PATH", self.manifest)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.install()
+
+    def install(self):
+        anchor = self.target / ".q178-projection-anchor"
+        anchor.write_bytes(b"q178-reviewer-projection/v1\n")
+        os.chmod(anchor, 0o644)
+        for relative, data in self.PLUGIN_FILES.items():
+            path = self.target / "plugins" / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            os.chmod(path, 0o644)
+        for directory in (self.target / "plugins", self.target / "plugins" / "lib"):
+            os.chmod(directory, 0o755)
+        self.write_manifest({k: hashlib.sha256(v).hexdigest() for k, v in self.PLUGIN_FILES.items()})
+
+    def write_manifest(self, plugins, **extra):
+        self.manifest.write_text(json.dumps({"kind": "x", "plugins": plugins, **extra}))
+        os.chmod(self.manifest, 0o600)
+
+    def snapshot(self):
+        out = {}
+        for path in sorted([*self.target.rglob("*"), self.manifest]):
+            if path.is_file() and not path.is_symlink() and path.name not in ("opencode.json", SIDECAR) \
+                    and ".derive-v2-" not in str(path):
+                out[str(path)] = (path.read_bytes(), os.lstat(path).st_ino, stat.S_IMODE(os.lstat(path).st_mode))
+        return out
+
+    def derive(self):
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(io.StringIO()):
+            code = self.m.main(["--source", str(self.src), "--reviewer", "--target", str(self.target), "--apply"])
+        return code, err.getvalue()
+
+    def refuses(self):
+        code, err = self.derive()
+        self.assertEqual(code, 2, err)
+        self.assertIn("unexpected pre-existing config discovery entries", err)
+        self.assertFalse((self.target / "opencode.json").exists())
+
+    def test_the_verified_installer_entries_are_accepted_and_kept_byte_identical(self):
+        before = self.snapshot()
+        self.assertEqual(len(before), 4)  # control: anchor, two plugins, manifest
+        code, err = self.derive()
+        self.assertEqual(code, 0, err)
+        self.assertTrue((self.target / "opencode.json").exists())
+        self.assertEqual(self.snapshot(), before)  # publish kept every entry byte- and inode-identical
+        self.assertEqual(self.derive()[0], 0)  # and a re-derive still works
+        self.assertEqual(self.snapshot(), before)
+
+    def test_anchor_refusals(self):
+        anchor = self.target / ".q178-projection-anchor"
+        cases = {
+            "wrong bytes": lambda: anchor.write_bytes(b"q178-reviewer-projection/v1"),
+            "group writable": lambda: os.chmod(anchor, 0o664),
+            "other writable": lambda: os.chmod(anchor, 0o646),
+            "symlink": lambda: (anchor.unlink(), anchor.symlink_to(self.tmp / "elsewhere")),
+            "directory": lambda: (anchor.unlink(), anchor.mkdir()),
+        }
+        for name, mutate in cases.items():
+            with self.subTest(name):
+                shutil.rmtree(self.target)
+                self.target.mkdir(parents=True)
+                self.install()
+                if name == "symlink":
+                    (self.tmp / "elsewhere").write_bytes(b"q178-reviewer-projection/v1\n")
+                mutate()
+                self.refuses()
+
+    def test_anchor_owned_by_another_uid_is_refused(self):
+        shutil.rmtree(self.target / "plugins")  # isolate the anchor: plugins would also refuse on the manifest owner
+        with mock.patch.object(self.m.os, "getuid", return_value=os.getuid() + 1):
+            self.refuses()
+        self.assertEqual(self.derive()[0], 0)  # positive control: the real uid accepts the same anchor
+
+    def test_plugins_refusals(self):
+        plugins = self.target / "plugins"
+        def extra_top(): (plugins / "extra.ts").write_bytes(b"x")
+        def extra_lib(): (plugins / "lib" / "extra.ts").write_bytes(b"x")
+        def missing_file(): (plugins / "lib" / "reviewer-isolation-policy.ts").unlink()
+        def symlink_file():
+            real = self.tmp / "real.ts"; real.write_bytes(self.PLUGIN_FILES["reviewer-server-isolation.ts"])
+            (plugins / "reviewer-server-isolation.ts").unlink(); (plugins / "reviewer-server-isolation.ts").symlink_to(real)
+        def symlink_lib():
+            real = self.tmp / "reallib"; shutil.copytree(plugins / "lib", real)
+            shutil.rmtree(plugins / "lib"); (plugins / "lib").symlink_to(real)
+        def symlink_plugins():
+            real = self.tmp / "realplugins"; shutil.copytree(plugins, real)
+            shutil.rmtree(plugins); plugins.symlink_to(real)
+        def hash_mismatch(): (plugins / "reviewer-server-isolation.ts").write_bytes(b"tampered")
+        def group_writable(): os.chmod(plugins / "lib", 0o775)
+        def file_writable(): os.chmod(plugins / "reviewer-server-isolation.ts", 0o666)
+        def manifest_missing(): self.manifest.unlink()
+        def manifest_extra_key(): self.write_manifest({**{k: hashlib.sha256(v).hexdigest() for k, v in self.PLUGIN_FILES.items()}, "x.ts": "0" * 64})
+        def manifest_missing_key(): self.write_manifest({"reviewer-server-isolation.ts": hashlib.sha256(self.PLUGIN_FILES["reviewer-server-isolation.ts"]).hexdigest()})
+        def manifest_bad_json(): self.manifest.write_text("{not json")
+        def manifest_symlink():
+            real = self.tmp / "m.json"; real.write_bytes(self.manifest.read_bytes()); self.manifest.unlink(); self.manifest.symlink_to(real)
+        cases = (extra_top, extra_lib, missing_file, symlink_file, symlink_lib, symlink_plugins, hash_mismatch,
+                 group_writable, file_writable, manifest_missing, manifest_extra_key, manifest_missing_key,
+                 manifest_bad_json, manifest_symlink)
+        for mutate in cases:
+            with self.subTest(mutate.__name__):
+                shutil.rmtree(self.target)
+                self.target.mkdir(parents=True)
+                self.install()
+                mutate()
+                self.refuses()
+
+    def test_other_entries_still_refuse_even_beside_verified_ones(self):
+        (self.target / "stray.txt").write_text("x")
+        self.refuses()
+
+    def test_the_manifest_is_used_only_for_hashes(self):
+        self.write_manifest({k: hashlib.sha256(v).hexdigest() for k, v in self.PLUGIN_FILES.items()},
+                            roots={"pluginsDir": "/nonexistent"}, agents={"x": 1})
+        self.assertEqual(self.derive()[0], 0)
+
+    def test_installer_entries_are_not_accepted_at_other_discovery_bases(self):
+        (self.target.parent / "plugins").mkdir()  # the parent (config/) is also a discovery base; target's stay valid
+        self.refuses()

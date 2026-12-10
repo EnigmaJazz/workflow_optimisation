@@ -97,6 +97,12 @@ V2_PLUGIN_VERSIONS = {"@cortexkit/aft-opencode": "0.66.0"}
 # The path the reviewer service is expected to read; the runtime honours either the tilde or the absolute form, unverified (R5).
 REVIEWER_ROOT = HOME / ".local" / "share" / "opencode-v2-reviewer"
 REVIEWER_TARGET = REVIEWER_ROOT / "config" / "opencode"
+# Entries the SANDBOX INSTALLER writes into the reviewer config dir (Q190). The derive never writes, deletes or changes
+# them; it only recognises them, and only when every property holds (see `_installer_entry_offences`).
+REVIEWER_ANCHOR_NAME = ".q178-projection-anchor"
+REVIEWER_ANCHOR_BYTES = b"q178-reviewer-projection/v1\n"
+REVIEWER_MANIFEST_PATH = REVIEWER_ROOT / "control" / "q178-reviewer-manifest-v1.json"  # tests patch this attribute
+REVIEWER_INSTALLED_PLUGINS = ("reviewer-server-isolation.ts", "lib/reviewer-isolation-policy.ts")
 REVIEWER_IDENTITIES = (
     "asi-review-risk",
     "asi-review-resilience",
@@ -923,6 +929,73 @@ def _config_name_offences(target):
     return [str(path) for path in paths if _occupied(path)]
 
 
+def _owner_private(info):
+    """True when the stat result is owned by the current uid and is neither group- nor other-writable."""
+    return info.st_uid == os.getuid() and not (info.st_mode & 0o022)
+
+
+def _installer_anchor_ok(target):
+    """True only when `<target>/.q178-projection-anchor` is a regular, non-link, owner-owned, not group/other-writable
+    file holding exactly REVIEWER_ANCHOR_BYTES."""
+    path = Path(target) / REVIEWER_ANCHOR_NAME
+    try:
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode) or not _owner_private(info):
+            return False
+        held = _read_nofollow(str(path))
+    except OSError:
+        return False
+    return held is not None and held[5] == REVIEWER_ANCHOR_BYTES
+
+
+def _installer_plugins_ok(target):
+    """True only when `<target>/plugins` is exactly the installer's two files (plugins/reviewer-server-isolation.ts and
+    plugins/lib/reviewer-isolation-policy.ts), with no link anywhere, every node owner-owned and not group/other-writable,
+    and each file's sha256 equal to the value in the manifest "plugins" map. The manifest is used ONLY for those two
+    hashes; it must be a regular, non-link, owner-owned file that parses as JSON with exactly those two plugin keys."""
+    try:
+        manifest_info = os.lstat(REVIEWER_MANIFEST_PATH)
+        if not stat.S_ISREG(manifest_info.st_mode) or manifest_info.st_uid != os.getuid():
+            return False
+        raw = _read_nofollow(str(REVIEWER_MANIFEST_PATH))
+        doc = json.loads(raw[5].decode("utf-8")) if raw else None
+        hashes = doc.get("plugins") if isinstance(doc, dict) else None
+        if not isinstance(hashes, dict) or set(hashes) != set(REVIEWER_INSTALLED_PLUGINS):
+            return False
+        if not all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) for v in hashes.values()):
+            return False
+        plugins = Path(target) / "plugins"
+        layout = {plugins: {"reviewer-server-isolation.ts", "lib"}, plugins / "lib": {"reviewer-isolation-policy.ts"}}
+        for directory, names in layout.items():
+            info = os.lstat(directory)
+            if not stat.S_ISDIR(info.st_mode) or not _owner_private(info):
+                return False
+            if set(os.listdir(directory)) != names:
+                return False
+        for relative in REVIEWER_INSTALLED_PLUGINS:
+            path = plugins / relative
+            info = os.lstat(path)
+            if not stat.S_ISREG(info.st_mode) or not _owner_private(info):
+                return False
+            held = _read_nofollow(str(path))
+            if held is None or hashlib.sha256(held[5]).hexdigest() != hashes[relative]:
+                return False
+    except (OSError, ValueError, UnicodeDecodeError):
+        return False
+    return True
+
+
+def _installer_entries(target):
+    """-> the names under `target` that are the sandbox installer's own, verified entries (a subset of
+    {"plugins", REVIEWER_ANCHOR_NAME}). Anything not proven stays an ordinary offence."""
+    found = set()
+    if _installer_anchor_ok(target):
+        found.add(REVIEWER_ANCHOR_NAME)
+    if _installer_plugins_ok(target):
+        found.add("plugins")
+    return found
+
+
 def reviewer_discovery_offences(target, legacy=(), snapshot=None):
     """Pre-existing discovery entries the projection never writes would be silently merged by the runtime.
 
@@ -965,9 +1038,12 @@ def reviewer_discovery_offences(target, legacy=(), snapshot=None):
             pass
     if tstate in ("link", "error"):  # a link is what a write would follow; an error cannot be shown clean
         offences.append(str(target))
+    installed = _installer_entries(target)  # verified installer entries; only ever at the target, never at other bases
     for base in dict.fromkeys(bases):
         for name in REVIEWER_DISCOVERY:
             entry = Path(base) / name
+            if Path(base) == target and name in installed:
+                continue
             if _inspect(entry) != "absent":  # present in any form, or uninspectable: both refuse
                 offences.append(str(entry))
     entries = []
@@ -983,6 +1059,8 @@ def reviewer_discovery_offences(target, legacy=(), snapshot=None):
                 continue  # our own ownership record: ONE exact name, never a prefix or a pattern
             if REVIEWER_BACKUP_NAME.match(entry.name) and _inspect(entry) == "regular":
                 continue  # a timestamped backup `sync` wrote on a previous apply
+            if entry.name in installed:
+                continue  # the sandbox installer's own entry, verified byte for byte above (Q190)
             offences.append(str(entry))
     sibling = parent / "opencode.json"
     if _inspect(sibling) != "absent":
