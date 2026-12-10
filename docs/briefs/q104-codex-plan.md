@@ -1,4 +1,4 @@
-# Q104 part plan (Tier 2, r2, 10/12/26; adopts parts of the Tier 3 draft, D17 verdict read): Tier 4 contract in every Codex dispatch
+# Q104 part plan (Tier 2, r3, 10/12/26 (Codex plan r1 CHANGES REQUIRED msg_fdcb092544e0 folded in); adopts parts of the Tier 3 draft, D17 verdict read): Tier 4 contract in every Codex dispatch
 
 Repository: workflow_optimisation, tracker branch `Enigmajazz/multi-tier-orchestration-spec`, base 2c6b978. Route: direct (D40), Codex review (dispatch contract others consume). U3 trial 2.
 
@@ -14,6 +14,10 @@ Threat model: in scope: a Codex dispatch without its contract (reviews drift fro
 2. Delete `roles/codex-commands.md` (one source; its D41 default conflicts with tier-4 `NOT_REVIEWED`). Update references: `AGENTS.md:11`, `roles/README.md`, header comment of `scripts/dispatch-worker.sh`.
 3. `scripts/dispatch-worker.sh` Codex branch: prefix `roles/tier-4.md` (fail closed, exit 2 before `orca`, if missing or empty). Scan arguments with an owner state for value-taking flags (as the D42 scan at :38-58), so a value spelled `--spec` is not rewritten. Refuse `--spec-file` and a Codex dispatch with no `--spec` (exit 2), so no Codex launch runs without the contract.
 4. Tests: `tests/test_q186_tier3.py:1239` reads `roles/tier-4.md`; `tests/test_codegraph_ensure.py:121-122` assert `# Tier 4: Codex` and `## Command policy (Codex)`; `tests/test_roles.py` Tier4 checks the command policy markers and absence of "local-tooling default"; new cases: no `--spec` -> exit 2 and no `orca` call; `--spec-file` -> exit 2; `--task-title --spec` value kept verbatim; positive control: opencode2 spec untouched (existing test :133-136).
+
+5. Codex r1 BLOCKER (terminal route): a `--terminal <handle>` dispatch without `--agent` reaches `worker-start` (:356) with no identity check, so a Codex terminal could be re-prompted without the contract. Fix: before launch, a terminal-only dispatch resolves the handle through `orca orchestration worker-list --json` (all dispatches whose terminal handle equals it). If any is agent `codex`, refuse (exit 2): Codex is one-shot, start a fresh `--agent codex` dispatch. If the lookup fails or does not parse, refuse (fail closed). `--agent codex` with `--terminal` is refused too. Tests: stub worker-list with a codex entry -> exit 2, no worker-start; with an opencode2 entry -> start goes ahead (positive control); lookup failure -> exit 2.
+6. Docs: `roles/README.md:20-24` says to dispatch Codex only through `scripts/dispatch-worker.sh` (no raw `worker-start` for Codex); `docs/specs/paperclip-orca-bridge.md:189` and `docs/TODO.md:933` name `roles/tier-4.md` in place of `roles/codex-commands.md`.
+7. Tests assert the exact argv (contract + `## Task` + brief), the approval-list markers, and refusal when `roles/tier-4.md` is missing or empty.
 
 Not changed (Tier 2 decisions on draft questions): no literal `SECURITY` heading (tier-4 wording suffices); verdict names `PASS`/`FLAWS_FOUND` vs `CHANGES REQUIRED` left as is (risk below); no redirect file for codex-commands.md (no reference outside this repo found).
 
