@@ -197,12 +197,16 @@ Run the first (dry run), then the owner runs the second. No derive `--apply`, re
 review pipeline. `--reviewer` refuses with exit 2 and `[derive-v2] refused:` on: a missing or extra `asi-review-*`
 identity; a canonical agent outside the six identities and the seven built-ins (`build`, `general`, `explore`,
 `plan`, `compaction`, `title`, `summary`) that is not an object (an object is emitted neutralized, see O1); a built-in that is
-not provably neutralized (it is not an object, keeps an `allow`/`ask` leaf at any depth, or carries neither a disable
-flag nor deny-only `tools` and `permission` maps; `hidden` does not count as disabled); a built-in (absent counts) or a reviewer with
-no non-empty `prompt`; a reviewer that is not `mode: subagent` or is disabled (`disable`, `disabled`, `enabled: false`);
+present but not an object, or that carries neither a disable flag nor deny-only `tools` and `permission` maps while
+carrying no grant (`hidden` does not count as disabled); a present, grant-free built-in or a reviewer with no
+non-empty `prompt`. An absent built-in, and a present built-in that keeps an `allow`/`ask` leaf at any depth (for
+example `general` and `explore`), do not refuse: each is emitted neutralized (disable and disabled true, `tools`
+`{"*": false, "task": false}`, deny-only `permission`) with no prompt, model or other canonical field. R3
+(cross-root merge) stays OPEN; a reviewer that is not `mode: subagent` or is disabled (`disable`, `disabled`, `enabled: false`);
 a `variant`, at agent level or inside a model object, that is present but not a non-empty string, or an agent
-`variant` and `model.variant` that disagree; a `model` that is not a `provider/model` reference or object, or is not
-in the canonical provider map; a credential-named field holding a literal instead of `{env:...}`; any `{file:...}`
+`variant` and `model.variant` that disagree; a `model` that is not a `provider/model` reference or object, or names a provider that is neither in the
+canonical provider map nor in `REVIEWER_SYSTEM_CREDENTIAL_PROVIDERS` (exactly `google`; nothing is copied for it, no
+provider object, option or credential); a credential-named field holding a literal instead of `{env:...}`; any `{file:...}`
 reference (the reviewer root copies no files, so it cannot resolve); and pre-existing discovery entries in the
 reviewer root (`opencode.json` from another source, `plugins/`, `mcp/`, `prompts/`, `skills/`, parent config dirs, any
 other stray name). A symlink counts as a pre-existing entry even when it dangles: a link is what a write would follow,
@@ -248,7 +252,16 @@ of the checker-mandated orchestrator grep allow (R1). Cross-root merge and plugi
 O1 is closed: a canonical agent outside the six identities and the seven built-ins is no longer refused. It is emitted
 as a neutralized entry (disable and disabled true, `tools` exactly `{"*": false, "task": false}`, deny-only
 `permission`) and copies no prompt, model or other canonical field, so no allow or ask leaf can reach the reviewer root.
-A non-object entry still refuses. None of the other items is closed; the boundary is reported OPEN. No certification is claimed.
+A non-object entry still refuses. The reviewer root also accepts `google/...` model references without a canonical
+provider object (its credential is not in the canonical map, see O2). None of the other items is closed; the boundary is reported OPEN.
+
+Open item O2: the reviewer launcher starts the server with `env -i` and a variable allowlist, and the reviewer nono
+profile grants only the reviewer roots. The google credential is an OpenCode auth-store entry (`auth.json` key
+`google`, type `api`), not an environment variable and not a pool-proxy entry, and the launcher passes only
+`POOL_PROXY_KEY`. So unless the reviewer data root holds a google auth entry, `asi-review-risk` on
+`google/gemini-4-neon` is expected to fail at inference. This is unproven at runtime; Gate 13 proves it. The owner must
+decide how the reviewer gets that credential. Widening the launcher or the profile is an S17 sandbox change and needs a
+separate owner decision. No certification is claimed.
 
 ## Plugin updates
 
