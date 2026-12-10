@@ -16,6 +16,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import real_config_fixture
+
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "scripts" / "derive-v2-config.py"
 SANDBOX = Path.home() / "agent-sandbox-integration"
@@ -135,11 +137,13 @@ class Checks(unittest.TestCase):
 
 
 @unittest.skipUnless(SANDBOX.exists(), "needs the agent-sandbox-integration checkout for the tool table")
+@unittest.skipUnless(real_config_fixture.fork_dir(), "needs the rate-limit fork checkout (~/.local/share/opencode-v2/plugin-sources)")
 class RealConfig(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.out = Path(tempfile.mkdtemp()) / "root"
-        cls.run1 = subprocess.run([sys.executable, str(SCRIPT), "--source", str(REPO / "global-config"), "--sandbox-repo", str(SANDBOX), "--out", str(cls.out)],
+        cls.source = real_config_fixture.patched_source(REPO)  # the V1 fork path in global-config no longer exists
+        cls.run1 = subprocess.run([sys.executable, str(SCRIPT), "--source", str(cls.source), "--sandbox-repo", str(SANDBOX), "--out", str(cls.out)],
                                   capture_output=True, text=True)
         cls.src = json.loads((REPO / "global-config/opencode.json").read_text())
 
@@ -224,7 +228,7 @@ class RealConfig(unittest.TestCase):
 
     def test_it_is_deterministic(self):
         again = Path(tempfile.mkdtemp()) / "root"
-        subprocess.run([sys.executable, str(SCRIPT), "--source", str(REPO / "global-config"), "--sandbox-repo", str(SANDBOX), "--out", str(again)], check=True, capture_output=True)
+        subprocess.run([sys.executable, str(SCRIPT), "--source", str(self.source), "--sandbox-repo", str(SANDBOX), "--out", str(again)], check=True, capture_output=True)
         for p in self.out.rglob("*"):
             if p.is_file():
                 self.assertEqual(p.read_bytes(), (again / p.relative_to(self.out)).read_bytes(), p.name)

@@ -18,6 +18,8 @@ class Orca(unittest.TestCase):
         self.bin = root / "bin"
         self.bin.mkdir()
         self.log = root / "orca.args"
+        self.draft_log = root / "dispatch-log.tsv"
+        self.raw = False  # True: send args exactly as given (no automatic --routine)
         self.repo = root / "repo"
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
         (self.repo / ".codegraph").mkdir()
@@ -56,8 +58,13 @@ class Orca(unittest.TestCase):
             **os.environ,
             "PATH": f"{self.bin}:{os.environ['PATH']}",
             "FAKE_LOG": str(self.log),
+            # D42 logs each gated dispatch; keep that log out of the real ~/orca.
+            "WORKFLOW_DISPATCH_DRAFT_LOG": str(self.draft_log),
             **env,
         }
+        gated = "--terminal" in args or any(a == "--agent" and b == "opencode2" for a, b in zip(args, args[1:]))
+        if gated and "--routine" not in args and "--plan-draft" not in args and not self.raw:
+            args = (*args, "--routine", "test")
         result = subprocess.run(
             [str(SCRIPT), str(self.repo), *args],
             env=process_env,
@@ -74,6 +81,23 @@ class Orca(unittest.TestCase):
                 "log": self.log.read_text() if self.log.exists() else "",
             },
         )()
+
+    def test_d42_refuses_an_implementation_dispatch_without_a_draft_or_routine_reason(self):
+        self.raw = True
+        for args in (("--agent", "opencode2", "--spec", "X"), ("--terminal", "term_reuse", "--spec", "X"),
+                     ("--agent", "opencode2", "--routine", "  ", "--spec", "X")):
+            with self.subTest(args=args):
+                result = self.run(*args)
+                self.assertEqual(result.returncode, 3, result.stderr)
+                self.assertIn("D42", result.stderr)
+                self.assertNotIn("worker-start", result.log)
+        self.assertFalse(self.draft_log.exists())
+        # Positive control: the same dispatch with a reason goes through and is logged.
+        ok = self.run("--agent", "opencode2", "--routine", "test", "--spec", "X",
+                      FAKE_OUT=json.dumps({"result": {"dispatch": {"dispatchId": "ctx_ok"}}}))
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn("routine\ttest", self.draft_log.read_text())
+        self.assertNotIn("--routine", ok.log)
 
     def test_dispatch_wrapper(self):
         dispatch = lambda value: {"FAKE_OUT": json.dumps({"result": {"dispatch": {"dispatchId": value}}})}

@@ -6,6 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import real_config_fixture
+
 REPO = Path(__file__).resolve().parent.parent
 CHECKER = REPO / "verify" / "checkers" / "v2-config-check.py"
 SECTION = REPO / "verify" / "50-section-0-recover.sh"
@@ -100,7 +102,12 @@ class Checker(unittest.TestCase):
         sandbox = Path.home() / "agent-sandbox-integration"
         if not sandbox.is_dir():
             self.skipTest("the sandbox repository is not present")
-        proc = subprocess.run([sys.executable, str(CHECKER), str(REPO), str(sandbox), str(root)], capture_output=True, text=True)
+        source = real_config_fixture.patched_source(REPO)  # global-config still names the removed V1 fork path
+        if source is None:
+            self.skipTest("the rate-limit fork checkout is not present")
+        workspace = source.parent  # a workspace whose scripts/ is the real derive script and global-config/ the patched copy
+        (workspace / "scripts").symlink_to(REPO / "scripts")
+        proc = subprocess.run([sys.executable, str(CHECKER), str(workspace), str(sandbox), str(root)], capture_output=True, text=True)
         self.assertTrue(proc.stdout.startswith("error\t"), proc.stdout)
         self.assertIn("differ from global-config", proc.stdout)
         self.assertEqual(list(root.iterdir()), [])  # read-only: nothing was written

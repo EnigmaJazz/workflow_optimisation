@@ -108,7 +108,11 @@ class DispatchWorker(unittest.TestCase):
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
 
     def dispatch(self, *args):
-        env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}"}
+        # D42 gates OpenCode 2 dispatches; give a routine reason and keep its log out of the real ~/orca.
+        env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}",
+               "WORKFLOW_DISPATCH_DRAFT_LOG": str(Path(self.tmp.name) / "dispatch-log.tsv")}
+        if "opencode2" in args:
+            args = (*args, "--routine", "test")
         subprocess.run([str(self.DISPATCH), str(self.repo), *args], env=env, check=True, capture_output=True)
         return self.out.read_text()
 

@@ -46,10 +46,13 @@ class RoleFiles(unittest.TestCase):
                 with self.subTest(tier=t, word=word):
                     self.assertIn(word, section(read(t), "Minimality"))
 
-    def test_minimality_pending_owner_review(self):
+    def test_minimality_owner_approved(self):
+        # Owner approved the wording on 10/12/26 (Q123); the pending marker was removed on purpose.
         for t in TIERS:
             with self.subTest(tier=t):
-                self.assertIn("pending owner review", section(read(t), "Minimality").lower())
+                body = " ".join(section(read(t), "Minimality").split())
+                self.assertRegex(body, r"Minimal never (removes|drops) tests")
+                self.assertNotIn("pending owner review", body.lower())
 
 
 class Tier1(unittest.TestCase):
