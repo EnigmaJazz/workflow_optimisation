@@ -1,4 +1,4 @@
-# Q126 plan (Tier 2, r2, 10/12/26; r2 adopts the Tier 3 draft structure, D17 verdict read): verifier check for the V2 `.codegraph` worktree grant
+# Q126 plan (Tier 2, r3, 10/12/26 (Codex r1 CHANGES REQUIRED msg_75f9e137e1cc folded in); r2 adopts the Tier 3 draft structure, D17 verdict read): verifier check for the V2 `.codegraph` worktree grant
 
 Repository: workflow_optimisation, base `main` 9b55bb2. Route: direct (D40) candidate, Codex review (verifier = contract others consume, digest pin).
 
@@ -21,6 +21,13 @@ Size: about 95 authored lines.
 ier_source.py`.
 
 Size: about 25 shell + 50 test lines.
+
+## Codex r1 fixes (folded in)
+- P1: before derive and restart, copy the candidate `verify-workflow.sh` and `verify/` modules to the health-check plugin's `VERIFY_SCRIPT` location and check the runtime manifest and pin match (`workflow-health-check.ts:88,115-135`).
+- P2a: a test runs the real `verify/10-env.sh` override initialisation (`WORKFLOW_VERIFY_V2_NONO_PROFILE` set and unset), not a re-typed copy.
+- P2b: subprocess tests keep stderr separate from stdout (as `tests/test_verifier_v2_sections.py:134-136`).
+- P2c: tests assert the checker exit status and output; the checker rejects `NaN`/`Infinity` (`json.loads(..., parse_constant=reject)`).
+- P2d: run the new test by focused discovery: `python3 -m unittest tests.test_verifier_v2_codegraph_grant -v`.
 
 ## Verify
 - `python3 -m unittest tests.test_verifier_codegraph_grant -v`; full `python3 -m unittest discover -s tests`.
