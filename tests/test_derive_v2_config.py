@@ -4439,6 +4439,49 @@ class MainModeContract(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in live.iterdir()), ["systematic.jsonc"])  # nothing else published there
         self.assertFalse(target.exists())  # and no primary tree was written
 
+    def staged_only_overlay_main(self, target, v1_root):
+        """Run main() in-process with a source that has NO systematic.jsonc while `build` leaves one in STAGING.
+
+        Since Q184 no CLI input can do that, so the staging-only overlay is injected by wrapping `build`. A gate that reads
+        the source sees no overlay; a gate that reads the staged tree sees it."""
+        src = main_source(self.tmp)
+        (src / "systematic.jsonc").unlink()
+        real_build = self.m.build
+
+        def build_with_staged_overlay(source_dir, sandbox_repo, staging, *args, **kwargs):
+            result = real_build(source_dir, sandbox_repo, staging, *args, **kwargs)
+            (Path(staging) / "systematic.jsonc").write_text('{"staged": true}')
+            return result
+
+        self.m.build = build_with_staged_overlay
+        self.m.V1_ROOTS = (v1_root,)
+        empty = self.tmp / "no-skill-dir"
+        argv = ["--source", str(src), "--sandbox-repo", str(self.sandbox), "--target", str(target), "--apply",
+                "--gentle-ai-skills-dir", str(empty), "--rate-limit-fork-source", str(empty)]
+        err, out = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+            rc = self.m.main(argv)
+        return rc, err.getvalue()
+
+    def test_m5_an_overlay_that_exists_only_in_staging_is_refused_when_it_lands_in_a_v1_root(self):
+        v1 = self.home / ".config" / "opencode"
+        v1.mkdir(parents=True)
+        (v1 / "systematic.jsonc").write_text('{"live": true}')
+        target = self.tmp / "opencode"  # target.parent/home IS self.home, so the overlay lands in the V1 root
+        rc, err = self.staged_only_overlay_main(target, v1)
+        self.assertEqual(rc, 2, err)
+        self.assertIn(str(v1 / "systematic.jsonc"), err)
+        self.assertEqual((v1 / "systematic.jsonc").read_text(), '{"live": true}')
+        self.assertFalse(target.exists())  # refused before the primary tree was written
+
+    def test_m5_control_a_staging_only_overlay_in_a_safe_home_derives_and_publishes(self):
+        v1 = self.tmp / "elsewhere" / ".config" / "opencode"  # protected, but the computed home is not inside it
+        target = self.tmp / "safe" / "opencode"
+        rc, err = self.staged_only_overlay_main(target, v1)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual((target.parent / "home" / ".config/opencode/systematic.jsonc").read_text(), '{"staged": true}')
+        self.assertTrue((target / "opencode.json").is_file())
+
     def test_the_computed_systematic_home_is_guarded_against_a_v1_root(self):
         # Observed geometry (no symlink anywhere): the overlay is published at <target parent>/home/.config/opencode, so a
         # target that is a SIBLING of $HOME (here $HOME is named "home") makes that computed path $HOME/.config/opencode/...
@@ -4474,6 +4517,17 @@ class MainModeContract(unittest.TestCase):
         self.assertIn(str(overlay), str(ctx.exception))  # the refusal names the path both plans claim
         self.assertFalse(target.exists())  # and nothing was published anywhere in either tree
         self.assertEqual([p for p in self.tmp.rglob("*.bak-*")], [])
+
+    def test_rm6_control_two_plans_that_do_not_collide_publish_both_files(self):
+        # Positive control for the collision test: the SAME call shape with a target that does not end in `home`.
+        primary, home_stage = self.tmp / "stage-primary", self.tmp / "stage-home"
+        for root, body in ((primary, "primary"), (home_stage, "home")):
+            (root / ".config/opencode").mkdir(parents=True)
+            (root / ".config/opencode/systematic.jsonc").write_text(body)
+        target = self.tmp / "opencode"
+        self.m.publish([(primary, target), (home_stage, target.parent / "home")], True)
+        self.assertEqual((target / ".config/opencode/systematic.jsonc").read_text(), "primary")
+        self.assertEqual((target.parent / "home" / ".config/opencode/systematic.jsonc").read_text(), "home")
 
     def test_m6_main_mode_emits_the_pinned_bytes_for_a_fixed_fixture(self):
         src = main_source(self.tmp)
