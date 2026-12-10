@@ -74,9 +74,11 @@ class EnvInit(unittest.TestCase):
 def run_9c(major, path):
     text = SECTION.read_text()
     block = text[text.index("# --- 9c."):]
-    script = ('FAIL=0; FAIL_MESSAGES=(); fail() { FAIL=1; echo "FAILMSG $*"; }; '
-              f'TMP_DIR="{tempfile.mkdtemp()}"; VERIFY_MODULE_DIR="{REPO}/verify"; OC_MAJOR={major}; V2_NONO_PROFILE="{path}"\n' + block + '\necho "FAIL=$FAIL"')
-    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+    # The profile path reaches 9c only through the real 10-env.sh override.
+    script = (f'cd "{REPO}"; source "{ENV}"; FAIL=0; FAIL_MESSAGES=(); fail() {{ FAIL=1; echo "FAILMSG $*"; }}; '
+              f'TMP_DIR="{tempfile.mkdtemp()}"; VERIFY_MODULE_DIR="{REPO}/verify"; OC_MAJOR={major}\n' + block + '\necho "FAIL=$FAIL"')
+    env = {**os.environ, "WORKFLOW_VERIFY_V2_NONO_PROFILE": str(path)}
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env)
     return r.stdout, r.stderr
 
 
