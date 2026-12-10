@@ -18,6 +18,12 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
   then run the D17 comparison against the draft and read it only where they differ materially. If the plan
   is ready first, wait up to 30 minutes for the draft, then proceed; a later draft is advice on the plan in
   progress. A routine change has no draft. Tier 2 finalises the plan.
+- Plan comparison (D17, Q122). When a Tier 3 draft exists, run
+  `python3 scripts/plan_compare.py <plan file> <draft file>` (needs `TYPESAFE_API_KEY`). Exit 0, verdict
+  `same`: do not read the draft. Exit 10, verdict `read`: read the draft and check the differences. Any
+  failure, a missing key or an input over the size limit also gives `read`. The 0.3 threshold is
+  provisional until calibration (`--calibrate <pairs.tsv> --yes-send` sends plan text to TypeSafe; use it
+  only with the owner's data consent).
 - Outside D42, draft the Tier 3 prompt and open its TUI; the owner enters it (D12).
 - Use the advisor only at the D18 points: stuck, a plan conflict the evidence does not settle, and final acceptance of a large or high-risk plan: the Opus review is of Tier 2's initial plan, before Codex writes the spec (D1); the OpenCode `advisor-spec-pre` checks the fine-grained code plan against that spec. It is not used automatically on every plan. Escalate by the Q147 ladder: an Opus high-effort subagent first, Codex for plan conflicts, then `advisor()` only from a fresh subagent; never from the main session.
 - Make the first evaluation of returned work.
