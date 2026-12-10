@@ -1197,6 +1197,14 @@ Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q1
 - **Description:** (1) a change set of `block_replace` ops that moves the bulk of the `gentle-ai:orchestrator` and `gentle-ai:agent-routing` blocks into an on-demand user skill and leaves a short pointer in each block; (2) a drift check run after every gentle-ai sync and by the verifier: `changeset.py status` on every `claude-*` set; when gentle-ai restored the exact upstream bytes the set was written against, re-apply (compare-and-swap, safe); when upstream text changed (new gentle-ai version), report a conflict and never overwrite, so the trim is re-derived against the new text; (3) document `gentle-ai sync --agents opencode` for routine syncs so Claude files are not rewritten at all. gentle-ai 4.3.1 offers `--agents` but no per-block opt-out.
 - **Risk:** item 3 (contracts others consume: gentle-ai-managed blocks) and item 5 (delivery tooling). Codex review before merge.
 
+### Q190. Reviewer re-derive accepts the installer-owned entries in the reviewer config root (orca-cb, 10/12/26)
+- **Status:** PLANNED. Does not block Gate 13.
+- **Prerequisites:** Q178 reviewer derive on workflow `main` (`9bafe39`).
+- **Source:** orca-cb, 10/12/26: on `9bafe39`, `derive-v2-config.py --source global-config --reviewer` (dry run) refuses "unexpected pre-existing config discovery entries in the reviewer root": `config/opencode/plugins` and `config/opencode/.q178-projection-anchor`. The sandbox installer writes the anchor there (`V2R_PROJECTION_ANCHOR`) and owns `plugins/` after install (`reviewer-server-isolation.ts`, `lib/reviewer-isolation-policy.ts`). Every re-derive after the first install refuses; a config update needs a manual cleanup.
+- **Description:** the reviewer derive accepts exactly these installer-owned entries: the anchor file with its exact expected bytes, and `plugins/` that holds only the two manifest-listed files. It keeps the refusal for any other entry, a link, or a different content. It does not write or change these entries.
+- **Threat model:** in scope: content in the reviewer root that the derive did not write, a link or extra file under `plugins/`, owner mistakes and stale state. Out of scope: hostile owner-uid process, compromised account.
+- **Risk:** security guard (reviewer config boundary). Codex review at high effort before merge. Interim: owner removes `plugins/` and the anchor, derives, writes the anchor again, installs (orca-cb guides).
+
 ## Done
 
 Closed items live in [`docs/TODO-DONE.md`](TODO-DONE.md). When an item closes, move its whole
