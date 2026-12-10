@@ -125,16 +125,16 @@ class Orca(unittest.TestCase):
         cases = [
             ("fresh-opencode2-retained", ("--agent", "opencode2", "--spec", "X"), dispatch("ctx_fresh"), True, True),
             ("reused-opencode2-retained", ("--terminal", "term_reuse", "--spec", "X"), config(), True, True),
-            ("reused-codex-not-retained", ("--terminal", "term_codex", "--spec", "X"), config("term_codex", "codex"), False, True),
-            ("caller-claim-does-not-win", ("--agent", "codex", "--terminal", "term_reuse", "--spec", "X"), config(), True, True),
-            ("unresolved-terminal-not-retained", ("--terminal", "term_unknown", "--spec", "X"), {**dispatch("ctx_unknown"), "FAKE_TERMINAL_LIST": "{}"}, False, True),
-            ("worker-list-only-fake-does-not-retain", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_TERMINAL_LIST": "{}"}, False, True),
-            ("terminal-list-failure-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_TERMINAL_RC": "1"}, False, True),
+            ("reused-codex-not-retained", ("--terminal", "term_codex", "--spec", "X"), config("term_codex", "codex"), False, False, 2),  # Q104: refused before worker-start
+            ("caller-claim-does-not-win", ("--agent", "codex", "--terminal", "term_reuse", "--spec", "X"), config(), False, False, 2),  # Q104: refused before worker-start
+            ("unresolved-terminal-not-retained", ("--terminal", "term_unknown", "--spec", "X"), {**dispatch("ctx_unknown"), "FAKE_TERMINAL_LIST": "{}"}, False, False, 2),  # Q104: refused before worker-start
+            ("worker-list-only-fake-does-not-retain", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_TERMINAL_LIST": "{}"}, False, False, 2),  # Q104: refused before worker-start
+            ("terminal-list-failure-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_TERMINAL_RC": "1"}, False, False, 2),  # Q104: refused before worker-start
             ("worker-list-failure-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_WORKER_RC": "1"}, False, True),
-            ("absent-handle-not-retained", ("--terminal", "term_reuse", "--spec", "X"), config("different"), False, True),
+            ("absent-handle-not-retained", ("--terminal", "term_reuse", "--spec", "X"), config("different"), False, False, 2),  # Q104: unresolved identity refused
             ("duplicate-rows-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_TERMINAL_LIST": json.dumps(terminal_list(terminal("term_reuse")["result"]["terminals"] * 2))}, False, True),
-            ("duplicate-with-null-identity-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_TERMINAL_LIST": json.dumps(terminal_list([terminal("term_reuse")["result"]["terminals"][0], {"handle": "term_reuse", "agentIdentity": None}]))}, False, True),
-            ("null-identity-not-retained", ("--terminal", "term_reuse", "--spec", "X"), config(identity=None), False, True),
+            ("duplicate-with-null-identity-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_TERMINAL_LIST": json.dumps(terminal_list([terminal("term_reuse")["result"]["terminals"][0], {"handle": "term_reuse", "agentIdentity": None}]))}, False, False, 2),  # Q104: unresolved identity refused
+            ("null-identity-not-retained", ("--terminal", "term_reuse", "--spec", "X"), config(identity=None), False, False, 2),  # Q104: unresolved identity refused
             ("ownership-run-and-dispatch-mismatch-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_WORKER_LIST": json.dumps(worker("term_reuse", "ctx_other", "run_other", {"ownershipState": "owned"}))}, False, True),
             ("ownership-not-owned-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_WORKER_LIST": json.dumps(worker("term_reuse", "ctx_reuse", resource={"ownershipState": "user_owned"}))}, False, True),
             ("ownership-missing-row-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_WORKER_LIST": json.dumps(worker_list([]))}, False, True),
@@ -144,9 +144,9 @@ class Orca(unittest.TestCase):
             ("ownership-state-absent-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_WORKER_LIST": json.dumps(worker("term_reuse", resource={}))}, False, True),
             ("resource-missing-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_WORKER_LIST": json.dumps(worker("term_reuse"))}, False, True),
             ("resource-not-object-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_WORKER_LIST": json.dumps(worker_list([{**worker("term_reuse", resource={})["result"]["workers"][0], "resource": "owned"}]))}, False, True),
-            ("terminal-list-ok-false-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_TERMINAL_LIST": json.dumps({**terminal("term_reuse"), "ok": False})}, False, True),
+            ("terminal-list-ok-false-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_TERMINAL_LIST": json.dumps({**terminal("term_reuse"), "ok": False})}, False, False, 2),  # Q104: refused before worker-start
             ("worker-list-ok-false-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_WORKER_LIST": json.dumps({**worker("term_reuse", resource={"ownershipState": "owned"}), "ok": False})}, False, True),
-            ("terminal-list-error-with-success-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_TERMINAL_LIST": json.dumps({**terminal("term_reuse"), "error": "reported"})}, False, True),
+            ("terminal-list-error-with-success-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_TERMINAL_LIST": json.dumps({**terminal("term_reuse"), "error": "reported"})}, False, False, 2),  # Q104: refused before worker-start
             ("worker-list-error-with-success-not-retained", ("--terminal", "term_reuse", "--spec", "X"), {**config(), "FAKE_WORKER_LIST": json.dumps({**worker("term_reuse", resource={"ownershipState": "owned"}), "error": "reported"})}, False, True),
             ("nonzero-child-status-preserved", ("--agent", "opencode2", "--spec", "X"), {**dispatch("ctx_nonzero"), "FAKE_RC": "7"}, False, False, 7),
             ("receipt-validated-for-codex-too", ("--agent", "codex", "--spec", "X"), {"FAKE_OUT": "not json"}, False, False, None),

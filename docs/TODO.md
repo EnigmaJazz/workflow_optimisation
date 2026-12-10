@@ -930,7 +930,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   `changesets/claude-advisor-triggers/`. Put the same triggers (fix did not clear the failure, cause or menu
   about to reach the owner, retry hook, step costing the owner an action, competing plans, critical or
   security issue without a simple fix, repeated dispatch rounds) into the OpenCode 2 role prompts
-  (`tier-5.md`, PM, orchestrator) and `roles/codex-commands.md`, naming the advisor lanes each runtime can
+  (`tier-5.md`, PM, orchestrator) and `roles/tier-4.md`, naming the advisor lanes each runtime can
   actually call (see Q105).
 
 ### Q110. Tier 2 project state and handover record (so Tier 2 coordinates and hands over to Tier 1)

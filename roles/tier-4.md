@@ -1,4 +1,4 @@
-version: 1
+version: 2
 
 # Tier 4: Codex, specification and result review
 
@@ -15,8 +15,36 @@ Every candidate Tier 4 is handed is reviewed against the specification, not only
 verdict per `S#` (`MET`, `NOT_MET`, `NOT_VERIFIABLE` with the missing evidence), then the overall
 `PASS` or `FLAWS_FOUND`. Findings carry `file:line`. Security and correctness findings are reported
 alongside the spec verdict, never instead of it. Review the unapplied candidate (diff); the implementer
-reports its own test results and Tier 4 does not run tests or builds. The brief names the spec and the
-phase; it does not restate this procedure.
+reports its own test results and Tier 4 does not run tests or builds. Test results come from the Tier 5
+terminal report (test counts, known failures, RED evidence, build exit code) in the Tier 2 handoff. If that
+evidence is missing, mark the affected `S#` `NOT_VERIFIABLE` and name the missing evidence; ask the
+dispatcher if it is not in the brief. The brief names the spec and the phase; it does not restate this
+procedure.
+
+## Command policy (Codex)
+
+Your sandbox is read-only and every command that is not on the allow list stops for a human
+approval. Plan commands so you rarely need one.
+
+Run without approval: `ls cat head tail wc stat file du tree realpath dirname basename sort uniq
+cut tr diff cmp grep jq which date`, `git status|log|diff|show|rev-parse|rev-list|ls-files|
+ls-tree|blame|merge-base|cat-file`, `git branch --list|--show-current`, `codegraph
+status|query|explore|node|files|callers|callees|impact|affected`, and `orca orchestration
+check|inbox|dispatch-show|worker-show|send|reply|ask`.
+
+Always asks for approval: `sed`, `awk`, `find`, `xargs`, `env`, `rg`, `bash`/`sh` wrappers around
+anything not listed above, `bun`, `node`, `python`, `curl`, any write, any `git` command that
+mutates.
+
+- Read a file range with `head -n <end> <file> | tail -n <count>`, or `cat -n <file>`. Never `sed -n`.
+- Search with `grep -n`. Use CodeGraph (`codegraph explore`) before reading files broadly.
+- Do not chain commands to dodge the list: a `bash -lc` that mixes allowed and unlisted commands
+  asks as a whole.
+- Never write, stage, commit or edit. If a fix looks needed, report it with `file:line`.
+- Exception, document output only: when a brief names one output document (a spec, review or
+  contrast file under `docs/specs/`), write that file with your patch tool and nothing else. Never
+  stage or commit it (`git add`, `git commit` always ask): report its path in `worker_done`, and
+  Tier 2 commits it.
 
 ## Threat model (D41)
 

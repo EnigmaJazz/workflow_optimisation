@@ -2,8 +2,9 @@
 # Start an Orca supervised worker after making sure its checkout has a CodeGraph index.
 # Usage: dispatch-worker.sh <worktree-dir> <orca orchestration worker-start args...>
 # The worktree selector is passed as path:<dir>; do not repeat --worktree in the args.
-# For `--agent codex` with an inline --spec, roles/codex-commands.md (the command policy) is
-# prepended to the spec so Codex plans around its approval list.
+# For `--agent codex`, roles/tier-4.md (the Tier 4 contract, including the command policy) is prepended to
+# the inline --spec. A Codex dispatch needs exactly one inline --spec (no --spec-file) and no --terminal:
+# Codex is one-shot, and a terminal-only dispatch to a Codex terminal is refused (exit 2).
 # OpenCode 2 dispatches are retained for reuse; every other settled worker is released with
 # scripts/release-settled-workers.py (see roles/README.md "Session lifecycle").
 # `--agent antigravity` is the Tier 3 planning worker (Q186, D42): a fresh, local, Run-bound launch in a
@@ -98,19 +99,63 @@ run=""
 is_codex=0
 change_id_flag=0
 tier3_mode=draft
-prev=""
+# Scan by position (as the D42 scan): the argument after a value-taking flag is its value, never a flag.
+owner=""
 for a in "$@"; do
-  [ "$prev" = "--agent" ] && { agent=$a; [ "$a" = "codex" ] && is_codex=1; }
-  [ "$prev" = "--terminal" ] && terminal=$a
-  [ "$prev" = "--run" ] && run=$a
-  [ "$a" = "--change-id" ] && [ "$prev" != "--spec" ] && change_id_flag=1
-  case $a in --tier3-mode|--tier3-impl-live|--tier3-impl-probe) [ "$prev" != "--spec" ] && change_id_flag=1 ;; esac
-  [ "$prev" = "--tier3-mode" ] && tier3_mode=$a
-  prev=$a
+  if [ -n "$owner" ]; then
+    case $owner in
+      --agent) agent=$a; [ "$a" = "codex" ] && is_codex=1 ;;
+      --terminal) terminal=$a ;;
+      --run) run=$a ;;
+      --tier3-mode) tier3_mode=$a; change_id_flag=1 ;;
+      --change-id) change_id_flag=1 ;;
+    esac
+    owner=""
+    continue
+  fi
+  case $a in
+    --tier3-impl-live|--tier3-impl-probe) change_id_flag=1 ;;
+    --agent|--terminal|--run|--tier3-mode|--change-id|--spec|--spec-file|--base-commit|--task-title|--environment|--model|--worktree|--profile)
+      owner=$a ;;
+  esac
 done
 if [ "$agent" != "antigravity" ] && [ "$change_id_flag" = 1 ]; then
   echo "dispatch-worker: --change-id, --tier3-mode, --tier3-impl-live and --tier3-impl-probe are only for --agent antigravity" >&2
   exit 2
+fi
+
+# Codex is one-shot and always starts fresh with its contract: refuse any terminal route to a Codex terminal,
+# and fail closed when the terminal's identity cannot be resolved (Q104).
+if [ -n "$terminal" ]; then
+  if [ "$is_codex" = 1 ]; then
+    echo "dispatch-worker: Codex is one-shot; --agent codex with --terminal is refused. Start a fresh --agent codex dispatch" >&2
+    exit 2
+  fi
+  if ! term_json=$(orca terminal list --json) || ! identity=$(printf '%s' "$term_json" | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except (TypeError, ValueError):
+    raise SystemExit(1)
+if not isinstance(data, dict) or data.get("ok") is not True or "error" in data or "errors" in data:
+    raise SystemExit(1)
+result = data.get("result")
+terminals = result.get("terminals") if isinstance(result, dict) else None
+if not isinstance(terminals, list):
+    raise SystemExit(1)
+rows = [t for t in terminals if isinstance(t, dict) and t.get("handle") == sys.argv[1]]
+ids = [t.get("agentIdentity") for t in rows]
+if not rows or not all(isinstance(i, str) and i for i in ids):
+    raise SystemExit(1)  # handle not found, or identity missing or null: unresolved
+print("codex" if "codex" in ids else "other")
+' "$terminal") || [ -z "$identity" ]; then
+    echo "dispatch-worker: cannot resolve the identity of terminal $terminal; dispatch refused" >&2
+    exit 2
+  fi
+  if [ "$identity" = "codex" ]; then
+    echo "dispatch-worker: terminal $terminal runs Codex, which is one-shot; start a fresh --agent codex dispatch" >&2
+    exit 2
+  fi
 fi
 
 # Tier 3 helper (Python): validates the launch, reserves the slot, and later binds or drops it.
@@ -339,15 +384,47 @@ if [ "$agent" = "antigravity" ]; then
   python3 -c "$TIER3_PY" prepare "$here" "$dir" "$argfile" "$@" || exit $?
   mapfile -d '' -t args < "$argfile"
 elif [ "$is_codex" = 1 ]; then
-  policy=$(cat "$here/../roles/codex-commands.md")
-  prev=""
+  contract_file="$here/../roles/tier-4.md"
+  if [ ! -f "$contract_file" ] || [ ! -s "$contract_file" ]; then
+    echo "dispatch-worker: roles/tier-4.md is missing or empty; a Codex dispatch needs its contract" >&2
+    exit 2
+  fi
+  contract=$(cat "$contract_file")
+  case $contract in
+    *"# Tier 4: Codex"*) ;;
+    *) echo "dispatch-worker: roles/tier-4.md has no \"# Tier 4: Codex\" contract text; a Codex dispatch needs its contract" >&2
+       exit 2 ;;
+  esac
+  if [ -z "$(printf '%s' "$contract" | tr -d '[:space:]')" ]; then
+    echo "dispatch-worker: roles/tier-4.md is blank; a Codex dispatch needs its contract" >&2
+    exit 2
+  fi
+  # Scan by position as the D42 scan does: the argument after a value-taking flag is its value, never a flag.
+  owner=""
+  specs=0
   for a in "$@"; do
-    if [ "$prev" = "--spec" ]; then
-      a="$policy"$'\n\n'"## Task"$'\n'"$a"
+    if [ -n "$owner" ]; then
+      if [ "$owner" = "--spec" ]; then
+        specs=$((specs + 1))
+        a="$contract"$'\n\n'"## Task"$'\n'"$a"
+      fi
+      args+=("$a")
+      owner=""
+      continue
     fi
+    case $a in
+      --spec-file)
+        echo "dispatch-worker: a Codex dispatch takes an inline --spec; --spec-file is refused" >&2
+        exit 2 ;;
+      --spec|--agent|--run|--tier3-mode|--task-title|--change-id|--base-commit|--environment|--model|--worktree|--profile|--terminal|--plan-draft|--routine)
+        owner=$a ;;
+    esac
     args+=("$a")
-    prev=$a
   done
+  if [ "$specs" != 1 ]; then
+    echo "dispatch-worker: a Codex dispatch needs exactly one inline --spec (found $specs)" >&2
+    exit 2
+  fi
 else
   args=("$@")
 fi

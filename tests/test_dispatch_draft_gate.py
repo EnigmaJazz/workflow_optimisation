@@ -12,6 +12,7 @@ SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "dispatch-worker.s
 ORCA_STUB = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$ORCA_CALLS"
 case "$1 $2" in
+  "terminal list") echo '{"ok":true,"result":{"terminals":[{"handle":"term_1","agentIdentity":"opencode2"}]}}' ;;
   "orchestration worker-start") echo '{"ok":true,"result":{"dispatchId":"ctx_abc123"}}' ;;
   *) echo '{"ok":true,"result":{}}' ;;
 esac

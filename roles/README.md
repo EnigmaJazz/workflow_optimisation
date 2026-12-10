@@ -61,8 +61,9 @@ decision tool, after approve, reject and apply. See "Stage review (Q102)" in `ti
 A manager that has dispatched workers waits with `scripts/orca-watch.py` run in the background (it
 exits on the first new substantive message, ignoring heartbeats), never by asking the owner to say
 "check". The same instruction is installed globally as `~/.claude/rules/orchestration-watch.md`
-(change-sets `changesets/claude-orchestration-watch` and `claude-orchestration-sessions`). Codex dispatches made through
-`scripts/dispatch-worker.sh` get `roles/codex-commands.md` prepended to the spec.
+(change-sets `changesets/claude-orchestration-watch` and `claude-orchestration-sessions`). Dispatch Codex only through
+`scripts/dispatch-worker.sh` (never a raw `worker-start`): it prepends `roles/tier-4.md` to the inline
+`--spec`, and refuses `--spec-file`, a missing `--spec`, and any `--terminal` route to a Codex terminal.
 
 ## Session lifecycle
 

@@ -118,6 +118,7 @@ class DispatchWorker(unittest.TestCase):
 
     def test_codex_spec_gets_the_command_policy_and_keeps_the_task(self):
         sent = self.dispatch("--agent", "codex", "--spec", "REVIEW THE DIFF", "--run", "run_x")
+        self.assertIn("# Tier 4: Codex", sent)
         self.assertIn("## Command policy (Codex)", sent)
         self.assertIn("Never `sed -n`", sent)
         self.assertIn("REVIEW THE DIFF", sent)
@@ -133,6 +134,7 @@ class DispatchWorker(unittest.TestCase):
     def test_other_agents_spec_is_untouched(self):
         sent = self.dispatch("--agent", "opencode2", "--spec", "IMPLEMENT", "--run", "run_x")
         self.assertNotIn("Command policy", sent)
+        self.assertNotIn("# Tier 4", sent)
         self.assertIn("IMPLEMENT", sent)
         self.assertNotIn("Routing rules", sent)
 

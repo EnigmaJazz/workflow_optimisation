@@ -17,7 +17,7 @@ def read(name):
 
 
 def section(text, title):
-    m = re.search(rf"^## {title}\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+    m = re.search(rf"^## {re.escape(title)}\n(.*?)(?=^## |\Z)", text, re.S | re.M)
     return m.group(1) if m else ""
 
 
@@ -103,6 +103,22 @@ class Tier4(unittest.TestCase):
             with self.subTest(word=word):
                 self.assertIn(word, m)
         self.assertIn("defect", m)
+
+
+    def test_command_policy_and_test_evidence_rules(self):
+        t = read("tier-4")
+        self.assertIn("version: 2", t)
+        policy = section(t, "Command policy (Codex)")
+        for marker in ("Run without approval", "Always asks for approval", "orca orchestration", "git status", "Never `sed -n`"):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, policy)
+        review = section(t, "Review against the specification")
+        for marker in ("test counts", "known failures", "RED evidence", "build exit code", "NOT_VERIFIABLE"):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, review)
+        self.assertNotIn("local-tooling default", t)
+        self.assertIn("NOT_REVIEWED: threat model missing", section(t, "Threat model (D41)"))  # positive control
+        self.assertFalse((ROOT / "roles" / "codex-commands.md").exists())
 
 
 class ClaudeMd(unittest.TestCase):
