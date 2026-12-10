@@ -5861,6 +5861,61 @@ class ReviewerRecordsDir(unittest.TestCase):
         self.assertIn("derive-records", err)
         self.assertEqual(self.derive()[0], 0)  # control: the real uid is accepted
 
+    STAMP = "20990101T000000.000001"
+
+    def derive_at_fixed_stamp(self, source):
+        class Fixed:
+            @staticmethod
+            def now():
+                class Moment:
+                    @staticmethod
+                    def strftime(_fmt):
+                        return ReviewerRecordsDir.STAMP
+                return Moment()
+        with mock.patch.object(self.m, "datetime", Fixed):
+            return self.derive(source)
+
+    def tree_state(self):
+        return {str(p.relative_to(self.root)): (p.read_bytes() if p.is_file() and not p.is_symlink() else None)
+                for p in sorted(self.root.rglob("*"))}
+
+    def test_a_link_at_a_planned_backup_name_in_derive_records_refuses_before_any_write(self):
+        for name in ("opencode.json", SIDECAR):
+            with self.subTest(name):
+                shutil.rmtree(self.root, ignore_errors=True)
+                self.assertEqual(self.derive()[0], 0)
+                planned = self.records / f"{name}.bak-{self.STAMP}"
+                planned.symlink_to(self.tmp / "elsewhere")
+                before = self.tree_state()
+                code, err = self.derive_at_fixed_stamp(self.src2)  # a changed source plans both backups
+                self.assertEqual(code, 2, err)
+                self.assertIn("symlink", err)
+                self.assertEqual(self.tree_state(), before)  # nothing written: config, record and links untouched
+                self.assertFalse((self.tmp / "elsewhere").exists())  # and the link was never written through
+        shutil.rmtree(self.root, ignore_errors=True)  # control: with no link the same fixed-stamp run publishes
+        self.assertEqual(self.derive()[0], 0)
+        self.assertEqual(self.derive_at_fixed_stamp(self.src2)[0], 0)
+        self.assertTrue((self.records / f"opencode.json.bak-{self.STAMP}").is_file())
+
+    def test_a_record_replaced_after_publish_refuses_the_config_and_leaves_it_unchanged(self):
+        self.assertEqual(self.derive()[0], 0)
+        config_before = (self.target / "opencode.json").read_bytes()
+        real = self.m._revalidate_published
+
+        def swapped(root_fd, name, ident, data):
+            decoy = self.records / "decoy"
+            decoy.write_text("0" * 64 + "\n")
+            os.replace(decoy, self.records / SIDECAR)  # another inode, other bytes, after step 1
+            return real(root_fd, name, ident, data)
+        with mock.patch.object(self.m, "_revalidate_published", swapped):
+            code, err = self.derive(self.src2)
+        self.assertEqual(code, 2, err)
+        self.assertIn("config was not published", err)
+        self.assertEqual((self.target / "opencode.json").read_bytes(), config_before)
+        shutil.rmtree(self.root, ignore_errors=True)
+        self.assertEqual(self.derive()[0], 0)
+        self.assertEqual(self.derive(self.src2)[0], 0)
+
     def test_a_dry_run_creates_nothing(self):
         code, err = self.derive(extra=())
         self.assertEqual(code, 0, err)
