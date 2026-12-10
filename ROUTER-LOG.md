@@ -366,3 +366,4 @@ D40 direct-route rows (Tier 2 or Codex implementing on the host) write `<class> 
 | 08/12/26 | global-tooling-change | direct | orchestrator Engram read triggers (overlay, embedded prompt, digest, ledger, test) | suite 1249 OK | branch docs/engram-read-triggers |
 | 08/12/26 | global-tooling-change | lean | Q182 smoke: supported-variant table covers every live seat (51bba21) | master 1250 OK, verify-lean PASS; Tier 2 rebase 1252 OK | no worker_done (seq 1472) |
 | 08/12/26 | global-tooling-change | direct | Engram mem_current_project for readers + rule (owner approved) | suite 1252 OK, manifest ok | branch feat/engram-current-project; sandbox broker classification asked of orca-cb |
+| 10/12/26 | Q186 U3 baseline | measurement | Codex review files per change (no Tier 3 draft): q182 plan 5 / diff 15; q188 plan 4 / diff 9; q189 plan 0 / diff 2; r3 plan 2 / diff 2 | source docs/briefs/ | two non-routine trial changes with the draft step still to run |
