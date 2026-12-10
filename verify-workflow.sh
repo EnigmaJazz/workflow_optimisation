@@ -86,7 +86,7 @@ set -uo pipefail
 
 # BEGIN VERIFY_MODULES
 VERIFY_MODULES=(
-  "10-env.sh 2747ea58d037c675584f45a3a1ea34ff0cd74a943de120730425b8547966c996"
+  "10-env.sh d0360526eeef62c38d55e7666c65e18257ad2d1658950dbea343d9742a4b06b3"
   "20-helpers.sh abf92af7648ef3c62dc2ad98158053bfca2b29990b761c6ff49262f9aa79c617"
   "21-opencode-major.sh c904c221e4536a6d2346eef12b8c41a8ccd0302445055f7f0fd3d943601f817f"
   "30-recover-config.sh 50eb3f5592291f08c3121b56cebb572aaa8661c00390e152763ff02a837dd2f7"
@@ -104,7 +104,7 @@ VERIFY_MODULES=(
   "57b-section-6b-tool-decisions.sh 793aa16c003fc93d36166158ea92e6a50940042b234137b153f9639445d568b0"
   "58-section-7-recipe.sh 08e1cab0c5eee2a22f347759b330e30837d290721df9af5748517ee1a6e2df50"
   "59-section-8-9-config-runtime.sh db02a58502c964d5b96780d1c28de49d7e14ede55b56b44ba971b05deb35f02c"
-  "60-section-9a-9b-secure-service.sh 4d6526fefddb88b8a3593809f05443c9b6bdeb1c2ba0575cf783fe9296a3f76f"
+  "60-section-9a-9b-secure-service.sh 5477749994b18573620191eeef79f90d856e16174e527c20bdcc7380a2f8ea64"
   "61-section-10-behavioural.sh 24a31e750fcbfeaea7e18e6801a14547e596910103ecd1ca7d16db9b9425d134"
   "61b-section-10b-claude-overlay.sh c1e23f35336d55dd1cb3e6c211c8c78e67243a4fa849ac6814903211799ec3cb"
   "62-section-11-summary.sh 2ef8566d73e15964e6f250084fcb791f50ac2c7e33ff20d40cc42fdf4672ab6d"
@@ -119,6 +119,7 @@ VERIFY_MODULES=(
   "checkers/routing-canonical.md 29ec1dc51e3e75885b0b1511cd9ea8fc1b9b5c1e3117d663a3ca5c2a623f8e6b"
   "checkers/sandbox-tool-decisions.py f41c7462f36aee16235fbb9d6d3921e77f669218aacfbf91948067941d180732"
   "checkers/v2-agents-shim.cjs 93e716e96f9cc7cdcfaa73ecf7e64bed42bbbab70a04240b6433108353cf11e6"
+  "checkers/v2-codegraph-grant-check.py 48988a33851707194e483eddada5f4973cb2defee47a4fdce4346535c5f3a1f7"
   "checkers/v2-config-check.py d1b3df3161a7b9b18f21d42610dcabff6951886d171ebc5caccadd39aebd79ae"
   "checkers/v2-github-mcp-check.py fa24359ddfcf24c21d52f4cfc2948a5813167116fb2574cc98b82f2edce9d386"
   "checkers/v2-plugin-resolve.py 5792db1b5ddf8b3bc72f03546d2046946a6b3a6404843aafa52d2e51cd4a0bbd"
