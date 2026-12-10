@@ -1,4 +1,4 @@
-# Q126 plan (Tier 2, r1, 10/12/26): verifier check for the V2 `.codegraph` worktree grant
+# Q126 plan (Tier 2, r2, 10/12/26; r2 adopts the Tier 3 draft structure, D17 verdict read): verifier check for the V2 `.codegraph` worktree grant
 
 Repository: workflow_optimisation, base `main` 9b55bb2. Route: direct (D40) candidate, Codex review (verifier = contract others consume, digest pin).
 
@@ -7,15 +7,18 @@ Threat model: in scope: an accidental edit or upgrade of the deployed `opencode-
 ## Facts
 - Deployed profile: `~/.config/nono/profiles/opencode-v2-secure.json`; source in the sandbox repo `nono/profile/opencode-v2-secure.json` (S17, not edited here).
 - Grant line today: `"$HOME/ai-workspace/worktrees/*/*/.codegraph"` in `filesystem.allow` (count 1 in the deployed file).
-- The verifier has no nono profile check today (no `nono` reference in `verify/*.sh`).
+- The verifier has no nono profi## Change
+1. New `verify/checkers/v2-codegraph-grant-check.py` (~35 lines): CLI `<profile>`; strict `json.loads`; root dict, `filesystem` dict, `filesystem.allow` list; exact string membership of `$HOME/ai-workspace/worktrees/*/*/.codegraph`. Print `clean\t<detail>` exit 0, else `error\t<detail>` exit 1 (same contract as `v2-sandbox-plugins-check.py`). Missing, unreadable or malformed file is `error`.
+2. `verify/10-env.sh`: `V2_NONO_PROFILE="${WORKFLOW_VERIFY_V2_NONO_PROFILE:-$HOME/.config/nono/profiles/opencode-v2-secure.json}"`.
+3. `verify/60-section-9a-9b-secure-service.sh`: new "9c" block after the 9b closing `fi` (keeps the 9b partition in `tests/test_verifier_v2_github_mcp.py`), only when `OC_MAJOR=2`. Run `python3 -B` (the loader refuses unlisted files under `verify/checkers/`, so no `__pycache__`). `clean` -> ok; otherwise `fail "V2_CODEGRAPH_WORKTREE_GRANT_MISSING: ..."`.
+4. `python3 scripts/verifier_manifest.py update`.
+5. `tests/test_verifier_v2_codegraph_grant.py` (~45 lines): positive control (fixture with the grant -> clean); grant dropped, grant under a non-allow key, missing `filesystem`, non-list `allow`, invalid JSON, missing file -> error; wiring: section 9c run with `OC_MAJOR=2` and the override gives FAIL=0 / FAIL=1 with the code, and no check with `OC_MAJOR=1`.
 
-## Change
-1. `verify/60-section-9a-9b-secure-service.sh`: new subsection "9c. V2 profile CodeGraph worktree grant", only when `OC_MAJOR=2`.
-   - Path override `WORKFLOW_VERIFY_V2_NONO_PROFILE` (default the deployed path above), for fixtures.
-   - Parse JSON with `python3 -c` (no jq dependency); pass if `filesystem.allow` contains the exact string `$HOME/ai-workspace/worktrees/*/*/.codegraph`; else `fail "V2_CODEGRAPH_WORKTREE_GRANT_MISSING: ..."`. Missing or unparsable file: `fail "V2_NONO_PROFILE_UNREADABLE: ..."`.
-   - Stable marker: the fail codes, not prose.
-2. `python3 scripts/verifier_manifest.py update` (manifest + `VERIFY_SCRIPT_SHA256` pin).
-3. Test `tests/test_verifier_codegraph_grant.py`: run the subsection against fixture profiles via the override: (a) grant present -> no fail code (positive control); (b) grant removed -> `V2_CODEGRAPH_WORKTREE_GRANT_MISSING`; (c) invalid JSON -> `V2_NONO_PROFILE_UNREADABLE`. Read the module through `tests/verifier_source.py`.
+Decisions on the draft open questions (Tier 2): deployed profile only (the source is the sandbox repo's, S17; YAGNI); literal `$HOME/...` only (an expanded spelling fails loudly, owner checks); `filesystem.allow` only, no deny-list parse (threat model is an accidental drop).
+
+Size: about 95 authored lines.
+
+ier_source.py`.
 
 Size: about 25 shell + 50 test lines.
 
@@ -26,4 +29,6 @@ Size: about 25 shell + 50 test lines.
 - Deploy (owner): derive `--apply` re-mirrors the health-check plugin; restart `secure-opencode-v2.service` (user service).
 
 ## Risks
+- Until derive `--apply`, the deployed health-check pin mismatches the new verifier digest (owner deploy step).
+- Static check only: it does not prove the service restarted after a profile change.
 - Exact-string match breaks if the sandbox repo rewrites the grant spelling (e.g. `/home/james/...`). Accept: the fail then names the code and the owner checks it.
