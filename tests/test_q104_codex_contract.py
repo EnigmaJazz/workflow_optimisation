@@ -105,7 +105,9 @@ class CodexContract(unittest.TestCase):
 
     def test_missing_or_empty_tier4_fails_closed(self):
         path = self.tree / "roles" / "tier-4.md"
-        for name, setup in (("empty", lambda: path.write_text("")), ("missing", path.unlink)):
+        for name, setup in (("empty", lambda: path.write_text("")), ("missing", path.unlink),
+                            ("whitespace only", lambda: path.write_text("\n\n  \n")),
+                            ("no contract heading", lambda: path.write_text("some other text\n"))):
             with self.subTest(name):
                 self.log.unlink(missing_ok=True)
                 setup()
@@ -122,6 +124,24 @@ class CodexContract(unittest.TestCase):
         start = self.calls("orchestration", "worker-start")[-1]
         self.assertEqual(start[start.index("--spec") + 1], "IMPLEMENT")
 
+    def test_flag_values_spelled_terminal_or_agent_are_not_flags(self):
+        # A title spelled --terminal must not make this a terminal dispatch, nor --agent change the agent.
+        done = self.dispatch("--agent", "codex", "--task-title", "--terminal", "--spec", "X",
+                             FAKE_TERMINAL_LIST=self.terminals("term_c", "codex"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.calls("terminal"), [])
+        self.log.unlink(missing_ok=True)
+        done = self.dispatch("--task-title", "--agent", "--agent", "codex", "--spec", "X")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        start = self.calls("orchestration", "worker-start")[-1]
+        self.assertEqual(start[start.index("--spec") + 1], self.tier4 + "\n\n## Task\nX")
+        # Positive control: a real --terminal after such a value is still seen and refused (codex).
+        self.log.unlink(missing_ok=True)
+        done = self.dispatch("--task-title", "--terminal", "--terminal", "term_c", "--spec", "X", "--routine", "t",
+                             FAKE_TERMINAL_LIST=self.terminals("term_c", "codex"))
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertEqual(self.calls("orchestration", "worker-start"), [])
+
     def test_terminal_route_refuses_codex_and_unknown_lookups(self):
         refused = (
             ("codex terminal", ("--terminal", "term_c", "--spec", "X"), {"FAKE_TERMINAL_LIST": self.terminals("term_c", "codex")}),
@@ -130,6 +150,11 @@ class CodexContract(unittest.TestCase):
             ("lookup fails", ("--terminal", "term_c", "--spec", "X"),
              {"FAKE_TERMINAL_LIST": "", "FAKE_TERMINAL_RC": "1"}),
             ("lookup does not parse", ("--terminal", "term_c", "--spec", "X"), {"FAKE_TERMINAL_LIST": "not json"}),
+            ("handle not found", ("--terminal", "term_c", "--spec", "X"),
+             {"FAKE_TERMINAL_LIST": self.terminals("term_other", "opencode2")}),
+            ("identity null", ("--terminal", "term_c", "--spec", "X"), {"FAKE_TERMINAL_LIST": self.terminals("term_c", None)}),
+            ("identity missing", ("--terminal", "term_c", "--spec", "X"),
+             {"FAKE_TERMINAL_LIST": json.dumps({"ok": True, "result": {"terminals": [{"handle": "term_c"}]}})}),
             ("lookup not ok", ("--terminal", "term_c", "--spec", "X"),
              {"FAKE_TERMINAL_LIST": json.dumps({"ok": False, "result": {"terminals": []}})}),
         )

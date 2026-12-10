@@ -99,15 +99,25 @@ run=""
 is_codex=0
 change_id_flag=0
 tier3_mode=draft
-prev=""
+# Scan by position (as the D42 scan): the argument after a value-taking flag is its value, never a flag.
+owner=""
 for a in "$@"; do
-  [ "$prev" = "--agent" ] && { agent=$a; [ "$a" = "codex" ] && is_codex=1; }
-  [ "$prev" = "--terminal" ] && terminal=$a
-  [ "$prev" = "--run" ] && run=$a
-  [ "$a" = "--change-id" ] && [ "$prev" != "--spec" ] && change_id_flag=1
-  case $a in --tier3-mode|--tier3-impl-live|--tier3-impl-probe) [ "$prev" != "--spec" ] && change_id_flag=1 ;; esac
-  [ "$prev" = "--tier3-mode" ] && tier3_mode=$a
-  prev=$a
+  if [ -n "$owner" ]; then
+    case $owner in
+      --agent) agent=$a; [ "$a" = "codex" ] && is_codex=1 ;;
+      --terminal) terminal=$a ;;
+      --run) run=$a ;;
+      --tier3-mode) tier3_mode=$a; change_id_flag=1 ;;
+      --change-id) change_id_flag=1 ;;
+    esac
+    owner=""
+    continue
+  fi
+  case $a in
+    --tier3-impl-live|--tier3-impl-probe) change_id_flag=1 ;;
+    --agent|--terminal|--run|--tier3-mode|--change-id|--spec|--spec-file|--base-commit|--task-title|--environment|--model|--worktree|--profile)
+      owner=$a ;;
+  esac
 done
 if [ "$agent" != "antigravity" ] && [ "$change_id_flag" = 1 ]; then
   echo "dispatch-worker: --change-id, --tier3-mode, --tier3-impl-live and --tier3-impl-probe are only for --agent antigravity" >&2
@@ -134,7 +144,10 @@ terminals = result.get("terminals") if isinstance(result, dict) else None
 if not isinstance(terminals, list):
     raise SystemExit(1)
 rows = [t for t in terminals if isinstance(t, dict) and t.get("handle") == sys.argv[1]]
-print("codex" if any(t.get("agentIdentity") == "codex" for t in rows) else "other")
+ids = [t.get("agentIdentity") for t in rows]
+if not rows or not all(isinstance(i, str) and i for i in ids):
+    raise SystemExit(1)  # handle not found, or identity missing or null: unresolved
+print("codex" if "codex" in ids else "other")
 ' "$terminal") || [ -z "$identity" ]; then
     echo "dispatch-worker: cannot resolve the identity of terminal $terminal; dispatch refused" >&2
     exit 2
@@ -377,6 +390,15 @@ elif [ "$is_codex" = 1 ]; then
     exit 2
   fi
   contract=$(cat "$contract_file")
+  case $contract in
+    *"# Tier 4: Codex"*) ;;
+    *) echo "dispatch-worker: roles/tier-4.md has no \"# Tier 4: Codex\" contract text; a Codex dispatch needs its contract" >&2
+       exit 2 ;;
+  esac
+  if [ -z "$(printf '%s' "$contract" | tr -d '[:space:]')" ]; then
+    echo "dispatch-worker: roles/tier-4.md is blank; a Codex dispatch needs its contract" >&2
+    exit 2
+  fi
   # Scan by position as the D42 scan does: the argument after a value-taking flag is its value, never a flag.
   owner=""
   specs=0
