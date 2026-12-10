@@ -2176,8 +2176,7 @@ def reviewer_source(root=None, mutate=None):
         agents[name] = {"prompt": f"canonical {name} prompt bytes :: keep exactly\n", "disabled": True}
     config = {
         "$schema": "https://opencode.ai/config.json",
-        # No extra agent: a canonical name outside the six reviewers and the seven built-ins is unknown inventory and
-        # refuses the projection (T2). The global grep/read rules below still exercise the gate-is-not-a-trigger case.
+        # No extra agent by default: a canonical name outside the six and the seven is emitted neutralized (O1).
         "agent": {**agents},
         "permission": {"read": {"*": "allow", "**/.env": "deny"}, "bash": "deny", "grep": "ask", "task": {"*": "deny"}},
         "provider": {
@@ -2319,10 +2318,49 @@ class ReviewerBuilder(unittest.TestCase):
                                     "compaction"})  # top-level shape unchanged: the count is never a config key
 
     # --- T2: unknown canonical inventory blocks activation -----------------------------------------------------
-    def test_an_unknown_canonical_agent_refuses_and_names_it(self):
+    def test_an_unknown_canonical_agent_is_emitted_neutralized(self):
+        # O1: replaces test_an_unknown_canonical_agent_refuses_and_names_it. The carried allow, ask, prompt and model
+        # must not survive; the entry is the built-in shape minus the prompt.
         def mutate(c):
-            c["agent"]["gentle-orchestrator"] = {"mode": "primary", "permission": {"grep": "allow"}}
-        self.refuse(mutate, "gentle-orchestrator", "unknown runtime inventory")
+            c["agent"]["gentle-orchestrator"] = {
+                "mode": "primary", "prompt": "SECRET PROMPT", "model": "opencode-go/glm-5.3", "temperature": 0.3,
+                "tools": {"*": True, "bash": True},
+                "permission": {"grep": "allow", "bash": "ask", "read": {"*": "allow"}, "task": {"*": "allow"}}}
+        src = reviewer_source(mutate=mutate)
+        self.m.build_reviewer(src, self.out)
+        text = (self.out / "opencode.json").read_text()
+        got = json.loads(text)["agent"]["gentle-orchestrator"]
+        self.assertEqual(set(got), {"disable", "disabled", "tools", "permission"})
+        self.assertIs(got["disable"], True)
+        self.assertIs(got["disabled"], True)
+        self.assertEqual(got["tools"], {"*": False, "task": False})
+        self.assertEqual(got["permission"].pop("task"), {"*": "deny"})
+        self.assertEqual(set(got["permission"].values()), {"deny"})
+        for leaked in ("SECRET PROMPT", '"allow"', '"ask"', "temperature"):
+            self.assertNotIn(leaked, text)
+
+    def test_an_unknown_canonical_agent_that_is_not_an_object_refuses_and_escapes_the_name(self):
+        name = "ghost\n\x1b[31mforged"
+        message = self.refuse(lambda c: c["agent"].__setitem__(name, "allow"), "ghost", "not an object")
+        self.assertNotIn("\x1b", message)
+        self.assertNotIn("\n", message)
+
+    def test_a_malformed_agents_map_still_refuses(self):
+        self.refuse(lambda c: c.__setitem__("agent", ["gentle-orchestrator"]), "no agent map")
+
+    def test_the_six_identities_are_unchanged_by_other_canonical_agents(self):
+        # Positive control: with an extra agent whose permission keys are already in the union, the six identity
+        # entries are byte-identical to the build without it.
+        base = self.build()
+        other = Path(tempfile.mkdtemp()) / "reviewer"
+        src = reviewer_source(mutate=lambda c: c["agent"].__setitem__(
+            "gentle-orchestrator", {"mode": "primary", "permission": {"grep": "allow", "bash": "ask"}}))
+        self.m.build_reviewer(src, other)
+        got = json.loads((other / "opencode.json").read_text())
+        for name in REVIEWER_IDS:
+            self.assertEqual(json.dumps(got["agent"][name], sort_keys=True),
+                             json.dumps(base["agent"][name], sort_keys=True), name)
+        self.assertNotIn("gentle-orchestrator", base["agent"])  # control: absent without the canonical entry
 
     def test_the_pinned_builtin_inventory_is_the_owner_declared_exact_set(self):
         # Pinned on the test side as its own exact set, so a drift in either direction fails rather than following the
@@ -3607,25 +3645,45 @@ class ReviewerCli(unittest.TestCase):
             self.assertNotIn("\x1b", text)
         self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)  # exactly one refusal, no forged extra line
 
-    def test_an_unknown_agent_name_with_a_newline_and_escape_is_escaped_in_the_cli_refusal(self):
-        # An unknown canonical name blocks activation and is named so the owner can reconcile it, but a raw newline
-        # would forge a stderr line and a raw ESC would reprogram the terminal: both must arrive escaped, one line.
+    def test_a_non_object_agent_name_with_a_newline_and_escape_is_escaped_in_the_cli_refusal(self):
+        # O1: replaces the unknown-name test; an other canonical agent is now refused only when not an object.
         name = "ghost-agent\n\x1b[31mforged"
         src = reviewer_source(Path(tempfile.mkdtemp()),
-                              mutate=lambda c: c["agent"].__setitem__(name, {"mode": "primary"}))
+                              mutate=lambda c: c["agent"].__setitem__(name, "primary"))
         r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(src), "--reviewer", "--out",
                             str(Path(tempfile.mkdtemp()) / "out")], capture_output=True, text=True,
                            env={**os.environ, "HOME": str(Path(tempfile.mkdtemp()) / "home")})
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn("[derive-v2] refused:", r.stderr)
-        self.assertIn("unknown runtime inventory", r.stderr)
-        self.assertIn("ghost-agent", r.stderr)  # the name stays reconcilable, never replaced by a count
+        self.assertIn("not an object", r.stderr)
+        self.assertIn("ghost-agent", r.stderr)
         self.assertIn("forged", r.stderr)
-        self.assertIn("\\n", r.stderr)  # the newline arrives escaped, as text
-        self.assertIn("\\x1b", r.stderr)  # and so does the escape
+        self.assertIn("\\n", r.stderr)
+        self.assertIn("\\x1b", r.stderr)
         for text in (r.stdout, r.stderr):
             self.assertNotIn("\x1b", text)
-        self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)  # exactly one refusal, no forged extra line
+        self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)
+
+    def test_the_real_global_agent_inventory_derives_with_every_other_agent_neutralized(self):
+        # Uses the real global-config agent entries outside the six and the seven. The real identities and built-ins
+        # fail unchanged rules (a missing provider, absent built-in prompts, a built-in tools grant), an open gap
+        # outside O1, so the shared fixture supplies those and only the other real agents come from global-config.
+        real = json.loads((SCRIPT.parent.parent / "global-config" / "opencode.json").read_text())["agent"]
+        others = [n for n in real if n not in REVIEWER_IDS and n not in REVIEWER_BUILTINS]
+        self.assertGreater(len(others), 0)  # positive control: the real config has agents outside both sets
+        src = reviewer_source(mutate=lambda c: c["agent"].update({n: real[n] for n in others}))
+        out = Path(tempfile.mkdtemp()) / "reviewer"
+        r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(src), "--reviewer", "--out", str(out)],
+                           capture_output=True, text=True,
+                           env={**os.environ, "HOME": str(Path(tempfile.mkdtemp()) / "home")})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        got = json.loads((out / "opencode.json").read_text())["agent"]
+        for name in others:
+            entry = got[name]
+            self.assertEqual(set(entry), {"disable", "disabled", "tools", "permission"}, name)
+            self.assertEqual(entry["tools"], {"*": False, "task": False}, name)
+            self.assertEqual(entry["permission"]["task"], {"*": "deny"}, name)
+            self.assertEqual({v for k, v in entry["permission"].items() if k != "task"}, {"deny"}, name)
 
     def test_an_extra_review_identity_name_with_a_newline_and_escape_is_escaped_in_the_cli_refusal(self):
         # `extra` is the sibling of the unknown-name branch: a name outside the six but matching the asi-review-* prefix

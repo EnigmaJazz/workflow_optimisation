@@ -195,8 +195,8 @@ python3 scripts/derive-v2-config.py --source global-config --reviewer --apply
 
 Run the first (dry run), then the owner runs the second. No derive `--apply`, restart or commit belongs to the native
 review pipeline. `--reviewer` refuses with exit 2 and `[derive-v2] refused:` on: a missing or extra `asi-review-*`
-identity; any canonical agent outside the six identities and the seven built-ins (`build`, `general`, `explore`,
-`plan`, `compaction`, `title`, `summary`), because an unknown runtime inventory blocks activation; a built-in that is
+identity; a canonical agent outside the six identities and the seven built-ins (`build`, `general`, `explore`,
+`plan`, `compaction`, `title`, `summary`) that is not an object (an object is emitted neutralized, see O1); a built-in that is
 not provably neutralized (it is not an object, keeps an `allow`/`ask` leaf at any depth, or carries neither a disable
 flag nor deny-only `tools` and `permission` maps; `hidden` does not count as disabled); a built-in (absent counts) or a reviewer with
 no non-empty `prompt`; a reviewer that is not `mode: subagent` or is disabled (`disable`, `disabled`, `enabled: false`);
@@ -245,8 +245,10 @@ Residual risk: the reviewer-root boundary is proven only for the `read` path map
 if the emitted pattern matches runtime path resolution. For the eight non-path keys, enforcement is conditional on
 complete mechanical enumeration, runtime verification of documented-but-unverified scalar precedence, and disposition
 of the checker-mandated orchestrator grep allow (R1). Cross-root merge and plugin/MCP/auth discovery are unknown (R3).
-The unknown-agent refusal fires on the current canonical config (O1). None of these is closed;
-the boundary is reported OPEN. No certification is claimed.
+O1 is closed: a canonical agent outside the six identities and the seven built-ins is no longer refused. It is emitted
+as a neutralized entry (disable and disabled true, `tools` exactly `{"*": false, "task": false}`, deny-only
+`permission`) and copies no prompt, model or other canonical field, so no allow or ask leaf can reach the reviewer root.
+A non-object entry still refuses. None of the other items is closed; the boundary is reported OPEN. No certification is claimed.
 
 ## Plugin updates
 

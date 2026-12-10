@@ -108,7 +108,7 @@ REVIEWER_IDENTITIES = (
 # Built-in agents the reviewer projection must neutralize (owner brief, unit B2a, Q178 S2w: exactly these seven).
 # AUTHORITY: the owner brief, NOT a machine enumeration - no in-repo roster proves the set complete, so completeness is
 # UNPROVEN and this is an owner-declared pin. Fail-closed: a canonical agent outside REVIEWER_IDENTITIES | REVIEWER_BUILTINS
-# refuses (unknown inventory blocks activation), an unneutralized built-in refuses, and an eighth runtime built-in is
+# emits a neutralized entry (O1), an unneutralized built-in refuses, and an eighth runtime built-in is
 # covered only by the emitted `"*"` entry, whose honoring is unverified (real-host residual).
 REVIEWER_BUILTINS = ("build", "general", "explore", "plan", "compaction", "title", "summary")
 # Deny the reviewer root itself and its secrets tree in both forms the runtime may resolve (R5).
@@ -1323,13 +1323,15 @@ def build_reviewer(source_dir, staging, target=None, approved=None):
         if not isinstance(agent, dict):
             raise DeriveError(f"reviewer identity {name} is not an object")
     # TOTAL pre-emit gate, after the six-set/non-object checks and BEFORE model resolution, the text guard and the first
-    # write: an unneutralized built-in or an unknown inventory must block activation before anything else runs.
-    # (a) every canonical agent name outside the six plus the seven is unknown inventory, which blocks activation.
-    unknown = sorted(name for name in agents if name not in REVIEWER_IDENTITIES and name not in REVIEWER_BUILTINS)
-    if unknown:
-        raise DeriveError("reviewer projection: canonical agent(s) outside the six reviewer identities and the seven "
-                          "built-ins block activation (unknown runtime inventory): "
-                          + ", ".join(_render_path([name]) for name in unknown))
+    # write: an unneutralized built-in must block activation before anything else runs.
+    # (a) every canonical agent name outside the six plus the seven is "other inventory" (Q178 O1, owner option 1): it is
+    # not refused, it is emitted below as a neutralized entry that copies nothing from canonical. A non-object entry is
+    # still refused, because no neutral shape can be proven for it.
+    others = sorted(name for name in agents if name not in REVIEWER_IDENTITIES and name not in REVIEWER_BUILTINS)
+    for name in others:
+        if not isinstance(agents[name], dict):
+            raise DeriveError(f"reviewer projection: canonical agent {_render_path([name])} is not an object, so it "
+                              "cannot be neutralized")
     # (b)+(c) every canonical built-in must PROVE neutralization: no effective allow/ask leaf at any depth, and either
     # the disable vocabulary or deny-only tools+permission maps. A totality defect or an unknown leaf refuses rather
     # than being skipped, and the refusal names only the built-in plus a structural shape or an escaped key path.
@@ -1408,6 +1410,12 @@ def build_reviewer(source_dir, staging, target=None, approved=None):
             # Required bytes carried verbatim; the gate above refused any missing or empty canonical prompt.
             entry["prompt"] = agents[name]["prompt"]
         neutralized[name] = entry
+    # Other canonical inventory (O1): same shape as a built-in but with NO prompt, model or other canonical field, so no
+    # allow or ask leaf can ride in; every permission value is the literal "deny" (or {"*": "deny"} for task).
+    for name in others:
+        neutralized[name] = {"disable": True, "disabled": True,
+                             "tools": {"*": False, "task": False},
+                             "permission": {key: ({"*": "deny"} if key == "task" else "deny") for key in deny_keys}}
     emitted_agents.update(neutralized)
     config = {"$schema": source.get("$schema", "https://opencode.ai/config.json"),
               "agent": emitted_agents, "provider": emitted_providers,
@@ -1442,6 +1450,9 @@ def build_reviewer(source_dir, staging, target=None, approved=None):
              f"reviewer projection: neutralized {len(REVIEWER_BUILTINS)} built-in agent(s) "
              f"({', '.join(REVIEWER_BUILTINS)}) plus the \"*\" wildcard entry (disable+disabled, all tools false, "
              "deny-only permission); no model, variant, description, mode or hidden key is emitted for them"]
+    if others:
+        notes.append(f"reviewer projection: neutralized {len(others)} other canonical agent(s) with no prompt, model or "
+                     "other canonical field (disable+disabled, all tools false, deny-only permission)")
     if dropped_fields:
         count = sum(len(fields) for fields in dropped_fields.values())
         detail = ", ".join(f"{name}: {', '.join(fields)}" for name, fields in sorted(dropped_fields.items()))
