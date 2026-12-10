@@ -13,7 +13,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 CONFIG_PATH = REPO / "global-config" / "opencode.json"
 CHECKER_PATH = REPO / "verify" / "checkers" / "check-runtime-agents.cjs"
-GOOGLE_PERMITTED_SEATS = frozenset({"review-risk", "asi-review-risk"})
+GOOGLE_PERMITTED_SEATS = frozenset({"review-risk"})  # Q178 O3: asi-review-risk moved to opencode-go/minimax-m4
 
 
 def extract_function(source: str, signature: str) -> str:
@@ -59,13 +59,12 @@ class AdvisorModelPolicy(unittest.TestCase):
 
     def test_google_model_is_permitted_only_on_the_risk_lens_seats(self):
         self.assertEqual(self.agents["review-risk"]["model"].split("/")[0], "google")
-        self.assertEqual(self.agents["asi-review-risk"]["model"].split("/")[0], "google")
+        self.assertEqual(self.agents["asi-review-risk"]["model"], "opencode-go/minimax-m4")
         self.assertEqual(
-            advisor_model_violations({
-                "review-risk": {"model": "google/gemini-4-neon"},
-                "asi-review-risk": {"model": "google/gemini-4-neon"},
-            }),
-            [],
+            advisor_model_violations({"review-risk": {"model": "google/gemini-4-neon"}}), [])
+        self.assertEqual(
+            advisor_model_violations({"asi-review-risk": {"model": "google/gemini-4-neon"}}),
+            ["asi-review-risk uses Google model google/gemini-4-neon"],
         )
         self.assertEqual(
             advisor_model_violations({

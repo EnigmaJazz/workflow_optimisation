@@ -195,14 +195,18 @@ python3 scripts/derive-v2-config.py --source global-config --reviewer --apply
 
 Run the first (dry run), then the owner runs the second. No derive `--apply`, restart or commit belongs to the native
 review pipeline. `--reviewer` refuses with exit 2 and `[derive-v2] refused:` on: a missing or extra `asi-review-*`
-identity; any canonical agent outside the six identities and the seven built-ins (`build`, `general`, `explore`,
-`plan`, `compaction`, `title`, `summary`), because an unknown runtime inventory blocks activation; a built-in that is
-not provably neutralized (it is not an object, keeps an `allow`/`ask` leaf at any depth, or carries neither a disable
-flag nor deny-only `tools` and `permission` maps; `hidden` does not count as disabled); a built-in (absent counts) or a reviewer with
-no non-empty `prompt`; a reviewer that is not `mode: subagent` or is disabled (`disable`, `disabled`, `enabled: false`);
+identity; a canonical agent outside the six identities and the seven built-ins (`build`, `general`, `explore`,
+`plan`, `compaction`, `title`, `summary`) that is not an object (an object is emitted neutralized, see O1); a built-in that is
+present but not an object, or that carries neither a disable flag nor deny-only `tools` and `permission` maps while
+carrying no grant (`hidden` does not count as disabled); a present, grant-free built-in or a reviewer with no
+non-empty `prompt`. An absent built-in, and a present built-in that keeps an `allow`/`ask` leaf at any depth (for
+example `general` and `explore`), do not refuse: each is emitted neutralized (disable and disabled true, `tools`
+`{"*": false, "task": false}`, deny-only `permission`) with no prompt, model or other canonical field. R3
+(cross-root merge) stays OPEN; a reviewer that is not `mode: subagent` or is disabled (`disable`, `disabled`, `enabled: false`);
 a `variant`, at agent level or inside a model object, that is present but not a non-empty string, or an agent
-`variant` and `model.variant` that disagree; a `model` that is not a `provider/model` reference or object, or is not
-in the canonical provider map; a credential-named field holding a literal instead of `{env:...}`; any `{file:...}`
+`variant` and `model.variant` that disagree; a `model` that is not a `provider/model` reference or object, or names a provider that is neither in the
+canonical provider map nor in `REVIEWER_SYSTEM_CREDENTIAL_PROVIDERS` (exactly `google`; nothing is copied for it, no
+provider object, option or credential); a credential-named field holding a literal instead of `{env:...}`; any `{file:...}`
 reference (the reviewer root copies no files, so it cannot resolve); and pre-existing discovery entries in the
 reviewer root (`opencode.json` from another source, `plugins/`, `mcp/`, `prompts/`, `skills/`, parent config dirs, any
 other stray name). A symlink counts as a pre-existing entry even when it dangles: a link is what a write would follow,
@@ -245,8 +249,15 @@ Residual risk: the reviewer-root boundary is proven only for the `read` path map
 if the emitted pattern matches runtime path resolution. For the eight non-path keys, enforcement is conditional on
 complete mechanical enumeration, runtime verification of documented-but-unverified scalar precedence, and disposition
 of the checker-mandated orchestrator grep allow (R1). Cross-root merge and plugin/MCP/auth discovery are unknown (R3).
-The unknown-agent refusal fires on the current canonical config (O1). None of these is closed;
-the boundary is reported OPEN. No certification is claimed.
+O1 is closed: a canonical agent outside the six identities and the seven built-ins is no longer refused. It is emitted
+as a neutralized entry (disable and disabled true, `tools` exactly `{"*": false, "task": false}`, deny-only
+`permission`) and copies no prompt, model or other canonical field, so no allow or ask leaf can reach the reviewer root.
+A non-object entry still refuses. The reviewer root also accepts `google/...` model references without a canonical
+provider object (its credential is not in the canonical map, see O2). None of the other items is closed; the boundary is reported OPEN.
+
+O2 is closed (owner, 10/12/26): `asi-review-risk` now uses `opencode-go/minimax-m4`, a pool-proxy model that the
+reviewer reaches with `POOL_PROXY_KEY`, so no google auth-store credential is needed. The `google` allowlist entry stays
+for a future identity; any such identity has the same credential gap. Gate 13 proves inference. No certification is claimed.
 
 ## Plugin updates
 

@@ -108,8 +108,12 @@ REVIEWER_IDENTITIES = (
 # Built-in agents the reviewer projection must neutralize (owner brief, unit B2a, Q178 S2w: exactly these seven).
 # AUTHORITY: the owner brief, NOT a machine enumeration - no in-repo roster proves the set complete, so completeness is
 # UNPROVEN and this is an owner-declared pin. Fail-closed: a canonical agent outside REVIEWER_IDENTITIES | REVIEWER_BUILTINS
-# refuses (unknown inventory blocks activation), an unneutralized built-in refuses, and an eighth runtime built-in is
+# emits a neutralized entry (O1), an unneutralized built-in refuses, and an eighth runtime built-in is
 # covered only by the emitted `"*"` entry, whose honoring is unverified (real-host residual).
+# Providers whose credentials are system-wide, not carried in the canonical provider map (owner decision 10/12/26).
+# A reviewer identity may name one of these without a canonical provider object; nothing is copied for it. One fixed
+# constant: any other provider missing from the canonical map still refuses.
+REVIEWER_SYSTEM_CREDENTIAL_PROVIDERS = ("google",)
 REVIEWER_BUILTINS = ("build", "general", "explore", "plan", "compaction", "title", "summary")
 # Deny the reviewer root itself and its secrets tree in both forms the runtime may resolve (R5).
 REVIEWER_DENY_PATTERNS = tuple(dict.fromkeys(
@@ -1229,6 +1233,12 @@ def _b1_reviewer_bytes(config):
     return with_prompts.encode("utf-8"), dump(b1).encode("utf-8")
 
 
+def _builtin_has_grant(agent):
+    """-> True when a present built-in object carries an effective allow/ask leaf in `tools` or `permission`."""
+    return any(isinstance(agent.get(field), dict) and _grant_leaves(agent[field], [field])
+               for field in ("tools", "permission"))
+
+
 def _reviewer_builtin_refusal(name, agent):
     """-> the refusal text for a canonical built-in that is not provably neutralized, or None when it is.
 
@@ -1251,9 +1261,7 @@ def _reviewer_builtin_refusal(name, agent):
             continue
         grants.extend(_grant_leaves(value, [field]))
     if grants:
-        path, effect = grants[0]
-        return (f"reviewer projection: built-in agent {name} keeps an effective grant at {path}: {effect}, so an "
-                "inherited allow or ask could survive into the reviewer root")
+        return None  # owner decision 10/12/26: emitted neutralized with no canonical field, so the grant cannot survive
     if defects:
         return f"reviewer projection: built-in agent {name} cannot be shown neutralized: " + "; ".join(defects)
     disabling = [flag for flag in REVIEWER_ENABLE_FLAGS if flag in agent and
@@ -1323,23 +1331,32 @@ def build_reviewer(source_dir, staging, target=None, approved=None):
         if not isinstance(agent, dict):
             raise DeriveError(f"reviewer identity {name} is not an object")
     # TOTAL pre-emit gate, after the six-set/non-object checks and BEFORE model resolution, the text guard and the first
-    # write: an unneutralized built-in or an unknown inventory must block activation before anything else runs.
-    # (a) every canonical agent name outside the six plus the seven is unknown inventory, which blocks activation.
-    unknown = sorted(name for name in agents if name not in REVIEWER_IDENTITIES and name not in REVIEWER_BUILTINS)
-    if unknown:
-        raise DeriveError("reviewer projection: canonical agent(s) outside the six reviewer identities and the seven "
-                          "built-ins block activation (unknown runtime inventory): "
-                          + ", ".join(_render_path([name]) for name in unknown))
+    # write: an unneutralized built-in must block activation before anything else runs.
+    # (a) every canonical agent name outside the six plus the seven is "other inventory" (Q178 O1, owner option 1): it is
+    # not refused, it is emitted below as a neutralized entry that copies nothing from canonical. A non-object entry is
+    # still refused, because no neutral shape can be proven for it.
+    others = sorted(name for name in agents if name not in REVIEWER_IDENTITIES and name not in REVIEWER_BUILTINS)
+    for name in others:
+        if not isinstance(agents[name], dict):
+            raise DeriveError(f"reviewer projection: canonical agent {_render_path([name])} is not an object, so it "
+                              "cannot be neutralized")
     # (b)+(c) every canonical built-in must PROVE neutralization: no effective allow/ask leaf at any depth, and either
     # the disable vocabulary or deny-only tools+permission maps. A totality defect or an unknown leaf refuses rather
     # than being skipped, and the refusal names only the built-in plus a structural shape or an escaped key path.
+    # An ABSENT built-in, or a present one that carries an allow/ask grant, is emitted neutralized with no canonical
+    # field (owner decision 10/12/26). A present built-in without a grant keeps the proof rule and its required prompt.
+    plain_builtins = set()
     for name in REVIEWER_BUILTINS:
-        agent = agents.get(name)
-        if agent is not None:
-            reason = _reviewer_builtin_refusal(name, agent)
-            if reason is not None:
-                raise DeriveError(reason)
-        # Required prompt bytes: an absent entry is refused here too, because there is no canonical prompt to carry.
+        if name not in agents:  # only a MISSING key is neutral; a present null or non-object falls to the refusal below
+            plain_builtins.add(name)
+            continue
+        agent = agents[name]
+        reason = _reviewer_builtin_refusal(name, agent)
+        if reason is not None:
+            raise DeriveError(reason)
+        if _builtin_has_grant(agent):
+            plain_builtins.add(name)
+            continue
         _require_prompt(f"reviewer projection: built-in agent {name}", agent)
     providers = source.get("provider") or {}
     if not isinstance(providers, dict):
@@ -1348,6 +1365,13 @@ def build_reviewer(source_dir, staging, target=None, approved=None):
     for name in REVIEWER_IDENTITIES:
         provider_id, model_id = _reviewer_model_ref(picked[name].get("model"), name)
         provider = providers.get(provider_id)
+        if provider_id in REVIEWER_SYSTEM_CREDENTIAL_PROVIDERS and provider_id not in providers:
+            # Strictest choice: only a plain "provider/model" string is accepted here. A model OBJECT would be copied
+            # verbatim into the identity entry and could carry apiKey, headers, options or baseURL past the provider scan.
+            if not isinstance(picked[name].get("model"), str):
+                raise DeriveError(f"reviewer identity {name}: model for provider {provider_id!r} (system credentials) "
+                                  "must be a provider/model string; a model object could carry credential fields")
+            continue  # system-wide credentials: no provider object, option or credential is copied for it
         if not isinstance(provider, dict):
             raise DeriveError(f"reviewer identity {name}: model {_render_model_ref(provider_id, model_id)} names "
                               f"provider {provider_id!r}, which is not a provider object in the canonical provider map")
@@ -1404,10 +1428,16 @@ def build_reviewer(source_dir, staging, target=None, approved=None):
         entry = {"disable": True, "disabled": True,
                  "tools": {"*": False, "task": False},
                  "permission": {key: ({"*": "deny"} if key == "task" else "deny") for key in deny_keys}}
-        if name != "*":
+        if name != "*" and name not in plain_builtins:
             # Required bytes carried verbatim; the gate above refused any missing or empty canonical prompt.
             entry["prompt"] = agents[name]["prompt"]
         neutralized[name] = entry
+    # Other canonical inventory (O1): same shape as a built-in but with NO prompt, model or other canonical field, so no
+    # allow or ask leaf can ride in; every permission value is the literal "deny" (or {"*": "deny"} for task).
+    for name in others:
+        neutralized[name] = {"disable": True, "disabled": True,
+                             "tools": {"*": False, "task": False},
+                             "permission": {key: ({"*": "deny"} if key == "task" else "deny") for key in deny_keys}}
     emitted_agents.update(neutralized)
     config = {"$schema": source.get("$schema", "https://opencode.ai/config.json"),
               "agent": emitted_agents, "provider": emitted_providers,
@@ -1442,6 +1472,9 @@ def build_reviewer(source_dir, staging, target=None, approved=None):
              f"reviewer projection: neutralized {len(REVIEWER_BUILTINS)} built-in agent(s) "
              f"({', '.join(REVIEWER_BUILTINS)}) plus the \"*\" wildcard entry (disable+disabled, all tools false, "
              "deny-only permission); no model, variant, description, mode or hidden key is emitted for them"]
+    if others:
+        notes.append(f"reviewer projection: neutralized {len(others)} other canonical agent(s) with no prompt, model or "
+                     "other canonical field (disable+disabled, all tools false, deny-only permission)")
     if dropped_fields:
         count = sum(len(fields) for fields in dropped_fields.values())
         detail = ", ".join(f"{name}: {', '.join(fields)}" for name, fields in sorted(dropped_fields.items()))

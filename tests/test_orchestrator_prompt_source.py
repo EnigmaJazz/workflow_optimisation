@@ -53,7 +53,8 @@ CURRENT_PROMPT_SHA256 = "e257fd150b774ae78733476136a5518c61a2084d11debdb22d20283
 # Q102 R1c gave the orchestrator host_stage_list and host_stage_show (allow, enabled) and its stage-read overlay rule.
 # R3 U2 added the read-only engram MCP server, global engram/mem denies, and reader-only engram read allows.
 # R3 U3 updated agent prompt text for read-only Engram rules (permissions/tools/mcp unchanged).
-NONPROMPT_CONFIG_SHA256 = "e5a2d8b866caf9b4682f53ff43c547ea3e9b67ed7b797359bb410bf8fffeea04"
+# Q178 O3 moved asi-review-risk to opencode-go/minimax-m4 (no variant) and added the minimax-m4 model entry.
+NONPROMPT_CONFIG_SHA256 = "52fe2d4ff8c7c2f446b039e9f2c70de17b091654e4f6edbba1b9de9b1ddcab1a"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",
