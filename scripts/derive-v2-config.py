@@ -944,7 +944,7 @@ def _reviewer_records_dir(target):
 
 def _records_dir_reason(records):
     """-> why `records` is not a safe records directory, or None: absent is fine (created 0700 on apply); present it must
-    be a real directory (no link on the path), owned by the current uid and neither group- nor other-writable."""
+    be a real directory (no link on the path), owned by the current uid and exactly mode 0700."""
     linked = _linked_ancestor(records)
     if linked is not None:
         return f"{linked} is a symlink"
@@ -958,9 +958,16 @@ def _records_dir_reason(records):
         return "is not a directory"
     if info.st_uid != os.getuid():
         return "is not owned by the current user"
-    if info.st_mode & 0o022:
-        return "is group- or other-writable"
+    if stat.S_IMODE(info.st_mode) != 0o700:
+        return f"has mode {stat.S_IMODE(info.st_mode):04o}, not 0700 (derive does not chmod it; fix it by hand)"
     return None
+
+
+def _records_problem_note(target):
+    """-> "; <records dir>: <reason>" when the records dir itself is unsafe (for example mode other than 0700), else ""."""
+    records = _reviewer_records_dir(target)
+    reason = _records_dir_reason(records) if records is not None else None
+    return "" if reason is None else f"; {_render_path([records])} {reason}"
 
 
 def _legacy_record_names(target):
@@ -983,7 +990,7 @@ def _installer_anchor_ok(target):
     path = Path(target) / REVIEWER_ANCHOR_NAME
     try:
         info = os.lstat(path)
-        if not stat.S_ISREG(info.st_mode) or not _owner_private(info):
+        if not stat.S_ISREG(info.st_mode) or not _owner_private(info) or info.st_nlink != 1:
             return False
         held = _read_nofollow(str(path))
     except OSError:
@@ -991,41 +998,69 @@ def _installer_anchor_ok(target):
     return held is not None and held[5] == REVIEWER_ANCHOR_BYTES
 
 
-def _installer_plugins_ok(target):
-    """True only when `<target>/plugins` is exactly the installer's two files (plugins/reviewer-server-isolation.ts and
-    plugins/lib/reviewer-isolation-policy.ts), with no link anywhere, every node owner-owned and not group/other-writable,
-    and each file's sha256 equal to the value in the manifest "plugins" map. The manifest is used ONLY for those two
-    hashes; it must be a regular, non-link, owner-owned file that parses as JSON with exactly those two plugin keys."""
+def _installer_plugins_problem(target):
+    """-> None when `<target>/plugins` is exactly the installer's two files, else a short reason (never file content).
+
+    Two stages, in this order, each with its own wording. STAGE 1, the manifest, must complete BEFORE any digest is
+    compared: a regular, non-link, single-link, owner-owned file that is not group- or other-writable, parsing as JSON
+    with a "plugins" map of exactly the two plugin keys, each a 64-hex string (no other field is read). STAGE 2, the
+    plugins tree: plugins/ and plugins/lib/ are real, owner-owned, not group/other-writable directories holding exactly
+    the expected names; each file is a regular, non-link, single-link, owner-owned, not group/other-writable file whose
+    sha256 equals the manifest value."""
     try:
-        manifest_info = os.lstat(REVIEWER_MANIFEST_PATH)
-        if not stat.S_ISREG(manifest_info.st_mode) or manifest_info.st_uid != os.getuid():
-            return False
+        info = os.lstat(REVIEWER_MANIFEST_PATH)
+        if not stat.S_ISREG(info.st_mode):
+            return "manifest: not a regular, non-link file"
+        if info.st_uid != os.getuid() or info.st_mode & 0o022:
+            return "manifest: not owner-owned or writable by group/other"
+        if info.st_nlink != 1:
+            return "manifest: more than one hard link"
         raw = _read_nofollow(str(REVIEWER_MANIFEST_PATH))
         doc = json.loads(raw[5].decode("utf-8")) if raw else None
-        hashes = doc.get("plugins") if isinstance(doc, dict) else None
-        if not isinstance(hashes, dict) or set(hashes) != set(REVIEWER_INSTALLED_PLUGINS):
-            return False
-        if not all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) for v in hashes.values()):
-            return False
+    except (OSError, ValueError, UnicodeDecodeError):
+        return "manifest: missing, unreadable or not JSON"
+    hashes = doc.get("plugins") if isinstance(doc, dict) else None
+    if not isinstance(hashes, dict) or set(hashes) != set(REVIEWER_INSTALLED_PLUGINS):
+        return "manifest: the plugins map does not hold exactly the two plugin keys"
+    if not all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) for v in hashes.values()):
+        return "manifest: a plugin digest is not 64 lowercase hex characters"
+    try:
         plugins = Path(target) / "plugins"
         layout = {plugins: {"reviewer-server-isolation.ts", "lib"}, plugins / "lib": {"reviewer-isolation-policy.ts"}}
         for directory, names in layout.items():
             info = os.lstat(directory)
             if not stat.S_ISDIR(info.st_mode) or not _owner_private(info):
-                return False
+                return "plugins: a directory is a link, not a directory, not owner-owned or group/other-writable"
             if set(os.listdir(directory)) != names:
-                return False
+                return "plugins: a directory does not hold exactly the expected entries"
         for relative in REVIEWER_INSTALLED_PLUGINS:
             path = plugins / relative
             info = os.lstat(path)
-            if not stat.S_ISREG(info.st_mode) or not _owner_private(info):
-                return False
+            if not stat.S_ISREG(info.st_mode) or not _owner_private(info) or info.st_nlink != 1:
+                return "plugins: a file is not a single-link, owner-owned, non-writable regular file"
             held = _read_nofollow(str(path))
             if held is None or hashlib.sha256(held[5]).hexdigest() != hashes[relative]:
-                return False
-    except (OSError, ValueError, UnicodeDecodeError):
-        return False
-    return True
+                return "plugins: a file digest does not match the manifest"
+    except (OSError, ValueError):
+        return "plugins: the tree cannot be inspected"
+    return None
+
+
+def _installer_plugins_ok(target):
+    return _installer_plugins_problem(target) is None
+
+
+def _installer_problems(target):
+    """-> reasons the installer entries present under `target` were NOT accepted, for the refusal message."""
+    out = []
+    anchor = Path(target) / REVIEWER_ANCHOR_NAME
+    if _inspect(anchor) != "absent" and not _installer_anchor_ok(target):
+        out.append("anchor: not a single-link, owner-owned, non-writable regular file holding exactly the pinned bytes")
+    if _inspect(Path(target) / "plugins") != "absent":
+        reason = _installer_plugins_problem(target)
+        if reason is not None:
+            out.append(reason)
+    return out
 
 
 def _installer_entries(target):
@@ -1099,6 +1134,14 @@ def reviewer_discovery_offences(target, legacy=(), snapshot=None):
         if reason is not None:
             offences.append(str(records))
         else:
+            try:
+                for leftover in sorted(os.listdir(records)):
+                    if leftover.startswith(_SCRATCH_PREFIX):  # a stale run's scratch: same refusal as in the config dir
+                        offences.append(str(records / leftover))
+            except (FileNotFoundError, NotADirectoryError):
+                pass  # absent: created 0700 on apply
+            except OSError:
+                offences.append(str(records))
             try:
                 info = os.lstat(records)
                 snapshot["records_root"] = (info.st_dev, info.st_ino)
@@ -1596,7 +1639,9 @@ def build_reviewer(source_dir, staging, target=None, approved=None):
             leftover = _leftover_scratch_reason(offence)  # never an allowlist: the entry is still refused
             detail.append(leftover if leftover is not None else _render_path([offence]))
         raise DeriveError("unexpected pre-existing config discovery entries in the reviewer root (remove them; "
-                          "the projection owns only opencode.json and its ownership record): " + ", ".join(detail))
+                          "the projection owns only opencode.json and its ownership record): " + ", ".join(detail)
+                          + "".join("; " + reason for reason in _installer_problems(target))
+                          + _records_problem_note(target))
     staging.mkdir(parents=True, exist_ok=True)
     (staging / "opencode.json").write_text(text, encoding="utf-8")
     # The sidecar is written after the config INTO STAGING, then both are planned by ONE `publish` preflight and
@@ -2039,7 +2084,7 @@ def _publish_file(src, dest, fresh_mode=None, backup=None, staging_root=None, ta
         os.close(parent_fd)
 
 
-def _commit_group(leaves, steps, dest, target_root, pin, verify, published, xattrs=False, idents=None):
+def _commit_group(leaves, steps, dest, target_root, pin, verify, published, xattrs=False, idents=None, before_steps=None):
     """B3c: prepare EVERY leaf of one group first, then commit its steps in order, inside the pinned root (`pin["fd"]`).
 
     `leaves` maps a staged leaf name to (bytes, mode) and, for a main-mode file, an optional third element
@@ -2109,12 +2154,16 @@ def _commit_group(leaves, steps, dest, target_root, pin, verify, published, xatt
             while done < len(data):
                 done += os.write(fd, view[done:])
             os.fsync(fd)
+        if before_steps is not None:  # every leaf of THIS group is staged: run the dependent group now (Q190)
+            before_steps()
         completed_backups = []
         for leaf, final, revalidate, is_backup in steps:
             if not xattrs:  # the B3c reviewer keeps its historic order: verify() then check_staged
                 verify()
             check_staged(leaf)
-            if revalidate is not None:  # the sidecar is already published, so `check()` no longer covers it
+            if callable(revalidate):
+                revalidate()
+            elif revalidate is not None:  # the sidecar is already published, so `check()` no longer covers it
                 name, source_leaf = revalidate
                 _revalidate_published(root_fd, name, staged[source_leaf][1], leaves[source_leaf][0])
             times = leaf_times.get(leaf)
@@ -2386,6 +2435,10 @@ def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
         if "fd" in pin or pin.get("dry"):  # an absent root is pinned after this run's own mkdir, below
             check()
     planned, refusals, directories, fingerprints = [], [], [], {}
+    if records is not None:  # the records dir gets the same lstat-grade root check as the config dir
+        root_reason = _unsafe_root_reason(records)
+        if root_reason is not None:
+            refusals.append(root_reason)
     for staging, target in pairs:
         for rel in files(staging):
             src, dest = Path(staging) / rel, Path(target) / rel
@@ -2471,6 +2524,9 @@ def _publish(pairs, apply, stamp, fresh_mode, mirror_dirs, approved, pin):
                                   "nothing was published") from None
             if not stat.S_ISDIR(info.st_mode):
                 raise DeriveError(f"{_render_path([records])} is not a directory; nothing was published")
+            if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                raise DeriveError(f"the records directory {_render_path([records])} was not created 0700 and owner-owned; "
+                                  "nothing was published")
             rpin.pop("dry", None)
             _pin_root(records, (info.st_dev, info.st_ino), rpin)
     check()
@@ -2598,14 +2654,29 @@ def _commit_with_records(group, approved, records, pin, rpin, fresh_mode, check,
                 raise
             raise with_landed(err) from None
 
-    # Records dir: every backup (config and record) first, then the record; the backup of a file this run does not
-    # replace is not in `group`, so nothing is staged for it.
-    run(records / REVIEWER_SIDECAR_NAME, records, rpin, [(config, True, False), (record, True, True)])
-    if config:
+    def commit_records():
+        # every backup (config and record) first, then the record; a file this run does not replace has no step
+        run(records / REVIEWER_SIDECAR_NAME, records, rpin, [(config, True, False), (record, True, True)])
+
+    def revalidate_record():
         if record and REVIEWER_SIDECAR_NAME in idents:
-            data = Path(record[0][0]).read_bytes()
-            _revalidate_published(rpin["fd"], REVIEWER_SIDECAR_NAME, idents[REVIEWER_SIDECAR_NAME], data)
-        run(config[0][1], config[0][3], pin, [(config, False, True)])
+            _revalidate_published(rpin["fd"], REVIEWER_SIDECAR_NAME, idents[REVIEWER_SIDECAR_NAME],
+                                  Path(record[0][0]).read_bytes())
+    if not config:
+        commit_records()
+        return
+    # FAIL-CLOSED ORDER: the config leaf is staged FIRST (its group is the outer one); the records group is then staged
+    # and committed from inside it, and the config is renamed last. A failure while staging the config, or any record
+    # destination, therefore leaves the live record and config exactly as they were.
+    leaves, steps = plan([(config, False, True)])
+    steps = [(name, final, revalidate_record, False) for name, final, _r, _b in steps]
+    try:
+        _commit_group(leaves, steps, config[0][1], config[0][3], pin, check, written, idents=idents,
+                      before_steps=commit_records)
+    except (DeriveError, OSError) as err:
+        if not written:
+            raise
+        raise with_landed(err) from None
 
 
 def sync(staging, target, apply):
@@ -2698,6 +2769,9 @@ def main(argv=None):
             print("[derive-v2] refused: OPENCODE_CONFIG_DIR is set in the environment; unset it before deriving the reviewer root", file=sys.stderr)
             return 2
         overlap = protected_overlap(chosen)
+        records_path = _reviewer_records_dir(chosen)
+        if overlap is None and records_path is not None:
+            overlap = protected_overlap(records_path)  # the computed derive-records path is a destination too
         if overlap:
             print(f"[derive-v2] refused: {overlap}", file=sys.stderr)
             return 2

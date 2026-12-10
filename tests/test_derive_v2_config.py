@@ -5622,8 +5622,6 @@ class EngramReadOnlyConfig(unittest.TestCase):
             self._assert_reader_write_denies(mutated_derived)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class ReviewerInstallerEntries(unittest.TestCase):
@@ -5759,6 +5757,45 @@ class ReviewerInstallerEntries(unittest.TestCase):
     def test_the_manifest_is_used_only_for_hashes(self):
         self.write_manifest({k: hashlib.sha256(v).hexdigest() for k, v in self.PLUGIN_FILES.items()},
                             roots={"pluginsDir": "/nonexistent"}, agents={"x": 1})
+        self.assertEqual(self.derive()[0], 0)
+
+    def test_a_hardlinked_plugin_anchor_or_manifest_is_refused(self):
+        for name, path in (("plugin", self.target / "plugins" / "reviewer-server-isolation.ts"),
+                           ("lib plugin", self.target / "plugins" / "lib" / "reviewer-isolation-policy.ts"),
+                           ("anchor", self.target / ".q178-projection-anchor"), ("manifest", self.manifest)):
+            with self.subTest(name):
+                shutil.rmtree(self.target)
+                self.target.mkdir(parents=True)
+                self.install()
+                self.assertEqual(os.stat(path).st_nlink, 1)  # control: single link before the extra link
+                os.link(path, self.tmp / f"alias-{name.replace(' ', '-')}")
+                self.refuses()
+
+    def test_a_manifest_failure_has_its_own_message_and_comes_before_any_digest_compare(self):
+        plugins = self.target / "plugins"
+        (plugins / "reviewer-server-isolation.ts").write_bytes(b"tampered")  # a digest mismatch exists too
+        os.chmod(self.manifest, 0o666)  # and the manifest itself is writable
+        code, err = self.derive()
+        self.assertEqual(code, 2, err)
+        self.assertIn("manifest: not owner-owned or writable", err)
+        self.assertNotIn("digest does not match", err)  # the manifest stage ended the check first
+        os.chmod(self.manifest, 0o600)  # control: with a valid manifest the same tamper is a DIGEST message
+        code, err = self.derive()
+        self.assertEqual(code, 2, err)
+        self.assertIn("digest does not match", err)
+        self.assertNotIn("manifest:", err)
+
+    def test_manifest_stage_refusals_name_the_manifest(self):
+        good = {k: hashlib.sha256(v).hexdigest() for k, v in self.PLUGIN_FILES.items()}
+        cases = {"extra key": {**good, "x.ts": "0" * 64}, "short digest": {**good, "reviewer-server-isolation.ts": "ab"},
+                 "upper-case digest": {**good, "reviewer-server-isolation.ts": "A" * 64}}
+        for name, plugins in cases.items():
+            with self.subTest(name):
+                self.write_manifest(plugins)
+                code, err = self.derive()
+                self.assertEqual(code, 2, err)
+                self.assertIn("manifest:", err)
+        self.write_manifest(good)  # control
         self.assertEqual(self.derive()[0], 0)
 
     def test_installer_entries_are_not_accepted_at_other_discovery_bases(self):
@@ -5926,3 +5963,70 @@ class ReviewerRecordsDir(unittest.TestCase):
         self.assertEqual(self.derive(target=flat)[0], 0)
         self.assertEqual(self.names(flat), [SIDECAR, "opencode.json"])
         self.assertFalse((self.tmp / "derive-records").exists())
+
+
+    # --- Codex round 1 (Q190): records dir hardening -------------------------------------------------------------
+    def test_a_records_dir_with_mode_0755_is_refused_not_chmodded(self):
+        self.records.mkdir(parents=True)
+        os.chmod(self.records, 0o755)
+        code, err = self.derive()
+        self.assertEqual(code, 2, err)
+        self.assertIn("0700", err)
+        self.assertEqual(stat.S_IMODE(os.lstat(self.records).st_mode), 0o755)  # never chmodded
+        os.chmod(self.records, 0o700)  # control: exactly 0700 is accepted
+        self.assertEqual(self.derive()[0], 0)
+
+    def test_a_computed_records_path_inside_a_protected_root_is_refused(self):
+        with mock.patch.object(self.m, "V1_ROOTS", (self.records,)):
+            code, err = self.derive()
+        self.assertEqual(code, 2, err)
+        self.assertIn("protected config root", err)
+        self.assertFalse(self.root.exists())
+        with mock.patch.object(self.m, "V1_ROOTS", (self.tmp / "unrelated",)):  # control: an unrelated protected root
+            self.assertEqual(self.derive()[0], 0)
+
+    def test_stale_scratch_in_derive_records_is_refused(self):
+        self.assertEqual(self.derive()[0], 0)
+        scratch = self.records / ".derive-v2-0123456789abcdef"
+        scratch.mkdir()
+        before = self.tree_state()
+        code, err = self.derive(self.src2)
+        self.assertEqual(code, 2, err)
+        self.assertIn(".derive-v2-0123456789abcdef", err)
+        self.assertEqual(self.tree_state(), before)
+        scratch.rmdir()  # control: without the scratch the same run publishes
+        self.assertEqual(self.derive(self.src2)[0], 0)
+
+    def test_a_config_staging_failure_leaves_the_live_record_and_config_a_matching_pair(self):
+        self.assertEqual(self.derive()[0], 0)
+        before = self.tree_state()
+        real_open = os.open
+
+        def failing(path, flags, *a, **k):
+            if path == "opencode.json" and flags & os.O_CREAT and k.get("dir_fd") is not None:
+                raise OSError(28, "No space left on device")
+            return real_open(path, flags, *a, **k)
+        with mock.patch.object(self.m.os, "open", failing):
+            code, err = self.derive(self.src2)
+        self.assertEqual(code, 2, err)
+        self.assertEqual(self.tree_state(), before)  # record, backups and config: nothing changed
+        self.assertEqual(self.derive(self.src2)[0], 0)  # control: without the failure the run publishes
+        recorded = (self.records / SIDECAR).read_text().strip()
+        self.assertEqual(recorded, hashlib.sha256((self.target / "opencode.json").read_bytes()).hexdigest())
+
+    def test_the_records_dir_gets_the_preflight_root_check_even_when_discovery_is_bypassed(self):
+        staging = self.tmp / "stage"
+        approved = {}
+        self.m.build_reviewer(self.src, staging, self.target, approved)  # records absent at discovery
+        self.records.parent.mkdir(parents=True)
+        (self.tmp / "elsewhere").mkdir()
+        self.records.symlink_to(self.tmp / "elsewhere")  # appears after discovery
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.publish([(staging, self.target)], False, fresh_mode=0o600, approved=approved)
+        self.assertIn("symlink", str(caught.exception))
+        self.records.unlink()  # control: with no link the same dry run passes
+        self.m.publish([(staging, self.target)], False, fresh_mode=0o600, approved=approved)
+
+
+if __name__ == "__main__":
+    unittest.main()
