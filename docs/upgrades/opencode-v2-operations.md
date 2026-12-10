@@ -48,9 +48,9 @@ Four consequences follow, and they are the whole runbook:
 
 `derive` mirrors a fixed set: `cli.json`, `AGENTS.md`, `systematic.jsonc`,
 `rate-limit-fallback.json`, and the `prompts/`, `skills/`, `plugins/`, `mcp/` directories
-(`scripts/derive-v2-config.py:34-35`). It also writes the Systematic overlay to
+(`scripts/derive-v2-config.py:35-36`). It also writes the Systematic overlay to
 `<derived root>/../home/.config/opencode/systematic.jsonc`, because Systematic reads `$HOME/.config`
-whatever `XDG_CONFIG_HOME` says (`scripts/derive-v2-config.py:426-436`).
+whatever `XDG_CONFIG_HOME` says (`scripts/derive-v2-config.py:720-730`).
 
 The V1 deployment model is history, not a fallback: **V1 is retired; do not start it.** Some older text in this
 repository still describes it (`CLAUDE.md` "Source → review → mirror"; `WORKFLOW.md` "Changes that deploy outside a
@@ -59,12 +59,12 @@ where the repair step is `derive --apply` instead of the verifier mirror and V1 
 disagree with this runbook, this runbook governs.
 
 What `derive` rewrites rather than copies is recorded in its docstring
-(`scripts/derive-v2-config.py:7-17`): `plugin` becomes `plugins`; exact registry pins become
+(`scripts/derive-v2-config.py:7-19`): `plugin` becomes `plugins`; exact registry pins become
 `~x.y.z` patch ranges; the rate-limit fork becomes a directory entry pointing at a copy under
 `<root>/vendor/`; the auto-update and `opencode-usage-total` packages are dropped; `tui.json` is not
 carried (V2 reads `cli.json`); V2's dead config keys are dropped; permissions are not rewritten but
 **every sandbox tool needs an explicit rule**, and a tool registered in the sandbox repo without one
-makes `derive` refuse (`scripts/derive-v2-config.py:100-106`).
+makes `derive` refuse (`scripts/derive-v2-config.py:138-156`).
 
 The full derive command, used everywhere below:
 
@@ -75,9 +75,13 @@ python3 scripts/derive-v2-config.py --source global-config --sandbox-repo ~/agen
 Add `--apply` to write. Without it, `derive` prints one `[derive-v2] would replace <path>` line (or
 `would write` for a file that does not exist yet) per differing file, `note:` lines for meaning
 changes, `WARNING:` lines, and ends with `dry-run - nothing was written`
-(`scripts/derive-v2-config.py:409-423`). It refuses a target inside the V1 trees (`~/.config/opencode`,
-`~/.opencode`) with exit 2, and keeps a `.bak-<timestamp>` next to every file it replaces. It never
-deletes anything.
+(`scripts/derive-v2-config.py:703-717`). Its target guard refuses, with exit 2, any `--out`/`--target`
+that equals, contains, or sits inside a V1 tree (`~/.config/opencode`, `~/.opencode`) **or** the reviewer
+root (`~/.local/share/opencode-v2-reviewer`), in either direction and symlinks included; the main run
+still accepts its own derived root (`~/.local/share/opencode-v2/config/opencode`), which is the one
+root it is supposed to write. The guard also resolves `<path>/opencode.json`, so a link at that name
+into a protected root refuses even while the link dangles. Every replaced file keeps a
+`.bak-<timestamp>` beside it. It never deletes anything.
 
 ## Artifact classes
 
@@ -87,8 +91,9 @@ Pick the row, run the sequence, restart only when the row says so.
 |---|---|---|---|---|
 | Skills, prompts, `AGENTS.md`, `systematic.jsonc`, `rate-limit-fallback.json` | `global-config/skills/`, `global-config/prompts/`, `global-config/*.json`, `global-config/AGENTS.md` | tests → commit → review → `derive --apply` | yes (server loads config at start) | `verify-workflow.sh`; preflight "config in sync" |
 | `opencode.json` (agents, permissions, providers, MCP wiring) | `global-config/opencode.json` | same | yes | same; plus a `derive` dry run must print no `would` lines |
+| Reviewer config root (`~/.local/share/opencode-v2-reviewer/config/opencode`) | derived from `global-config/opencode.json` — only the six `asi-review-*` identities, seven disabled built-ins and a `"*"` wildcard | `--reviewer` dry run → owner `--apply`; never the main `derive --apply` | yes (reviewer service) | `--reviewer` dry run prints no `would` lines; six identities + referenced providers only ([Reviewer config root](#reviewer-config-root)) |
 | `cli.json` (V2 CLI config) | `global-config/cli.json` | same | yes | preflight "config in sync" |
-| Local MCP server code | `global-config/mcp/<name>/` | same; `derive` rewrites the server command into the derived root and adds V2-owned env (`scripts/derive-v2-config.py:151-171`) | yes | preflight; the MCP tools answer |
+| Local MCP server code | `global-config/mcp/<name>/` | same; `derive` rewrites the server command into the derived root and adds V2-owned env (`scripts/derive-v2-config.py:222-241`) | yes | preflight; the MCP tools answer |
 | Plugin source | `global-config/plugins/*.ts` | tests → commit → review → `derive --apply` | yes (plugin JavaScript loads at start) | preflight "tool registration" is PASS |
 | Plugin version pin | `global-config/opencode.json` (`plugin` array) | [`plugin_pins.py`](#plugin-updates) → `derive --apply` | yes | preflight "config in sync" |
 | Verifier modules or `verify-workflow.sh` | `verify/`, `verify-workflow.sh` | [`verifier_manifest.py update`](#digest-pin-after-verifier-edits) → review → commit → `derive --apply` | yes | `verifier_manifest.py check`; preflight |
@@ -102,10 +107,10 @@ Two rows are cross-repo and easy to get wrong:
 - A **new sandbox tool** (a new `defineTool` in `~/agent-sandbox-integration/opencode/plugins/lib/tool-specs-*.ts`)
   needs an explicit permission rule in `global-config/opencode.json` in the same change set, or
   `derive` refuses with "tools without an explicit permission rule (V2 would allow them silently)"
-  (`scripts/derive-v2-config.py:85-106`). V2 silently allows a tool that has no rule.
+  (`scripts/derive-v2-config.py:138-156`). V2 silently allows a tool that has no rule.
 - A **new plugin entry** that is neither an exact registry pin, the rate-limit fork, nor a known drop
   makes `derive` refuse with "plugin entry needs a decision"
-  (`scripts/derive-v2-config.py:74-77`). Decide deliberately: pin exactly, and `derive` converts it
+  (`scripts/derive-v2-config.py:112-114`). Decide deliberately: pin exactly, and `derive` converts it
   to `~x.y.z` for V2.
 
 ## End-to-end procedure
@@ -170,6 +175,78 @@ The order is forced. Each step says who runs it (see [Who runs what](#who-runs-w
 **Stop rule:** if step 6 wrote files and step 8 still fails, do not re-run `derive --apply` hoping
 for a different result and do not edit the derived root. Read the drift detail, fix the source, and
 either commit a new change or roll the derive back ([Rollback](#rollback)).
+
+## Reviewer config root
+
+`--reviewer` derives a second, minimal config root for the six provider-materialized review identities. It reads the
+same canonical `global-config/opencode.json`, but emits only those six agents (plus seven disabled built-ins and a `"*"` wildcard), the provider/model entries they
+reference (`{env:...}` values verbatim, nothing resolved), and a global permission map that denies every tool key seen
+in the canonical global or agent maps. It copies no skills, plugins, MCP servers, prompts, `AGENTS.md` or `cli.json`,
+and adds no vendor copy and no fallback or Astra aliases. The isolation plugin comes from the sandbox S2 manifest; this
+repository never vendors it.
+
+Default target: `~/.local/share/opencode-v2-reviewer/config/opencode`. `--sandbox-repo` is not needed, `--root-path` is
+ignored, and `--reviewer` accepts at most one of `--out`/`--target` (none means the default).
+
+```fish
+python3 scripts/derive-v2-config.py --source global-config --reviewer
+python3 scripts/derive-v2-config.py --source global-config --reviewer --apply
+```
+
+Run the first (dry run), then the owner runs the second. No derive `--apply`, restart or commit belongs to the native
+review pipeline. `--reviewer` refuses with exit 2 and `[derive-v2] refused:` on: a missing or extra `asi-review-*`
+identity; any canonical agent outside the six identities and the seven built-ins (`build`, `general`, `explore`,
+`plan`, `compaction`, `title`, `summary`), because an unknown runtime inventory blocks activation; a built-in that is
+not provably neutralized (it is not an object, keeps an `allow`/`ask` leaf at any depth, or carries neither a disable
+flag nor deny-only `tools` and `permission` maps; `hidden` does not count as disabled); a built-in (absent counts) or a reviewer with
+no non-empty `prompt`; a reviewer that is not `mode: subagent` or is disabled (`disable`, `disabled`, `enabled: false`);
+a `variant`, at agent level or inside a model object, that is present but not a non-empty string, or an agent
+`variant` and `model.variant` that disagree; a `model` that is not a `provider/model` reference or object, or is not
+in the canonical provider map; a credential-named field holding a literal instead of `{env:...}`; any `{file:...}`
+reference (the reviewer root copies no files, so it cannot resolve); and pre-existing discovery entries in the
+reviewer root (`opencode.json` from another source, `plugins/`, `mcp/`, `prompts/`, `skills/`, parent config dirs, any
+other stray name). A symlink counts as a pre-existing entry even when it dangles: a link is what a write would follow,
+and `.exists()` would call a dangling one absent. `--out` and `--target` may not equal, contain, or sit inside the main
+V2 root or a V1 root, symlinks included; a `<path>/opencode.json` link into a protected root refuses the run even
+while the link itself dangles.
+
+The six reviewers are not required to match. Each keeps its own `model`, its own `variant` (an absent `variant` stays
+absent) and its own `prompt`. The seven built-ins and a `"*"` wildcard are emitted disabled (`disable` and `disabled`
+true, all tools false, deny-only permission, canonical prompt carried verbatim). Whether the runtime honours that
+shape is not proven here.
+
+Reviewer mode publishes `.reviewer-config.sha256` beside `opencode.json`: 64 lowercase hex characters and a newline,
+the sha256 of the config. A later run treats an existing `opencode.json` as derive's own output only if its sha256
+matches that file. With no sidecar, it counts only if it is byte-identical to what B1 (`a43fa99`) wrote, and the next
+apply adds the sidecar. An orphan sidecar (no config beside it) and a malformed sidecar are refused, with both files
+left unchanged. Main mode publishes no sidecar. At the time of writing the current canonical config still refuses
+at the unknown-agent check (agents outside the six and the built-ins, and absent built-ins; seen in a dry run into a
+scratch `--target`).
+That reconciliation is the owner's, in a separate change.
+
+The emitted permission map is deny-only **by construction**, not by inheritance: each of the six agents gets a fresh
+permission map holding `deny` for every key in the union of the canonical global map and every canonical agent map
+(with `task` added), rather than a copy of its canonical map extended with denies. So an `allow` or `ask` that a
+canonical identity carries today cannot survive into the reviewer root, and `task` is denied in map form
+(`{"*": "deny"}`) as well as through `tools`. The `tools` map is exactly `{"*": false, "task": false}`. That is what
+makes the projection safe against a canonical edit that adds an allow, and it is asserted on a fixture that really
+carries both an allow and an ask.
+
+The main config denies the reviewer root for its own agents: appended last to the global `permission.read` map and to
+every agent read rule (including every agent that carried `read: allow`), and appended deny-last to `glob`, `list`,
+`aft_zoom`, `aft_outline`, `ast_grep_search`, `codegraph_codegraph_explore` and `external_directory` at global level
+and at every agent override, in both `~` and absolute form. `gentle-orchestrator`'s `grep: allow` stays because the
+static checker requires it (`verify/checkers/v2-runtime-config.py:38-43`); that content-read channel is therefore
+OPEN (R1), not path-scoped. V2 precedence is the documented last-matching rule (`:369`); the installed runtime source
+and schema are outside this repository and were not inspectable, so map-form support for scalar keys is UNVERIFIED
+(R2) and the path form the runtime sees is unconfirmed (R5).
+
+Residual risk: the reviewer-root boundary is proven only for the `read` path map under V2 last-matching-rule, and only
+if the emitted pattern matches runtime path resolution. For the eight non-path keys, enforcement is conditional on
+complete mechanical enumeration, runtime verification of documented-but-unverified scalar precedence, and disposition
+of the checker-mandated orchestrator grep allow (R1). Cross-root merge and plugin/MCP/auth discovery are unknown (R3).
+The unknown-agent refusal fires on the current canonical config (O1). None of these is closed;
+the boundary is reported OPEN. No certification is claimed.
 
 ## Plugin updates
 
@@ -285,7 +362,7 @@ proxy key or a token; when a probe needs it, read it from the systemd manager as
 
 | Situation | Action |
 |---|---|
-| A `derive --apply` made things worse | Each replaced file has a `.bak-<timestamp>` beside it in the derived root (`scripts/derive-v2-config.py:417-421`). Copy them back, then restart. Nothing was deleted. |
+| A `derive --apply` made things worse | Each replaced file has a `.bak-<timestamp>` beside it in the derived root (`scripts/derive-v2-config.py:711-715`). Copy them back, then restart. Nothing was deleted. |
 | A unit file was applied by a set | `python3 scripts/changeset.py revert --journal <journal-root>/opencode-v2-units/<run>/journal.jsonl --journal-root backups/changesets --allow-root ~/.config/systemd/user`, newest journal first, then `systemctl --user daemon-reload`. A hand-edited unit is reported as `drift` and left alone. |
 | A plugin update broke the server | `v2-plugin-autoupdate.py` rolls itself back (exit 4) and pins the previous exact version. For a manual pin, `git revert` the pin commit (or approve a different version with `plugin_pins.py`), then `derive --apply` and restart. |
 | AFT 0.66.0 misbehaves on V2 | Set `V2_PLUGIN_VERSIONS` back to `{"@cortexkit/aft-opencode": "0.63.5"}`, `derive --apply`, restart. Per the AFT 0.64 release notes (not tested here), 0.64+ builds a new index store and leaves the pre-0.64 index folders in place, which 0.63.5 reuses, so do not run `aft cache prune-legacy` while 0.63.5 is the rollback. If 0.63.5 still refuses or fails on its index after rollback, remove its index folders so it rebuilds them. The 0.62.0 schema patch route applies only to a rollback to 0.62.0. |
@@ -327,7 +404,7 @@ A rollback of the V2 stack is the [Rollback](#rollback) procedure above, never a
 | `V2_CONFIG_ROOT_DRIFT` in the verifier, or "file(s) differ from global-config" in the preflight | Derived root behind the source, often after a verifier commit | `derive --apply` (owner), restart |
 | `refused: tools without an explicit permission rule` | A sandbox tool was added without a rule in `global-config/opencode.json` | Add the rule in the source; re-derive |
 | `refused: plugin entry needs a decision` | A new `plugin` entry is not an exact pin, the fork or a known drop | Pin it exactly in the source |
-| `refused: ... is inside the V1 tree` | `--target` points at `~/.config/opencode` or `~/.opencode` | Use the V2 derived root |
+| `refused: ... overlaps the protected config root ...` | `--target`/`--out` equals, contains, or sits inside a V1 tree or the reviewer root (or a link at `<path>/opencode.json` reaches one) | Use a root outside both: the main derived root for a main run, the reviewer root only for `--reviewer` |
 | 20-40 `Skipping invalid` registrations after a version bump or cache reinstall | AFT backport missing | Re-run `patch-aft-v2-schema.py --apply`, restart |
 | The health check refuses to run its script | Digest pin stale after a verifier edit | `verifier_manifest.py update`, review, commit, `derive --apply`, restart |
 | `plugin_pins.py` refuses with `stale` | The source pin already moved past the proposal's base | Re-read `report`; approve against the current pin |

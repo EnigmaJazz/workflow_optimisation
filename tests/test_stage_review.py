@@ -339,7 +339,13 @@ class StageReviewDeriveOutput(unittest.TestCase):
             self.assertEqual(perm["read"]["*"], "allow")
             self.assertEqual(perm["read"]["**/.env"], "deny")
             self.assertEqual(perm["grep"], "allow")
-            self.assertEqual(perm["glob"], "allow")
+            # S2w file-access inventory: glob is a path reader, so it is allow-by-default with the same secret denies as read.
+            self.assertIsInstance(perm["glob"], dict)
+            self.assertEqual(perm["glob"]["*"], "allow")
+            self.assertEqual(perm["glob"]["**/.env"], "deny")
+            read_denies = {k: v for k, v in perm["read"].items() if v == "deny"}
+            self.assertTrue(read_denies)  # control: there are secret denies to compare
+            self.assertEqual({k: v for k, v in perm["glob"].items() if v == "deny"}, read_denies)
             for tool in READ_TOOLS:
                 self.assertEqual(perm[tool], "allow")
             for tool in DECISION_TOOLS:
