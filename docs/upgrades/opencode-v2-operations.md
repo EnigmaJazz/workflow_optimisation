@@ -255,13 +255,9 @@ as a neutralized entry (disable and disabled true, `tools` exactly `{"*": false,
 A non-object entry still refuses. The reviewer root also accepts `google/...` model references without a canonical
 provider object (its credential is not in the canonical map, see O2). None of the other items is closed; the boundary is reported OPEN.
 
-Open item O2: the reviewer launcher starts the server with `env -i` and a variable allowlist, and the reviewer nono
-profile grants only the reviewer roots. The google credential is an OpenCode auth-store entry (`auth.json` key
-`google`, type `api`), not an environment variable and not a pool-proxy entry, and the launcher passes only
-`POOL_PROXY_KEY`. So unless the reviewer data root holds a google auth entry, `asi-review-risk` on
-`google/gemini-4-neon` is expected to fail at inference. This is unproven at runtime; Gate 13 proves it. The owner must
-decide how the reviewer gets that credential. Widening the launcher or the profile is an S17 sandbox change and needs a
-separate owner decision. No certification is claimed.
+O2 is closed (owner, 10/12/26): `asi-review-risk` now uses `opencode-go/minimax-m4`, a pool-proxy model that the
+reviewer reaches with `POOL_PROXY_KEY`, so no google auth-store credential is needed. The `google` allowlist entry stays
+for a future identity; any such identity has the same credential gap. Gate 13 proves inference. No certification is claimed.
 
 ## Plugin updates
 
