@@ -3825,7 +3825,8 @@ class ReviewerConfigNameScreen(unittest.TestCase):
 
     def test_apply_refusals_leave_config_sidecar_and_occupant_untouched(self):
         self.assertEqual(self.run_cli("--apply").returncode, 0)  # control: a clean --apply publishes the owned config and sidecar
-        self.assertTrue((self.target / "opencode.json").is_file() and (self.target / SIDECAR).is_file())
+        self.assertTrue((self.target / "opencode.json").is_file() and (self.root / "derive-records" / SIDECAR).is_file())
+        self.assertFalse((self.target / SIDECAR).exists())  # Q190: the record is not inside config/opencode
 
         def snapshot():
             out = {}
@@ -3881,7 +3882,7 @@ class ReviewerConfigNameScreen(unittest.TestCase):
     def test_a_stat_failure_before_the_screen_is_an_escaped_refusal_not_a_traceback(self):
         m = load()
         real = os.stat
-        denied_paths = (self.target, self.target / "opencode.json", self.target / SIDECAR, self.target.parent / "opencode.json")
+        denied_paths = (self.target, self.target / "opencode.json", self.root / "derive-records" / SIDECAR, self.target.parent / "opencode.json")
 
         def run(denied):
             def stat_(path, *a, **k):
@@ -3903,7 +3904,7 @@ class ReviewerConfigNameScreen(unittest.TestCase):
     def test_a_later_stat_failure_at_the_ownership_decision_refuses_and_publishes_nothing(self):
         m = load()
         self.assertEqual(self.run_cli("--apply").returncode, 0)  # an owned config and sidecar exist
-        config, sidecar = self.target / "opencode.json", self.target / SIDECAR
+        config, sidecar = self.target / "opencode.json", self.root / "derive-records" / SIDECAR
         before = [(p.read_bytes(), os.lstat(p).st_ino, os.lstat(p).st_mode) for p in (config, sidecar)]
         real_stat = os.stat
 
@@ -3964,7 +3965,6 @@ class ReviewerConfigNameScreen(unittest.TestCase):
 
     def test_discovery_and_backup_inspection_errors_after_the_probe_are_escaped_offences(self):
         m = load()
-        backup = self.target / "opencode.json.bak-20260101T000000.1"
         real = {"lstat": os.lstat, "stat": os.stat}
 
         def run(denied, which):
@@ -3976,9 +3976,8 @@ class ReviewerConfigNameScreen(unittest.TestCase):
             with mock.patch.object(m.os, which, inner), redirect_stderr(err), redirect_stdout(io.StringIO()):
                 code = m.main(["--source", str(self.src), "--reviewer", "--target", str(self.target)])
             return code, err.getvalue()
-        backup.write_text("{}")
-        self.assertEqual(run(self.tmp / "unrelated", "lstat")[0], 0)  # control: a regular backup is exempt
-        for denied, which in ((self.root / "config" / "mcp", "lstat"), (self.target / "skills", "lstat"), (backup, "lstat"), (backup, "stat")):
+        self.assertEqual(run(self.tmp / "unrelated", "lstat")[0], 0)  # control: the injection alone does not refuse
+        for denied, which in ((self.root / "config" / "mcp", "lstat"), (self.target / "skills", "lstat")):
             with self.subTest(denied=denied.name, which=which):
                 code, err = run(denied, which)
                 self.assertEqual(code, 2, err)
@@ -5621,6 +5620,412 @@ class EngramReadOnlyConfig(unittest.TestCase):
 
         with self.assertRaises(AssertionError):
             self._assert_reader_write_denies(mutated_derived)
+
+
+
+
+class ReviewerInstallerEntries(unittest.TestCase):
+    """Q190: the sandbox installer's anchor and plugins/ are accepted only when every property holds, the manifest is
+    used only for the two plugin hashes, and the derive never changes them."""
+
+    PLUGIN_FILES = {"reviewer-server-isolation.ts": b"// entry\n", "lib/reviewer-isolation-policy.ts": b"// policy\n"}
+
+    def setUp(self):
+        self.m = load()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.src = reviewer_source(self.tmp / "src")
+        self.target = self.tmp / "root" / "config" / "opencode"
+        self.target.mkdir(parents=True)
+        self.manifest = self.tmp / "root" / "control" / "q178-reviewer-manifest-v1.json"
+        self.manifest.parent.mkdir()
+        patch = mock.patch.object(self.m, "REVIEWER_MANIFEST_PATH", self.manifest)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.install()
+
+    def install(self):
+        anchor = self.target / ".q178-projection-anchor"
+        anchor.write_bytes(b"q178-reviewer-projection/v1\n")
+        os.chmod(anchor, 0o644)
+        for relative, data in self.PLUGIN_FILES.items():
+            path = self.target / "plugins" / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            os.chmod(path, 0o644)
+        for directory in (self.target / "plugins", self.target / "plugins" / "lib"):
+            os.chmod(directory, 0o755)
+        self.write_manifest({k: hashlib.sha256(v).hexdigest() for k, v in self.PLUGIN_FILES.items()})
+
+    def write_manifest(self, plugins, **extra):
+        self.manifest.write_text(json.dumps({"kind": "x", "plugins": plugins, **extra}))
+        os.chmod(self.manifest, 0o600)
+
+    def snapshot(self):
+        out = {}
+        for path in sorted([*self.target.rglob("*"), self.manifest]):
+            if path.is_file() and not path.is_symlink() and path.name not in ("opencode.json", SIDECAR) \
+                    and ".derive-v2-" not in str(path):
+                out[str(path)] = (path.read_bytes(), os.lstat(path).st_ino, stat.S_IMODE(os.lstat(path).st_mode))
+        return out
+
+    def derive(self):
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(io.StringIO()):
+            code = self.m.main(["--source", str(self.src), "--reviewer", "--target", str(self.target), "--apply"])
+        return code, err.getvalue()
+
+    def refuses(self):
+        code, err = self.derive()
+        self.assertEqual(code, 2, err)
+        self.assertIn("unexpected pre-existing config discovery entries", err)
+        self.assertFalse((self.target / "opencode.json").exists())
+
+    def test_the_verified_installer_entries_are_accepted_and_kept_byte_identical(self):
+        before = self.snapshot()
+        self.assertEqual(len(before), 4)  # control: anchor, two plugins, manifest
+        code, err = self.derive()
+        self.assertEqual(code, 0, err)
+        self.assertTrue((self.target / "opencode.json").exists())
+        self.assertEqual(self.snapshot(), before)  # publish kept every entry byte- and inode-identical
+        self.assertEqual(self.derive()[0], 0)  # and a re-derive still works
+        self.assertEqual(self.snapshot(), before)
+
+    def test_anchor_refusals(self):
+        anchor = self.target / ".q178-projection-anchor"
+        cases = {
+            "wrong bytes": lambda: anchor.write_bytes(b"q178-reviewer-projection/v1"),
+            "group writable": lambda: os.chmod(anchor, 0o664),
+            "other writable": lambda: os.chmod(anchor, 0o646),
+            "symlink": lambda: (anchor.unlink(), anchor.symlink_to(self.tmp / "elsewhere")),
+            "directory": lambda: (anchor.unlink(), anchor.mkdir()),
+        }
+        for name, mutate in cases.items():
+            with self.subTest(name):
+                shutil.rmtree(self.target)
+                self.target.mkdir(parents=True)
+                self.install()
+                if name == "symlink":
+                    (self.tmp / "elsewhere").write_bytes(b"q178-reviewer-projection/v1\n")
+                mutate()
+                self.refuses()
+
+    def test_anchor_owned_by_another_uid_is_refused(self):
+        shutil.rmtree(self.target / "plugins")  # isolate the anchor: plugins would also refuse on the manifest owner
+        with mock.patch.object(self.m.os, "getuid", return_value=os.getuid() + 1):
+            self.refuses()
+        self.assertEqual(self.derive()[0], 0)  # positive control: the real uid accepts the same anchor
+
+    def test_plugins_refusals(self):
+        plugins = self.target / "plugins"
+        def extra_top(): (plugins / "extra.ts").write_bytes(b"x")
+        def extra_lib(): (plugins / "lib" / "extra.ts").write_bytes(b"x")
+        def missing_file(): (plugins / "lib" / "reviewer-isolation-policy.ts").unlink()
+        def symlink_file():
+            real = self.tmp / "real.ts"; real.write_bytes(self.PLUGIN_FILES["reviewer-server-isolation.ts"])
+            (plugins / "reviewer-server-isolation.ts").unlink(); (plugins / "reviewer-server-isolation.ts").symlink_to(real)
+        def symlink_lib():
+            real = self.tmp / "reallib"; shutil.copytree(plugins / "lib", real)
+            shutil.rmtree(plugins / "lib"); (plugins / "lib").symlink_to(real)
+        def symlink_plugins():
+            real = self.tmp / "realplugins"; shutil.copytree(plugins, real)
+            shutil.rmtree(plugins); plugins.symlink_to(real)
+        def hash_mismatch(): (plugins / "reviewer-server-isolation.ts").write_bytes(b"tampered")
+        def group_writable(): os.chmod(plugins / "lib", 0o775)
+        def file_writable(): os.chmod(plugins / "reviewer-server-isolation.ts", 0o666)
+        def manifest_missing(): self.manifest.unlink()
+        def manifest_extra_key(): self.write_manifest({**{k: hashlib.sha256(v).hexdigest() for k, v in self.PLUGIN_FILES.items()}, "x.ts": "0" * 64})
+        def manifest_missing_key(): self.write_manifest({"reviewer-server-isolation.ts": hashlib.sha256(self.PLUGIN_FILES["reviewer-server-isolation.ts"]).hexdigest()})
+        def manifest_bad_json(): self.manifest.write_text("{not json")
+        def manifest_symlink():
+            real = self.tmp / "m.json"; real.write_bytes(self.manifest.read_bytes()); self.manifest.unlink(); self.manifest.symlink_to(real)
+        cases = (extra_top, extra_lib, missing_file, symlink_file, symlink_lib, symlink_plugins, hash_mismatch,
+                 group_writable, file_writable, manifest_missing, manifest_extra_key, manifest_missing_key,
+                 manifest_bad_json, manifest_symlink)
+        for mutate in cases:
+            with self.subTest(mutate.__name__):
+                shutil.rmtree(self.target)
+                self.target.mkdir(parents=True)
+                self.install()
+                mutate()
+                self.refuses()
+
+    def test_other_entries_still_refuse_even_beside_verified_ones(self):
+        (self.target / "stray.txt").write_text("x")
+        self.refuses()
+
+    def test_the_manifest_is_used_only_for_hashes(self):
+        self.write_manifest({k: hashlib.sha256(v).hexdigest() for k, v in self.PLUGIN_FILES.items()},
+                            roots={"pluginsDir": "/nonexistent"}, agents={"x": 1})
+        self.assertEqual(self.derive()[0], 0)
+
+    def test_a_hardlinked_plugin_anchor_or_manifest_is_refused(self):
+        for name, path in (("plugin", self.target / "plugins" / "reviewer-server-isolation.ts"),
+                           ("lib plugin", self.target / "plugins" / "lib" / "reviewer-isolation-policy.ts"),
+                           ("anchor", self.target / ".q178-projection-anchor"), ("manifest", self.manifest)):
+            with self.subTest(name):
+                shutil.rmtree(self.target)
+                self.target.mkdir(parents=True)
+                self.install()
+                self.assertEqual(os.stat(path).st_nlink, 1)  # control: single link before the extra link
+                os.link(path, self.tmp / f"alias-{name.replace(' ', '-')}")
+                self.refuses()
+
+    def test_a_manifest_failure_has_its_own_message_and_comes_before_any_digest_compare(self):
+        plugins = self.target / "plugins"
+        (plugins / "reviewer-server-isolation.ts").write_bytes(b"tampered")  # a digest mismatch exists too
+        os.chmod(self.manifest, 0o666)  # and the manifest itself is writable
+        code, err = self.derive()
+        self.assertEqual(code, 2, err)
+        self.assertIn("manifest: not owner-owned or writable", err)
+        self.assertNotIn("digest does not match", err)  # the manifest stage ended the check first
+        os.chmod(self.manifest, 0o600)  # control: with a valid manifest the same tamper is a DIGEST message
+        code, err = self.derive()
+        self.assertEqual(code, 2, err)
+        self.assertIn("digest does not match", err)
+        self.assertNotIn("manifest:", err)
+
+    def test_manifest_stage_refusals_name_the_manifest(self):
+        good = {k: hashlib.sha256(v).hexdigest() for k, v in self.PLUGIN_FILES.items()}
+        cases = {"extra key": {**good, "x.ts": "0" * 64}, "short digest": {**good, "reviewer-server-isolation.ts": "ab"},
+                 "upper-case digest": {**good, "reviewer-server-isolation.ts": "A" * 64}}
+        for name, plugins in cases.items():
+            with self.subTest(name):
+                self.write_manifest(plugins)
+                code, err = self.derive()
+                self.assertEqual(code, 2, err)
+                self.assertIn("manifest:", err)
+        self.write_manifest(good)  # control
+        self.assertEqual(self.derive()[0], 0)
+
+    def test_installer_entries_are_not_accepted_at_other_discovery_bases(self):
+        (self.target.parent / "plugins").mkdir()  # the parent (config/) is also a discovery base; target's stay valid
+        self.refuses()
+
+
+class ReviewerRecordsDir(unittest.TestCase):
+    """Q190 part 2: for a `<root>/config/opencode` target the ownership record and every backup live in
+    `<root>/derive-records/`, never in config/opencode (the sandbox launcher refuses any other entry there)."""
+
+    def setUp(self):
+        self.m = load()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.src = reviewer_source(self.tmp / "src")
+        self.src2 = reviewer_source(self.tmp / "src2", mutate=lambda c: c["agent"][REVIEWER_IDS[0]].update(description="changed"))
+        self.root = self.tmp / "root"
+        self.target = self.root / "config" / "opencode"
+        self.records = self.root / "derive-records"
+
+    def derive(self, source=None, extra=("--apply",), target=None):
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(io.StringIO()):
+            code = self.m.main(["--source", str(source or self.src), "--reviewer", "--target", str(target or self.target), *extra])
+        return code, err.getvalue()
+
+    def names(self, directory):
+        return sorted(p.name for p in directory.iterdir())
+
+    def test_apply_keeps_the_config_dir_clean_and_the_record_and_backups_in_derive_records(self):
+        self.assertEqual(self.derive()[0], 0)
+        self.assertEqual(self.names(self.target), ["opencode.json"])
+        self.assertEqual(self.names(self.records), [SIDECAR])
+        self.assertEqual(stat.S_IMODE(os.lstat(self.records).st_mode), 0o700)
+        self.assertEqual(self.derive()[0], 0)  # a re-derive reads the record from the new place; nothing changes
+        self.assertEqual(self.names(self.records), [SIDECAR])
+        # a changed source replaces both files: the backups land in derive-records, not beside the config
+        self.assertEqual(self.derive(self.src2)[0], 0)
+        self.assertEqual(self.names(self.target), ["opencode.json"])
+        names = self.names(self.records)
+        self.assertEqual(len(names), 3, names)
+        self.assertTrue(any(n.startswith("opencode.json.bak-") for n in names), names)
+        self.assertTrue(any(n.startswith(SIDECAR + ".bak-") for n in names), names)
+        recorded = (self.records / SIDECAR).read_text().strip()
+        self.assertEqual(recorded, hashlib.sha256((self.target / "opencode.json").read_bytes()).hexdigest())
+        self.assertEqual(self.derive(self.src2)[0], 0)  # and the new record keeps working
+
+    def test_installer_entries_stay_untouched_beside_the_records_move(self):
+        self.target.mkdir(parents=True)
+        (self.target / ".q178-projection-anchor").write_bytes(b"q178-reviewer-projection/v1\n")
+        os.chmod(self.target / ".q178-projection-anchor", 0o644)
+        before = (self.target / ".q178-projection-anchor").read_bytes()
+        self.assertEqual(self.derive()[0], 0)
+        self.assertEqual(self.names(self.target), [".q178-projection-anchor", "opencode.json"])
+        self.assertEqual((self.target / ".q178-projection-anchor").read_bytes(), before)
+
+    def test_a_legacy_record_or_backup_in_the_config_dir_refuses_by_name_and_is_not_moved(self):
+        self.assertEqual(self.derive()[0], 0)
+        for legacy in (SIDECAR, "opencode.json.bak-20260101T000000.1", SIDECAR + ".bak-20260101T000000.1"):
+            with self.subTest(legacy):
+                shutil.rmtree(self.root)
+                self.assertEqual(self.derive()[0], 0)  # control: the clean tree derives
+                (self.target / legacy).write_text("legacy\n")
+                code, err = self.derive(self.src2)
+                self.assertEqual(code, 2, err)
+                self.assertIn(legacy, err)
+                self.assertIn("derive-records", err)
+                self.assertEqual((self.target / legacy).read_text(), "legacy\n")  # not moved or deleted
+                if (self.records / legacy).exists():  # the record itself exists there from the control derive
+                    self.assertNotEqual((self.records / legacy).read_text(), "legacy\n")  # never replaced by the legacy file
+
+    def test_an_unsafe_records_dir_refuses(self):
+        def link():
+            self.records.symlink_to(self.tmp / "elsewhere")
+        def group_writable():
+            self.records.mkdir(); os.chmod(self.records, 0o770)
+        def not_a_dir():
+            self.records.write_text("x")
+        for name, mutate in (("symlink", link), ("group-writable", group_writable), ("file", not_a_dir)):
+            with self.subTest(name):
+                shutil.rmtree(self.root, ignore_errors=True)
+                (self.tmp / "elsewhere").mkdir(exist_ok=True)
+                self.root.mkdir()
+                mutate()
+                code, err = self.derive()
+                self.assertEqual(code, 2, err)
+                self.assertIn("derive-records", err)
+                self.assertFalse((self.target / "opencode.json").exists())
+        shutil.rmtree(self.root, ignore_errors=True)
+        self.root.mkdir()
+        self.records.mkdir(mode=0o700)
+        self.assertEqual(self.derive()[0], 0)  # control: a private existing records dir is accepted
+
+    def test_a_records_dir_owned_by_another_uid_refuses(self):
+        self.records.mkdir(parents=True, mode=0o700)
+        with mock.patch.object(self.m.os, "getuid", return_value=os.getuid() + 1):
+            code, err = self.derive()
+        self.assertEqual(code, 2, err)
+        self.assertIn("derive-records", err)
+        self.assertEqual(self.derive()[0], 0)  # control: the real uid is accepted
+
+    STAMP = "20990101T000000.000001"
+
+    def derive_at_fixed_stamp(self, source):
+        class Fixed:
+            @staticmethod
+            def now():
+                class Moment:
+                    @staticmethod
+                    def strftime(_fmt):
+                        return ReviewerRecordsDir.STAMP
+                return Moment()
+        with mock.patch.object(self.m, "datetime", Fixed):
+            return self.derive(source)
+
+    def tree_state(self):
+        return {str(p.relative_to(self.root)): (p.read_bytes() if p.is_file() and not p.is_symlink() else None)
+                for p in sorted(self.root.rglob("*"))}
+
+    def test_a_link_at_a_planned_backup_name_in_derive_records_refuses_before_any_write(self):
+        for name in ("opencode.json", SIDECAR):
+            with self.subTest(name):
+                shutil.rmtree(self.root, ignore_errors=True)
+                self.assertEqual(self.derive()[0], 0)
+                planned = self.records / f"{name}.bak-{self.STAMP}"
+                planned.symlink_to(self.tmp / "elsewhere")
+                before = self.tree_state()
+                code, err = self.derive_at_fixed_stamp(self.src2)  # a changed source plans both backups
+                self.assertEqual(code, 2, err)
+                self.assertIn("symlink", err)
+                self.assertEqual(self.tree_state(), before)  # nothing written: config, record and links untouched
+                self.assertFalse((self.tmp / "elsewhere").exists())  # and the link was never written through
+        shutil.rmtree(self.root, ignore_errors=True)  # control: with no link the same fixed-stamp run publishes
+        self.assertEqual(self.derive()[0], 0)
+        self.assertEqual(self.derive_at_fixed_stamp(self.src2)[0], 0)
+        self.assertTrue((self.records / f"opencode.json.bak-{self.STAMP}").is_file())
+
+    def test_a_record_replaced_after_publish_refuses_the_config_and_leaves_it_unchanged(self):
+        self.assertEqual(self.derive()[0], 0)
+        config_before = (self.target / "opencode.json").read_bytes()
+        real = self.m._revalidate_published
+
+        def swapped(root_fd, name, ident, data):
+            decoy = self.records / "decoy"
+            decoy.write_text("0" * 64 + "\n")
+            os.replace(decoy, self.records / SIDECAR)  # another inode, other bytes, after step 1
+            return real(root_fd, name, ident, data)
+        with mock.patch.object(self.m, "_revalidate_published", swapped):
+            code, err = self.derive(self.src2)
+        self.assertEqual(code, 2, err)
+        self.assertIn("config was not published", err)
+        self.assertEqual((self.target / "opencode.json").read_bytes(), config_before)
+        shutil.rmtree(self.root, ignore_errors=True)
+        self.assertEqual(self.derive()[0], 0)
+        self.assertEqual(self.derive(self.src2)[0], 0)
+
+    def test_a_dry_run_creates_nothing(self):
+        code, err = self.derive(extra=())
+        self.assertEqual(code, 0, err)
+        self.assertFalse(self.root.exists())
+
+    def test_other_target_shapes_keep_the_record_beside_the_config(self):
+        flat = self.tmp / "flat"
+        self.assertEqual(self.derive(target=flat)[0], 0)
+        self.assertEqual(self.names(flat), [SIDECAR, "opencode.json"])
+        self.assertFalse((self.tmp / "derive-records").exists())
+
+
+    # --- Codex round 1 (Q190): records dir hardening -------------------------------------------------------------
+    def test_a_records_dir_with_mode_0755_is_refused_not_chmodded(self):
+        self.records.mkdir(parents=True)
+        os.chmod(self.records, 0o755)
+        code, err = self.derive()
+        self.assertEqual(code, 2, err)
+        self.assertIn("0700", err)
+        self.assertEqual(stat.S_IMODE(os.lstat(self.records).st_mode), 0o755)  # never chmodded
+        os.chmod(self.records, 0o700)  # control: exactly 0700 is accepted
+        self.assertEqual(self.derive()[0], 0)
+
+    def test_a_computed_records_path_inside_a_protected_root_is_refused(self):
+        with mock.patch.object(self.m, "V1_ROOTS", (self.records,)):
+            code, err = self.derive()
+        self.assertEqual(code, 2, err)
+        self.assertIn("protected config root", err)
+        self.assertFalse(self.root.exists())
+        with mock.patch.object(self.m, "V1_ROOTS", (self.tmp / "unrelated",)):  # control: an unrelated protected root
+            self.assertEqual(self.derive()[0], 0)
+
+    def test_stale_scratch_in_derive_records_is_refused(self):
+        self.assertEqual(self.derive()[0], 0)
+        scratch = self.records / ".derive-v2-0123456789abcdef"
+        scratch.mkdir()
+        before = self.tree_state()
+        code, err = self.derive(self.src2)
+        self.assertEqual(code, 2, err)
+        self.assertIn(".derive-v2-0123456789abcdef", err)
+        self.assertEqual(self.tree_state(), before)
+        scratch.rmdir()  # control: without the scratch the same run publishes
+        self.assertEqual(self.derive(self.src2)[0], 0)
+
+    def test_a_config_staging_failure_leaves_the_live_record_and_config_a_matching_pair(self):
+        self.assertEqual(self.derive()[0], 0)
+        before = self.tree_state()
+        real_open = os.open
+
+        def failing(path, flags, *a, **k):
+            if path == "opencode.json" and flags & os.O_CREAT and k.get("dir_fd") is not None:
+                raise OSError(28, "No space left on device")
+            return real_open(path, flags, *a, **k)
+        with mock.patch.object(self.m.os, "open", failing):
+            code, err = self.derive(self.src2)
+        self.assertEqual(code, 2, err)
+        self.assertEqual(self.tree_state(), before)  # record, backups and config: nothing changed
+        self.assertEqual(self.derive(self.src2)[0], 0)  # control: without the failure the run publishes
+        recorded = (self.records / SIDECAR).read_text().strip()
+        self.assertEqual(recorded, hashlib.sha256((self.target / "opencode.json").read_bytes()).hexdigest())
+
+    def test_the_records_dir_gets_the_preflight_root_check_even_when_discovery_is_bypassed(self):
+        staging = self.tmp / "stage"
+        approved = {}
+        self.m.build_reviewer(self.src, staging, self.target, approved)  # records absent at discovery
+        self.records.parent.mkdir(parents=True)
+        (self.tmp / "elsewhere").mkdir()
+        self.records.symlink_to(self.tmp / "elsewhere")  # appears after discovery
+        with self.assertRaises(self.m.DeriveError) as caught:
+            self.m.publish([(staging, self.target)], False, fresh_mode=0o600, approved=approved)
+        self.assertIn("symlink", str(caught.exception))
+        self.records.unlink()  # control: with no link the same dry run passes
+        self.m.publish([(staging, self.target)], False, fresh_mode=0o600, approved=approved)
 
 
 if __name__ == "__main__":

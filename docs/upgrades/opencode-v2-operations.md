@@ -214,6 +214,30 @@ and `.exists()` would call a dangling one absent. `--out` and `--target` may not
 V2 root or a V1 root, symlinks included; a `<path>/opencode.json` link into a protected root refuses the run even
 while the link itself dangles.
 
+Two entries that the sandbox installer writes into `config/opencode` are accepted, so a re-derive after an install does
+not refuse (Q190). `.q178-projection-anchor` is accepted only as a regular, non-link file owned by the current uid, not
+group- or other-writable, holding exactly `q178-reviewer-projection/v1` and a newline. `plugins/` is accepted only when
+it holds exactly `reviewer-server-isolation.ts` and `lib/reviewer-isolation-policy.ts`, with no link, no other entry,
+every node owner-owned and not group- or other-writable, and each file's sha256 equal to the `plugins` map in
+`control/q178-reviewer-manifest-v1.json` (a regular, non-link, owner-owned file with exactly those two keys; no other
+manifest field is read). Both are accepted at the target only. Derive never writes, deletes or changes them, the
+manifest or the publish step's view of them. Any other entry, or any failed property, keeps the refusal.
+
+Records move (Q190): the sandbox launcher refuses to start when the reviewer config dir holds anything but
+`opencode.json`, `plugins` and `.q178-projection-anchor`. For a target shaped `<reviewer root>/config/opencode`, derive
+therefore keeps the ownership record (`.reviewer-config.sha256`) and every `*.bak-*` backup in
+`<reviewer root>/derive-records/`, never in the config dir. `derive-records/` is created `0700` on apply, and it must be a
+real directory (no link on the path), owned by the current user and exactly mode `0700`, or the run refuses (derive never
+changes the mode; fix it by hand). A leftover `.derive-v2-*` entry in `derive-records/` refuses the run, as in the config dir.
+The computed `derive-records/` path is checked against the protected roots like the config path. Derive stages and checks the config
+first, then writes the backups and the record, and renames the config last. A failure before the records commit leaves
+the live record and config unchanged. A failure after the records commit and before the config rename leaves the new
+record and backups beside the old config; the next derive refuses that mismatch or orphan until the owner resolves it. A plugin file, the anchor or the manifest with more than one hard link is refused, and a manifest fault is
+reported as a manifest fault before any plugin digest is compared.
+A record or backup left in the config dir by an earlier derive refuses the run with a message that names each file
+and the move to `derive-records/`; the owner moves them by hand, and derive moves and deletes nothing. A target of any
+other shape (a scratch `--out`) keeps the record beside the config as before. The main projection is unchanged.
+
 The six reviewers are not required to match. Each keeps its own `model`, its own `variant` (an absent `variant` stays
 absent) and its own `prompt`. The seven built-ins are emitted disabled (`disable` and `disabled`
 true, all tools false, deny-only permission, canonical prompt carried verbatim). Whether the runtime honours that
