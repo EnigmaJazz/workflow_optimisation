@@ -1198,7 +1198,7 @@ Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q1
 - **Risk:** item 3 (contracts others consume: gentle-ai-managed blocks) and item 5 (delivery tooling). Codex review before merge.
 
 ### Q190. Reviewer re-derive accepts the installer-owned entries in the reviewer config root (orca-cb, 10/12/26)
-- **Status:** PLANNED. Does not block Gate 13.
+- **Status:** DONE 11/12/26 (workflow main merge of fix/q190-reviewer-installer-entries; Codex APPROVE msg 1530).
 - **Prerequisites:** Q178 reviewer derive on workflow `main` (`9bafe39`).
 - **Source:** orca-cb, 10/12/26: on `9bafe39`, `derive-v2-config.py --source global-config --reviewer` (dry run) refuses "unexpected pre-existing config discovery entries in the reviewer root": `config/opencode/plugins` and `config/opencode/.q178-projection-anchor`. The sandbox installer writes the anchor there (`V2R_PROJECTION_ANCHOR`) and owns `plugins/` after install (`reviewer-server-isolation.ts`, `lib/reviewer-isolation-policy.ts`). Every re-derive after the first install refuses; a config update needs a manual cleanup.
 - **Description:** the reviewer derive accepts exactly these installer-owned entries: the anchor file with its exact expected bytes, and `plugins/` that holds only the two manifest-listed files. It keeps the refusal for any other entry, a link, or a different content. It does not write or change these entries.
