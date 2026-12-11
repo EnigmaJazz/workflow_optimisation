@@ -1664,7 +1664,9 @@
       "**/.config/gcloud/**": "deny",
       "**/.git-credentials": "deny",
       "**/.netrc": "deny",
-      "**/.env*": "deny"
+      "**/.env*": "deny",
+      "**/.local/share/opencode-v2/state/q178-relay-owner": "deny",
+      "**/.local/share/opencode-v2/state/q178-relay-owner/**": "deny"
     },
     "grep": "ask",
     "glob": "allow",

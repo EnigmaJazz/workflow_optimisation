@@ -54,7 +54,8 @@ CURRENT_PROMPT_SHA256 = "e257fd150b774ae78733476136a5518c61a2084d11debdb22d20283
 # R3 U2 added the read-only engram MCP server, global engram/mem denies, and reader-only engram read allows.
 # R3 U3 updated agent prompt text for read-only Engram rules (permissions/tools/mcp unchanged).
 # Q178 O3 moved asi-review-risk to opencode-go/minimax-m4 (no variant) and added the minimax-m4 model entry.
-NONPROMPT_CONFIG_SHA256 = "52fe2d4ff8c7c2f446b039e9f2c70de17b091654e4f6edbba1b9de9b1ddcab1a"
+# Q178 Gate 14 added the two q178-relay-owner read denies to the top-level read map.
+NONPROMPT_CONFIG_SHA256 = "0107cd61ff31a80b82ca7a6333ba91a3bb2d3e1698ba01034ea430412f333019"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",
