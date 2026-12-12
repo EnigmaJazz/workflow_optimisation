@@ -29,8 +29,8 @@ unverified" means the evidence is ambiguous; the line says what would confirm it
 open item carries a "Reconciled 28/11/26" line; 89 finished or overtaken items moved to "Done".
 Default route is lean (`roles/tier-2.md`).
 
-- **Critical path, native review (sandbox Tier 2 owns):** Q178 remaining slices, then S2a
-  activation and the workflow S2w merge (`a1376d3`). Unblocks Q176 merge, Q90-D1 U1b, Q108.
+- **Q178 done 12/12/26:** Gate 14 ticked by the owner (sandbox master `8042469`); S2w on workflow main;
+  relay-owner read denies merged (`b4cb8bd`). Native review is open: Q176 merge, Q90-D1 U1b, Q108, Q73, Q179, Q182 evidence.
 - **Ready in the sandbox repo:** Q174 (Q108 S0), then Q175 (Q108 S1); then Q108 W1 merges.
 - **Q120 done 04/12/26:** U4b merged (`9d90666`): Antigravity quota source and quota-percentage thresholds.
 - **Workflow repo, open and small:** Q118 (sandbox repo). Q12, Q68, Q70 done; Q62, Q10.2-.4 closed 08/12/26.
