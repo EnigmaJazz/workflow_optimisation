@@ -251,7 +251,10 @@ Release facts that drive the group:
   investigation.
 
 ### Q73. Native-review slice cadence
-- **Status:** PLANNED (T0 tracker + advice + queue entry created; T1 pending). Tracker:
+- **Status:** DONE 13/12/26. T1 is on main as `698a5ee`; native review lineage `review-9e95d99a36fed30c`
+  APPROVED and acknowledged (first workflow review on the Q178 relay; 4 lenses). Follow-up, not filed: resilience
+  WARNING R4-closure-no-degradation (WORKFLOW.md slice-closure rule states no behaviour for a failed assessment)
+  and SUGGESTIONS R4-control-unguarded, R4-control-single-surface (tests/test_review_cadence.py). Tracker:
   `odd/tasks/q73-review-slice-cadence.md`.
 - **Prerequisites:** none. Part of the PM-layer completion work on `chore/pm-layer-completion`.
 - **Source:** observed 2026-10-16 in this repo: medium-risk commits assess `under_budget` with
