@@ -93,7 +93,7 @@ VERIFY_MODULES=(
   "40-temp-and-routing.sh 8516dec379a9c711ff398d2e6117e3d4df93d49cb02c126419999752f9db65d8"
   "41-checker-systematic.sh d2b24934715d00f7d56fc86402bc20554bd9665b18f43c613ea19c402ad3dd14"
   "42-checker-runtime-agents.sh e3ab3706ce136917b46df9bc73a338dc00e4e0aaf809bf834ef8ac6e5ba4a8be"
-  "50-section-0-recover.sh ff22ea144e85fa2161ae78bab667fd76a1ee106b0ff1e39a28ce5e221b42215f"
+  "50-section-0-recover.sh 9c41e6f18994edf64bf10e7d0a8b89ebd2157c0e60704d8812453f5348a066c4"
   "51-section-1-gentle-ai.sh 6f125ca157c9b14033749cb4f68c989551230a5d22f5f4a2d1d538704924c7f5"
   "52-section-2-systematic-install.sh e77d591c848140f313d6cd1ae03697a52a21c7fcd51c99fcdf84903599703858"
   "53-section-2b-magic-context.sh 935a9d8b0b131e78814fd5c8d6d9c8770fbc9487f41993007321a25fe3541691"
@@ -121,10 +121,12 @@ VERIFY_MODULES=(
   "checkers/v2-agents-shim.cjs 93e716e96f9cc7cdcfaa73ecf7e64bed42bbbab70a04240b6433108353cf11e6"
   "checkers/v2-codegraph-grant-check.py 48988a33851707194e483eddada5f4973cb2defee47a4fdce4346535c5f3a1f7"
   "checkers/v2-config-check.py d1b3df3161a7b9b18f21d42610dcabff6951886d171ebc5caccadd39aebd79ae"
+  "checkers/v2-expected-versions.json cf74fe0858dffda646a2852b5640dcf2c56e1c1ce00dff731ea9943d61e65a1f"
   "checkers/v2-github-mcp-check.py fa24359ddfcf24c21d52f4cfc2948a5813167116fb2574cc98b82f2edce9d386"
   "checkers/v2-plugin-resolve.py 5792db1b5ddf8b3bc72f03546d2046946a6b3a6404843aafa52d2e51cd4a0bbd"
   "checkers/v2-runtime-config.py e9d3d26c388d2b4533db3c89b3dddfc9cdc89c9b3f3483abc61b178a5189ed6d"
   "checkers/v2-sandbox-plugins-check.py a26e2b97a6fcc668a2aa2f457877542ec780eb304380082c7634a1adafd6e3bd"
+  "checkers/v2-version-drift.py 5bb995db1570bbf753a33bc8e32b95124153ba25275bb020f88fb33ae1ab3d48"
 )
 # END VERIFY_MODULES
 
