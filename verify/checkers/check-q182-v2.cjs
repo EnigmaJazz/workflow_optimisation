@@ -24,7 +24,7 @@ try { source=fs.readFileSync(checkerPath,"utf8") } catch (error) { invalid(`chec
 try { config=JSON.parse(fs.readFileSync(configPath,"utf8")) } catch (error) { invalid(`runtime config unreadable: ${error.message}`) }
 if (!config || typeof config!=="object" || !config.agent || typeof config.agent!=="object") invalid("runtime config has no agent map")
 let fallbackText
-try { fallbackText=fs.readFileSync(fallbackPath,"utf8") } catch {}
+try { fallbackText=fs.readFileSync(fallbackPath,"utf8") } catch (error) { invalid(`fallback policy unreadable: ${error.message}`) }
 
 // A shared function ends at the first closing brace in column 0, or on its
 // own line when it is a one-line function. Brace counting is not used: the
@@ -53,11 +53,20 @@ const shared=[
 ].join(";\n")
 const policy=new vm.Script(shared,{filename:"check-runtime-agents.cjs (shared Q182 functions)"}).runInNewContext({console})
 
-// A missing or unparsable debug file skips the runtime surface for that agent;
-// the configured surface still runs, and section 9 reports probe failures.
+// A missing debug file skips the runtime surface for that agent. An existing
+// file that cannot be read or parsed (including no parsed value) is an input
+// error: silently skipping a broken probe would hide a runtime surface.
 function readDebug(name) {
   if (!debugDir) return undefined
-  try { return policy.parseDebugAgentStream(fs.readFileSync(path.join(debugDir,`${name}.json`),"utf8")) ?? undefined } catch { return undefined }
+  const debugFile=path.join(debugDir,`${name}.json`)
+  // existsSync() hides a file inside a directory that cannot be searched. Only a
+  // missing file (ENOENT) skips the probe; any other stat error is an input error.
+  try { fs.statSync(debugFile) } catch (error) { if (error.code==="ENOENT") return undefined; invalid(`debug agent stat failed: ${error.message}`) }
+  let stream
+  try { stream=fs.readFileSync(debugFile,"utf8") } catch (error) { invalid(`debug agent stream unreadable: ${error.message}`) }
+  const parsed=policy.parseDebugAgentStream(stream)
+  if (parsed===undefined || parsed===null) invalid(`debug agent stream unparsable: ${debugFile}`)
+  return parsed
 }
 
 const failures=[

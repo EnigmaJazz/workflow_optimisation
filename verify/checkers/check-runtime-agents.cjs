@@ -1411,9 +1411,12 @@ function writerDispatcherFailures(agents) {
     const writers=Object.keys(WRITER_DISPATCH_ALLOWLIST).filter((writer)=>!WRITER_DISPATCH_ALLOWLIST[writer].includes(name))
     if (!writers.length) continue
     const task=agent.permission?.task
-    // An absent task map passes: the source denies the task tool on those
-    // agents, and the Systematic access mirrors derive creates carry no task map.
-    if (task===undefined) continue
+    // An absent task map is a gap, not a pass: without a deny rule a guarded
+    // writer stays reachable. Only an agent with the task tool disabled is exempt.
+    if (task===undefined) {
+      if (agent.tools?.task!==false) failures.push(`WRITER_DISPATCH_TASK_MAP_ABSENT: ${name}`)
+      continue
+    }
     // SEC-1: null, arrays and non-string primitives are not task maps. A string
     // "allow"/"ask" is a wildcard grant; only the bare "deny" string passes.
     if (task===null || typeof task!=="object" || Array.isArray(task)) {
@@ -1430,9 +1433,14 @@ function writerDispatcherFailures(agents) {
     }
     for (const writer of writers) {
       // The effective rule is the last match: exact key, "*" or a glob such
-      // as "gentle-*" (A1). Only allow/ask on that rule is a grant.
+      // as "gentle-*" (A1). Outside the allowlist only an explicit deny is
+      // safe; a missing rule (including an empty map) fails closed.
       const rule=lastTaskRule(task,writer)
-      if (!rule || (rule.value!=="allow" && rule.value!=="ask")) continue
+      if (rule?.value==="deny") continue
+      if (!rule) {
+        failures.push(`WRITER_DISPATCH_NO_DENY_OUTSIDE_ALLOWLIST: ${name}.${writer}`)
+        continue
+      }
       const kind=rule.key===writer?"GRANTED":rule.key==="*"?"WILDCARD_GRANT":"GLOB_GRANT"
       failures.push(`WRITER_DISPATCH_${kind}_OUTSIDE_ALLOWLIST: ${name}.${writer}`)
     }
@@ -1462,13 +1470,17 @@ function writerDispatcherFailures(agents) {
   expectFailure({"synthetic-string-allow":{permission:{task:"allow"}}},"WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: synthetic-string-allow.frontend-apply-local","STRING_ALLOW")
   expectPass({"synthetic-deny":{permission:{task:{"*":"ask","gentle-ai-worker":"deny","frontend-apply":"deny","frontend-apply-local":"deny"}}}},"EXACT_DENY")
   expectPass({"synthetic-glob-deny":{permission:{task:{"*":"deny","gentle-*":"deny"}}}},"GLOB_DENY")
-  expectPass({"synthetic-string-deny":{permission:{task:"deny"}},"synthetic-task-absent":{permission:{}}},"ABSENT_OR_DENY")
-  expectPass({"synthetic-local":{permission:{task:{"gentle-ai-worker-local":"allow"}}}},"LOCAL_NON_MATCH")
+  expectPass({"synthetic-string-deny":{permission:{task:"deny"}}},"STRING_DENY")
+  expectFailure({"synthetic-task-absent":{permission:{}}},"WRITER_DISPATCH_TASK_MAP_ABSENT: synthetic-task-absent","ABSENT")
+  expectPass({"synthetic-task-disabled":{permission:{},tools:{task:false}}},"TASK_DISABLED")
+  expectFailure({"synthetic-empty-task":{permission:{task:{}}}},"WRITER_DISPATCH_NO_DENY_OUTSIDE_ALLOWLIST: synthetic-empty-task.gentle-ai-worker","EMPTY_TASK_MAP")
+  expectFailure({"synthetic-unmatched-task":{permission:{task:{"vision":"allow"}}}},"WRITER_DISPATCH_NO_DENY_OUTSIDE_ALLOWLIST: synthetic-unmatched-task.frontend-apply","UNMATCHED_TASK_MAP")
+  expectPass({"synthetic-local":{permission:{task:{"*":"deny","gentle-ai-worker-local":"allow"}}}},"LOCAL_NON_MATCH")
   // Rule order (V2 last match wins): "*" after the writer deny re-opens it.
   expectFailure({"synthetic-late-wildcard":{permission:{task:{"gentle-ai-worker":"deny","*":"ask"}}}},"WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: synthetic-late-wildcard.gentle-ai-worker","LATE_WILDCARD")
   expectFailure({"synthetic-late-allow":{permission:{task:{"gentle-ai-worker":"deny","*":"allow"}}}},"WRITER_DISPATCH_WILDCARD_GRANT_OUTSIDE_ALLOWLIST: synthetic-late-allow.gentle-ai-worker","LATE_ALLOW")
   expectPass({"synthetic-early-wildcard":{permission:{task:{"*":"ask","gentle-ai-worker":"deny","frontend-apply":"deny","frontend-apply-local":"deny"}}}},"EARLY_WILDCARD")
-  expectPass({"synthetic-late-glob-deny":{permission:{task:{"gentle-*":"allow","gentle-ai-worker":"deny"}}}},"LATE_EXACT_DENY")
+  expectPass({"synthetic-late-glob-deny":{permission:{task:{"gentle-*":"allow","gentle-ai-worker":"deny","frontend-apply":"deny","frontend-apply-local":"deny"}}}},"LATE_EXACT_DENY")
   expectFailure({"gentle-orchestrator":{permission:{task:{"*":"ask","gentle-ai-worker":"allow","frontend-apply":"allow","frontend-apply-local":"allow","gentle-*":"deny"}}}},"WRITER_DISPATCHER_GRANT_MISSING: gentle-orchestrator.gentle-ai-worker","LATE_DENY_ON_REQUIRED")
 }
 // Q182 retired-agent sweep. Each Q182 unit adds the agent names it removes;

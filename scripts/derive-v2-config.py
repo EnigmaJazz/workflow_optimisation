@@ -438,6 +438,8 @@ ACCESS_MIRRORS = {
     "design-iterator": "gentle-ai-worker",
 }
 MIRRORED_PREFIXES = ("sandbox_", "host_")
+# Guarded writers an access mirror must deny on V2; one constant, not a second list.
+GUARDED_WRITERS = ("gentle-ai-worker", "frontend-apply", "frontend-apply-local")
 
 
 def mirror_agent_access(config, mirrors=None):
@@ -455,6 +457,28 @@ def mirror_agent_access(config, mirrors=None):
             if rules:
                 entry[field] = {**(entry.get(field) or {}), **rules}
                 copied.append(f"{len(rules)} {field}")
+        permission = entry.setdefault("permission", {})
+        if "task" not in permission:
+            task = {}
+            permission["task"] = task
+        else:
+            task = permission["task"]
+            if isinstance(task, str):
+                # A scalar rule still applies to every target; widen it before the
+                # guarded writer denies are appended last.
+                task = {"*": task}
+                permission["task"] = task
+            elif not isinstance(task, dict):
+                notes.append(f"agent {target}: scalar task {task!r} is neither a string nor a map; replaced with a '*' deny in the access mirror")
+                task = {"*": "deny"}
+                permission["task"] = task
+        for writer in GUARDED_WRITERS:
+            previous = task.get(writer)
+            if previous is not None and previous != "deny":
+                notes.append(f"agent {target}: task rule {writer}={previous} replaced with deny in the access mirror")
+            if writer in task:
+                del task[writer]
+            task[writer] = "deny"  # re-add last so an earlier wildcard cannot re-open it
         notes.append(f"agent {target}: sandbox/host access mirrored from {reference} ({', '.join(copied)}) so the V2 category denies do not win")
     return notes
 

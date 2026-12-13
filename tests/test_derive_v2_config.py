@@ -258,7 +258,9 @@ class RealConfig(unittest.TestCase):
         mirrored = got["agent"]["systematic-implementer"]
         reference = got["agent"]["gentle-ai-worker"]
         self.assertEqual(mirrored["permission"]["sandbox_bash"], "allow")
-        self.assertEqual({k: v for k, v in mirrored["permission"].items()}, {k: v for k, v in reference["permission"].items() if k.startswith(("sandbox_", "host_"))})
+        self.assertEqual({k: v for k, v in mirrored["permission"].items() if k != "task"}, {k: v for k, v in reference["permission"].items() if k.startswith(("sandbox_", "host_"))})
+        # Q182: the mirror also carries explicit denies for the guarded writers.
+        self.assertEqual(mirrored["permission"]["task"], {w: "deny" for w in derive.GUARDED_WRITERS})
 
     def test_the_plugin_list_is_v2_shaped(self):
         plugins = json.loads((self.out / "opencode.json").read_text())["plugins"]
@@ -387,20 +389,79 @@ class McpCodeMode(unittest.TestCase):
 
 
 class AccessMirror(unittest.TestCase):
+    GUARD = {"gentle-ai-worker": "deny", "frontend-apply": "deny", "frontend-apply-local": "deny"}
+
     def setUp(self):
         self.m = load()
         self.config = {"agent": {"ref": {"permission": {"sandbox_bash": "allow", "sandbox_apply": "ask", "edit": "deny"}, "tools": {"sandbox_bash": True, "grep": False}}}}
 
     def test_only_sandbox_and_host_rules_are_copied(self):
         notes = self.m.mirror_agent_access(self.config, {"target": "ref"})
-        self.assertEqual(self.config["agent"]["target"], {"permission": {"sandbox_bash": "allow", "sandbox_apply": "ask"}, "tools": {"sandbox_bash": True}})
+        self.assertEqual(self.config["agent"]["target"], {"permission": {"sandbox_bash": "allow", "sandbox_apply": "ask", "task": dict(self.GUARD)}, "tools": {"sandbox_bash": True}})
         self.assertEqual(len(notes), 1)
 
     def test_existing_target_settings_are_kept_and_mirrored_rules_win(self):
         self.config["agent"]["target"] = {"permission": {"sandbox_bash": "deny", "edit": "deny"}, "model": "m"}
         self.m.mirror_agent_access(self.config, {"target": "ref"})
-        self.assertEqual(self.config["agent"]["target"]["permission"], {"sandbox_bash": "allow", "edit": "deny", "sandbox_apply": "ask"})
+        self.assertEqual(self.config["agent"]["target"]["permission"], {"sandbox_bash": "allow", "edit": "deny", "sandbox_apply": "ask", "task": dict(self.GUARD)})
         self.assertEqual(self.config["agent"]["target"]["model"], "m")
+
+    def test_every_guarded_writer_gets_an_explicit_task_deny(self):
+        self.assertEqual(self.m.GUARDED_WRITERS, ("gentle-ai-worker", "frontend-apply", "frontend-apply-local"))
+        self.m.mirror_agent_access(self.config, {"target": "ref"})
+        task = self.config["agent"]["target"]["permission"]["task"]
+        for writer in self.m.GUARDED_WRITERS:
+            self.assertEqual(task[writer], "deny")
+        self.assertNotIn("*", task)
+        # Positive control: an existing wildcard would be visible to this probe.
+        control = {"agent": {"ref": {}, "target": {"permission": {"task": {"*": "ask"}}}}}
+        self.m.mirror_agent_access(control, {"target": "ref"})
+        self.assertEqual(control["agent"]["target"]["permission"]["task"]["*"], "ask")
+
+    def test_an_existing_writer_allow_is_rewritten_after_wildcards(self):
+        self.config["agent"]["target"] = {"permission": {"task": {"*": "ask", "frontend-apply": "allow"}}}
+        notes = self.m.mirror_agent_access(self.config, {"target": "ref"})
+        task = self.config["agent"]["target"]["permission"]["task"]
+        self.assertEqual(task["frontend-apply"], "deny")
+        self.assertLess(list(task).index("*"), list(task).index("frontend-apply"))
+        self.assertTrue(any("allow" in note and "frontend-apply" in note for note in notes))
+
+    def test_a_scalar_deny_task_keeps_a_wildcard_deny_before_the_writer_denies(self):
+        self.config["agent"]["target"] = {"permission": {"task": "deny"}}
+        self.m.mirror_agent_access(self.config, {"target": "ref"})
+        task = self.config["agent"]["target"]["permission"]["task"]
+        self.assertEqual(list(task), ["*", *self.m.GUARDED_WRITERS])
+        self.assertEqual(task, {"*": "deny", **dict(self.GUARD)})
+
+    def test_a_scalar_ask_task_keeps_a_wildcard_ask_before_the_writer_denies(self):
+        self.config["agent"]["target"] = {"permission": {"task": "ask"}}
+        self.m.mirror_agent_access(self.config, {"target": "ref"})
+        task = self.config["agent"]["target"]["permission"]["task"]
+        self.assertEqual(list(task), ["*", *self.m.GUARDED_WRITERS])
+        self.assertEqual(task, {"*": "ask", **dict(self.GUARD)})
+
+    def test_a_non_string_scalar_task_is_noted_and_becomes_a_wildcard_deny(self):
+        self.config["agent"]["target"] = {"permission": {"task": 7}}
+        notes = self.m.mirror_agent_access(self.config, {"target": "ref"})
+        task = self.config["agent"]["target"]["permission"]["task"]
+        self.assertEqual(list(task), ["*", *self.m.GUARDED_WRITERS])
+        self.assertEqual(task, {"*": "deny", **dict(self.GUARD)})
+        self.assertTrue(any("scalar task" in n and "target" in n and "deny" in n for n in notes), notes)
+
+    def test_an_explicit_null_task_becomes_a_wildcard_deny_with_a_note(self):
+        self.config["agent"]["target"] = {"permission": {"task": None}}
+        notes = self.m.mirror_agent_access(self.config, {"target": "ref"})
+        task = self.config["agent"]["target"]["permission"]["task"]
+        self.assertEqual(list(task), ["*", *self.m.GUARDED_WRITERS])
+        self.assertEqual(task, {"*": "deny", **dict(self.GUARD)})
+        self.assertTrue(any("scalar task" in n and "target" in n and "deny" in n for n in notes), notes)
+
+    def test_a_missing_task_key_gets_only_the_writer_denies_and_no_scalar_note(self):
+        notes = self.m.mirror_agent_access(self.config, {"target": "ref"})
+        task = self.config["agent"]["target"]["permission"]["task"]
+        self.assertEqual(task, dict(self.GUARD))
+        self.assertNotIn("*", task)
+        self.assertFalse(any("scalar task" in n for n in notes), notes)
 
     def test_a_missing_reference_agent_is_skipped_and_reported(self):
         config = {"agent": {}}

@@ -31,7 +31,13 @@ def derived_shape():
     config = json.loads(CONFIG.read_text(encoding="utf-8"))
     agents = config["agent"]
     agents["frontend-dev-premium-astra"] = copy.deepcopy(agents["frontend-dev-premium"])
-    agents["systematic-implementer"] = {"permission": {"sandbox_apply": "ask"}, "tools": {"sandbox_apply": True}}
+    agents["systematic-implementer"] = {
+        "permission": {
+            "sandbox_apply": "ask",
+            "task": {writer: "deny" for writer in ("gentle-ai-worker", "frontend-apply", "frontend-apply-local")},
+        },
+        "tools": {"sandbox_apply": True},
+    }
     return config
 
 
@@ -42,13 +48,15 @@ class V2PolicyEntry(unittest.TestCase):
         if cls.runtime is None:
             raise unittest.SkipTest("no JavaScript runtime found (node or bun)")
 
-    def run_entry(self, config, checker=CHECKER):
+    def run_entry(self, config, checker=CHECKER, debug_dir=None):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "opencode.json"
             path.write_text(json.dumps(config), encoding="utf-8")
+            args = [self.runtime, str(ENTRY), str(path), str(FALLBACK), str(checker)]
+            if debug_dir is not None:
+                args.append(str(debug_dir))
             result = subprocess.run(
-                [self.runtime, str(ENTRY), str(path), str(FALLBACK), str(checker)],
-                capture_output=True, text=True, check=False,
+                args, capture_output=True, text=True, check=False,
             )
         failures = [line.strip()[3:].strip() for line in result.stderr.splitlines() if line.strip().startswith("!!")]
         return result.returncode, failures
@@ -130,6 +138,82 @@ class V2PolicyEntry(unittest.TestCase):
         v2_branch = text[text.index('if [ "${OC_MAJOR:-0}" = "2" ]; then'):text.index("SECTION_9_RUNTIME_AGENT_CHECKER_NOT_RUN")]
         self.assertIn('"$VERIFY_MODULE_DIR/checkers/check-q182-v2.cjs"', v2_branch)
         self.assertIn('fail "Q182_V2_POLICY_CHECK_FAILED"', v2_branch)
+
+    def test_unreadable_fallback_path_is_an_input_error(self):
+        config = derived_shape()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "opencode.json"
+            path.write_text(json.dumps(config), encoding="utf-8")
+            missing = Path(tmp) / "no-such-fallback.json"
+            result = subprocess.run(
+                [self.runtime, str(ENTRY), str(path), str(missing), str(CHECKER)],
+                capture_output=True, text=True, check=False,
+            )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Q182_V2_INPUT_INVALID", result.stderr)
+        # Positive control: a readable fallback on the same config passes.
+        self.assertEqual(self.run_entry(config), (0, []))
+
+    def test_absent_task_map_fails_and_disabled_task_tool_passes(self):
+        config = derived_shape()
+        del config["agent"]["frontend-dev"]["permission"]["task"]
+        code, failures = self.run_entry(config)
+        self.assertEqual(code, 1)
+        self.assertIn("WRITER_DISPATCH_TASK_MAP_ABSENT: frontend-dev", failures)
+        # Positive control: the same absent map is exempt with task disabled.
+        config = derived_shape()
+        del config["agent"]["frontend-dev"]["permission"]["task"]
+        config["agent"]["frontend-dev"]["tools"]["task"] = False
+        self.assertEqual(self.run_entry(config), (0, []))
+
+    def test_corrupt_debug_file_is_an_input_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            debug = Path(tmp) / "debug"
+            debug.mkdir()
+            (debug / "gentle-ai-worker.json").write_text("{not json", encoding="utf-8")
+            code, failures = self.run_entry(derived_shape(), debug_dir=debug)
+        self.assertEqual(code, 2)
+        self.assertTrue(any("Q182_V2_INPUT_INVALID" in f for f in failures))
+        # Positive control: an empty debug directory in the same shape skips.
+        with tempfile.TemporaryDirectory() as tmp:
+            debug = Path(tmp) / "debug"
+            debug.mkdir()
+            self.assertEqual(self.run_entry(derived_shape(), debug_dir=debug), (0, []))
+
+    def test_missing_debug_file_is_skipped_and_corrupt_one_is_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            debug = Path(tmp) / "debug"
+            debug.mkdir()
+            self.assertEqual(self.run_entry(derived_shape(), debug_dir=debug), (0, []))
+            (debug / "gentle-ai-worker.json").write_text("{not json", encoding="utf-8")
+            self.assertEqual(self.run_entry(derived_shape(), debug_dir=debug)[0], 2)
+
+    def test_unsearchable_debug_dir_is_an_input_error(self):
+        # An existing debug file whose directory cannot be searched must not be
+        # silently skipped; existsSync() hides it, so the entry must stat it.
+        with tempfile.TemporaryDirectory() as tmp:
+            debug = Path(tmp) / "debug"
+            debug.mkdir()
+            (debug / "gentle-ai-worker.json").write_text("{not json", encoding="utf-8")
+            original = debug.stat().st_mode & 0o777
+            try:
+                debug.chmod(0o000)
+                code, failures = self.run_entry(derived_shape(), debug_dir=debug)
+            finally:
+                debug.chmod(original)
+        self.assertEqual(code, 2)
+        self.assertTrue(any("Q182_V2_INPUT_INVALID" in f for f in failures), failures)
+
+    def test_unreadable_debug_path_is_an_input_error(self):
+        # A directory in place of the debug file cannot be read; the read-error
+        # path must exit 2 rather than treating the probe as absent.
+        with tempfile.TemporaryDirectory() as tmp:
+            debug = Path(tmp) / "debug"
+            debug.mkdir()
+            (debug / "gentle-ai-worker.json").mkdir()
+            code, failures = self.run_entry(derived_shape(), debug_dir=debug)
+        self.assertEqual(code, 2)
+        self.assertTrue(any("Q182_V2_INPUT_INVALID" in f for f in failures), failures)
 
 
 if __name__ == "__main__":
