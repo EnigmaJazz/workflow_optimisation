@@ -277,7 +277,7 @@ control(3,()=>{
   assert(JSON.stringify(failures)===JSON.stringify(expected),`late wildcard control not isolated: ${JSON.stringify(failures)}`);
 });
 // SEC-1: malformed entries and task maps fail closed instead of being
-// skipped; an absent map still passes because it grants nothing.
+// skipped; an absent map is a gap too, unless the task tool is disabled.
 for(const [label,entry] of [
   ["scalar","allow"],
   ["null",null],
@@ -309,7 +309,19 @@ control(3,()=>{
   const mutated=cloneAgents();
   mutated["synthetic-absent-task"]={permission:{}};
   const failures=writerDispatcherFailures(mutated);
-  assert(failures.length===0,`absent task map control rejected: ${JSON.stringify(failures)}`);
+  const expected="WRITER_DISPATCH_TASK_MAP_ABSENT: synthetic-absent-task";
+  assert(failures.length===1&&failures[0]===expected,`absent task map control not isolated: ${JSON.stringify(failures)}`);
+  const disabled=cloneAgents();
+  disabled["synthetic-task-disabled"]={permission:{},tools:{task:false}};
+  assert(writerDispatcherFailures(disabled).length===0,"task:false control rejected");
+  const empty=cloneAgents();
+  empty["synthetic-empty-task"]={permission:{task:{}}};
+  const emptyFailures=writerDispatcherFailures(empty);
+  assert(emptyFailures.length===3&&emptyFailures.every((failure)=>failure.startsWith("WRITER_DISPATCH_NO_DENY_OUTSIDE_ALLOWLIST: synthetic-empty-task.")),`empty map control not isolated: ${JSON.stringify(emptyFailures)}`);
+  const noMatch=cloneAgents();
+  noMatch["synthetic-no-match"]={permission:{task:{"vision":"allow"}}};
+  const matchFailures=writerDispatcherFailures(noMatch);
+  assert(matchFailures.length===3&&matchFailures.every((failure)=>failure.startsWith("WRITER_DISPATCH_NO_DENY_OUTSIDE_ALLOWLIST: synthetic-no-match.")),`no-matching-rule control not isolated: ${JSON.stringify(matchFailures)}`);
 });
 for(const writer of ["gentle-ai-worker","frontend-apply","frontend-apply-local"]){
   control(3,()=>{
@@ -344,7 +356,7 @@ control(3,()=>{
 });
 control(3,()=>{
   const mutated=cloneAgents();
-  mutated["synthetic-glob-ask"]={permission:{task:{"gentle-ai-*":"ask"}}};
+  mutated["synthetic-glob-ask"]={permission:{task:{"gentle-ai-*":"ask","frontend-apply":"deny","frontend-apply-local":"deny"}}};
   const failures=writerDispatcherFailures(mutated);
   const expected="WRITER_DISPATCH_GLOB_GRANT_OUTSIDE_ALLOWLIST: synthetic-glob-ask.gentle-ai-worker";
   assert(failures.length===1&&failures[0]===expected,`glob ask control not isolated: ${JSON.stringify(failures)}`);
@@ -370,7 +382,7 @@ control(3,()=>{
 });
 control(3,()=>{
   const mutated=cloneAgents();
-  mutated["synthetic-local"]={permission:{task:{"gentle-ai-worker-local":"allow"}}};
+  mutated["synthetic-local"]={permission:{task:{"*":"deny","gentle-ai-worker-local":"allow"}}};
   const failures=writerDispatcherFailures(mutated);
   assert(failures.length===0&&!failures.some((failure)=>failure.includes("synthetic-local")),`local worker non-match control rejected: ${JSON.stringify(failures)}`);
 });
