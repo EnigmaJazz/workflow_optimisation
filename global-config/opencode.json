@@ -2592,6 +2592,8 @@
     }
   },
   "share": "disabled",
+  "autoupdate": false,
+  "automations": false,
   "subagent_depth": 4,
   "experimental": {
     "subagent_depth": 4
