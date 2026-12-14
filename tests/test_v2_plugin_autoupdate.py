@@ -65,6 +65,33 @@ class Parsing(unittest.TestCase):
             self.assertEqual(p(bad), "ineligible", bad)
 
 
+class ConfigParsing(unittest.TestCase):
+    """A comment and a glob inside a string must both survive: a whole-text comment regex deleted `/*.key`."""
+
+    def setUp(self):
+        self.m = load()
+
+    def write(self, text):
+        path = Path(tempfile.mkdtemp()) / "opencode.json"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_a_comment_and_a_glob_in_a_string_are_both_read(self):
+        """The glob must come BEFORE the block comment: the old whole-text comment regex then deleted the glob's tail
+        together with the comment, leaving invalid JSON instead of a silently corrupted permission map."""
+        path = self.write('''{
+  "permission": {"read": {"**/*.key": "deny"}},
+  /* the plugins follow */
+  "plugins": ["@fro.bot/systematic@3.31.4", "pkg@1.2.3",]
+}
+''')
+        self.assertEqual(self.m.read_specs(path), ["@fro.bot/systematic@3.31.4", "pkg@1.2.3"])
+
+    def test_plain_json_is_read_without_rewriting_strings(self):
+        path = self.write(json.dumps({"plugins": ["pkg@1.2.3"], "permission": {"read": {"a/*.key": "deny"}}}))
+        self.assertEqual(self.m.read_specs(path), ["pkg@1.2.3"])
+
+
 class Stack:
     """A stub V2 CLI plus a stub restart command, driven by files, so the job runs end to end."""
 
@@ -92,7 +119,7 @@ class Stack:
             '  v=$(cat $S/live); id=systematic; [ "$v" = "$(cat $S/broken)" ] && id=-\n'
             '  src=$(grep -o \'@fro.bot/systematic@[^"]*\' "' + str(self.config) + '" | head -1); printf "ID          VERSION  SOURCE\\n%s  %s   %s\\n" "$id" "$v" "$src" ;;\n'
             '"plugin check")\n'
-            '  echo Server; if [ "$(cat $S/live)" != "$(cat $S/cached)" ]; then t="(current)"; elif [ "$(cat $S/live)" != "$(cat $S/latest)" ] && grep -q "~" "' + str(self.config) + '"; then t="(update available)"; else t="(current)"; fi\n'
+            '  echo Server; if [ "$(cat $S/live)" != "$(cat $S/cached)" ]; then t="(current)"; elif [ "$(cat $S/live)" != "$(cat $S/latest)" ]; then t="(update available)"; else t="(current)"; fi\n'
             '  echo "  systematic $(cat $S/live) $t" ;;\n'
             '"plugin update") cp $S/latest $S/cached; echo "Updated Server plugin systematic" ;;\n'
             '"debug agents") echo "[]" ;;\n'
@@ -256,6 +283,21 @@ class EndToEnd(unittest.TestCase):
         before = s.config.read_text()
         s.run()
         self.assertEqual(s.config.read_text(), before)
+
+    def test_an_exact_pin_is_never_moved_even_when_an_update_is_available(self):
+        s = Stack(spec="3.27.0")
+        before = s.config.read_text()
+        r = s.run()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(any("plugin update" in c for c in s.calls()))
+        self.assertNotIn("restart", s.calls())
+        self.assertEqual(s.config.read_text(), before)
+        self.assertEqual(s.live(), "3.27.0")
+        events = s.events()
+        uptodate = [e for e in events if e["event"] == "up-to-date"]
+        self.assertTrue(uptodate, [e["event"] for e in events])
+        self.assertEqual(uptodate[0]["eligible"], 0)
+        self.assertEqual(uptodate[0]["outdated"], 1)
 
 
 if __name__ == "__main__":

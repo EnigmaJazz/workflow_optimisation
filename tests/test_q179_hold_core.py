@@ -142,7 +142,7 @@ class HoldCoreTest(unittest.TestCase):
             "automations": False,
             "plugin": ["@fro.bot/systematic@3.27.0"],
         })
-        self.assertEqual(out["plugins"], ["@fro.bot/systematic@~3.27.0"])
+        self.assertEqual(out["plugins"], ["@fro.bot/systematic@3.27.0"])
         self.assertIs(out["autoupdate"], False)
         self.assertIs(out["automations"], False)
         control, _ = load_derive().derive_config({"plugin": ["@fro.bot/systematic@3.27.0"]})

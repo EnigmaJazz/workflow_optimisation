@@ -28,7 +28,7 @@ def main(path):
     fallback = [item for item in plugins if isinstance(item, str) and "opencode-rate-limit-fallback-mapped" in item]
     if len(magic) != 1:
         error("expected exactly one opencode-magic-context plugin ref")
-    if not re.fullmatch(r"@cortexkit/opencode-magic-context@~[0-9]+\.[0-9]+\.[0-9]+", magic[0]):
+    if not re.fullmatch(r"@cortexkit/opencode-magic-context@[0-9]+\.[0-9]+\.[0-9]+", magic[0]):
         error("opencode-magic-context plugin ref must be a scoped exact V2 version pin")
     if len(fallback) != 1:
         error("expected exactly one opencode-rate-limit-fallback-mapped fork ref")

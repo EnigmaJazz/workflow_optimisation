@@ -109,9 +109,9 @@ class PluginList(unittest.TestCase):
     def derive(self, plugins):
         return self.m.derive_plugins(plugins, fork_dir=self.fork)
 
-    def test_registry_pins_become_patch_ranges(self):
+    def test_registry_pins_stay_exact(self):
         out, _ = self.derive(["@fro.bot/systematic@3.27.2", "@cortexkit/opencode-magic-context@0.49.29", "plain-pkg@1.2.3"])
-        self.assertEqual(out, ["@fro.bot/systematic@~3.27.2", "@cortexkit/opencode-magic-context@~0.49.29", "plain-pkg@~1.2.3"])
+        self.assertEqual(out, ["@fro.bot/systematic@3.27.2", "@cortexkit/opencode-magic-context@0.49.29", "plain-pkg@1.2.3"])
 
     def test_the_fork_becomes_a_directory_entry(self):
         out, _ = self.derive([FORK_FILE])
@@ -124,7 +124,7 @@ class PluginList(unittest.TestCase):
 
     def test_auto_update_and_v1_only_packages_are_dropped_and_reported(self):
         out, notes = self.derive([AUTO, "opencode-usage-total@0.3.0", "@fro.bot/systematic@3.27.2"])
-        self.assertEqual(out, ["@fro.bot/systematic@~3.27.2"])
+        self.assertEqual(out, ["@fro.bot/systematic@3.27.2"])
         self.assertEqual(len(notes), 2)
 
     def test_an_unknown_local_path_or_unversioned_spec_needs_a_decision(self):
@@ -134,7 +134,7 @@ class PluginList(unittest.TestCase):
 
     def test_order_is_preserved(self):
         out, _ = self.derive(["b@1.0.0", "a@2.0.0"])
-        self.assertEqual(out, ["b@~1.0.0", "a@~2.0.0"])
+        self.assertEqual(out, ["b@1.0.0", "a@2.0.0"])
 
 
 class Checks(unittest.TestCase):
@@ -265,8 +265,9 @@ class RealConfig(unittest.TestCase):
     def test_the_plugin_list_is_v2_shaped(self):
         plugins = json.loads((self.out / "opencode.json").read_text())["plugins"]
         self.assertTrue(all("auto-update" not in p and "usage-total" not in p for p in plugins))
-        self.assertTrue(any(p.startswith("@fro.bot/systematic@~") for p in plugins))
+        self.assertTrue(any(p.startswith("@fro.bot/systematic@") for p in plugins))
         self.assertTrue(any(p.endswith("opencode-rate-limit-fallback-mapped") for p in plugins))
+        self.assertFalse([p for p in plugins if "@~" in p], "no derived plugin may carry a range")
 
     def test_the_root_has_the_files_v2_reads_and_not_the_ones_it_ignores(self):
         names = {p.relative_to(self.out).as_posix() for p in self.out.rglob("*") if p.is_file()}
@@ -657,33 +658,20 @@ class V2AstraAliases(unittest.TestCase):
         self.assertIn("/" + self.m.ASTRA_REVIEW_ACTOR + "/", ts)
 
 
-class V2PluginVersions(unittest.TestCase):
-    """V2 can run a newer plugin than the shared source pins, so V1 (the rollback path) is untouched."""
+class ExactPins(unittest.TestCase):
+    """V2 must never carry a range: OpenCode refreshes every range by itself, outside the guarded timer."""
 
     def setUp(self):
         self.m = load()
 
-    def test_v2_runs_aft_0660_while_v1_keeps_the_shared_pin(self):
-        # 0.66.0 checked 2026-11-18 under nono with the V2 profile (isolated test); 0.63.5 remains the rollback.
-        self.assertEqual(self.m.V2_PLUGIN_VERSIONS, {"@cortexkit/aft-opencode": "0.66.0"})
-        out, notes = self.m.derive_plugins(["@cortexkit/aft-opencode@0.62.0", "@fro.bot/systematic@3.27.2"])
-        self.assertEqual(out, ["@cortexkit/aft-opencode@~0.66.0", "@fro.bot/systematic@~3.27.2"])
-        self.assertTrue(any("aft-opencode: V2 runs 0.66.0" in n and "0.62.0 for V1" in n for n in notes))
+    def test_a_registry_pin_passes_through_exact(self):
+        out, notes = self.m.derive_plugins(["@cortexkit/aft-opencode@0.66.0", "@fro.bot/systematic@3.27.2"])
+        self.assertEqual(out, ["@cortexkit/aft-opencode@0.66.0", "@fro.bot/systematic@3.27.2"])
+        self.assertEqual(notes, [])
 
-    def test_an_override_still_moves_v2_ahead_of_the_shared_pin_on_v2_only(self):
-        self.m.V2_PLUGIN_VERSIONS = {"@cortexkit/aft-opencode": "0.63.4"}
-        out, notes = self.m.derive_plugins(["@cortexkit/aft-opencode@0.62.0", "@fro.bot/systematic@3.27.2"])
-        self.assertEqual(out, ["@cortexkit/aft-opencode@~0.63.4", "@fro.bot/systematic@~3.27.2"])
-        self.assertTrue(any("aft-opencode: V2 runs 0.63.4" in n and "0.62.0 for V1" in n for n in notes))
-
-    def test_a_source_pin_already_at_the_override_adds_no_note(self):
-        self.m.V2_PLUGIN_VERSIONS = {"@cortexkit/aft-opencode": "0.63.4"}
-        out, notes = self.m.derive_plugins(["@cortexkit/aft-opencode@0.63.4"])
-        self.assertEqual((out, notes), (["@cortexkit/aft-opencode@~0.63.4"], []))
-
-    def test_the_shared_v1_source_still_pins_the_old_aft(self):
+    def test_the_source_pins_aft_0660_exactly(self):
         source = json.loads((REPO / "global-config" / "opencode.json").read_text())
-        self.assertIn("@cortexkit/aft-opencode@0.62.0", source["plugin"])  # V1 rollback keeps the version it was proven with
+        self.assertIn("@cortexkit/aft-opencode@0.66.0", source["plugin"])
 
 
 class V2GrepPolicy(unittest.TestCase):
@@ -1187,7 +1175,7 @@ class Apply(unittest.TestCase):
 
     def test_apply_writes_backs_up_differences_and_never_deletes(self):
         self.run_script("--target", str(self.target), "--apply")
-        self.assertEqual(json.loads((self.target / "opencode.json").read_text())["plugins"], ["a@~1.0.0"])
+        self.assertEqual(json.loads((self.target / "opencode.json").read_text())["plugins"], ["a@1.0.0"])
         (self.target / "opencode.json").write_text("edited")
         (self.target / "extra.txt").write_text("keep me")
         self.run_script("--target", str(self.target), "--apply")
@@ -1866,11 +1854,12 @@ class MainModeDescriptorPublish(unittest.TestCase):
         self.assertEqual(list(target.glob("**/*.bak-*")), [])  # and no backup
         self.assertEqual(list(target.glob("**/.derive-v2-*")), [])  # and no scratch left
 
-    # Captured on `fbdabae` (before this unit changed a byte) with HOME=/home/pinned-t10.
+    # Captured on `53089a0`; Q179 U4a re-captured `opencode.json` because the derived plugin entry became an exact
+    # `a@1.0.0` pin instead of `a@~1.0.0`. Re-capture on any later change to the derived bytes.
     T10_FILES = {
         "AGENTS.md": (0o644, "a54ff182c7e8acf56acfd6e4b9c3ff41e2c41a31c9b211b2deb9df75d9a478f9"),
         "cli.json": (0o644, "e18b61096c71742bbc364689cb42b67e64d9b9c725980d3d8f794f178e39ff02"),
-        "opencode.json": (0o644, "8491db0c6da6ffaabff85f74e75f36cd6c95d6a633b5a497449f53eda487b13c"),
+        "opencode.json": (0o644, "9f02df9f46d998bae174bdf7bf00a859dfcc03bdeee597d2401d47b476c76b24"),
         "rate-limit-fallback.json": (0o644, "00904b78376429d1814a30329f191fb1eb99e9644258bd749ba8fe14a5df7100"),
         "skills/chained-pr/SKILL.md": (0o644, "327ebb7eedb7eff4d29972da8c0eb93ca6a237002e7258530e26d46fc897da22"),
         "skills/work-unit-commits/SKILL.md": (0o644, "f666fd7c765a56f139fefd64efcaa94974c6a48c345b896029891d61d7a02e20"),
@@ -4493,7 +4482,7 @@ PINNED_SOURCE_CONFIG = {
 PINNED_MAIN_OUTPUT = """\
 {
   "plugins": [
-    "a@~1.0.0"
+    "a@1.0.0"
   ],
   "permission": {
     "read": {

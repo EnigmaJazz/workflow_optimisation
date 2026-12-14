@@ -10,7 +10,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 ADAPTER = REPO / "verify/checkers/v2-runtime-config.py"
-GOOD = {"plugins": ["@cortexkit/opencode-magic-context@~0.49.34", "file:///plugins/opencode-rate-limit-fallback-mapped/index.ts"], "permission": {"grep": "deny"}, "agent": {"gentle-orchestrator": {"permission": {"grep": "allow"}}}, "mcp": {"github_ro": {}}, "tools": {"github_ro_*": False}}
+GOOD = {"plugins": ["@cortexkit/opencode-magic-context@0.49.34", "file:///plugins/opencode-rate-limit-fallback-mapped/index.ts"], "permission": {"grep": "deny"}, "agent": {"gentle-orchestrator": {"permission": {"grep": "allow"}}}, "mcp": {"github_ro": {}}, "tools": {"github_ro_*": False}}
 
 class RuntimeConfigValidation(unittest.TestCase):
     def run_adapter(self, config):
@@ -25,8 +25,8 @@ class RuntimeConfigValidation(unittest.TestCase):
         self.assertEqual(result.stdout, "")
         self.assertIn("V2 runtime invariants passed", result.stderr)
 
-    def test_magic_plugin_requires_scoped_pin(self):
-        for ref in ("opencode-magic-context@~1.2.3", "@foreign/opencode-magic-context@~1.2.3"):
+    def test_magic_plugin_requires_scoped_exact_pin(self):
+        for ref in ("opencode-magic-context@1.2.3", "@foreign/opencode-magic-context@1.2.3", "@cortexkit/opencode-magic-context@~1.2.3"):
             config = json.loads(json.dumps(GOOD)); config["plugins"][0] = ref
             result = self.run_adapter(config)
             self.assertEqual(result.returncode, 1); self.assertIn("V2_RUNTIME_CONFIG_INVALID:", result.stderr)

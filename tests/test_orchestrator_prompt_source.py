@@ -56,7 +56,8 @@ CURRENT_PROMPT_SHA256 = "e257fd150b774ae78733476136a5518c61a2084d11debdb22d20283
 # Q178 O3 moved asi-review-risk to opencode-go/minimax-m4 (no variant) and added the minimax-m4 model entry.
 # Q178 Gate 14 added the two q178-relay-owner read denies to the top-level read map.
 # Q179 U1 added top-level "autoupdate": false and "automations": false.
-NONPROMPT_CONFIG_SHA256 = "d28f453a5e7536691c3947e3d81d3621f796cfbd31ff5a5b90cd75801b43af20"
+# Q179 U4a set the AFT source pin to 0.66.0 so every derived pin stays exact.
+NONPROMPT_CONFIG_SHA256 = "721c93fba387f00d23d3ef563c87c2ad98d069e535a2768be8f23d1532e25b88"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",

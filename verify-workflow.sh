@@ -124,7 +124,7 @@ VERIFY_MODULES=(
   "checkers/v2-expected-versions.json cf74fe0858dffda646a2852b5640dcf2c56e1c1ce00dff731ea9943d61e65a1f"
   "checkers/v2-github-mcp-check.py fa24359ddfcf24c21d52f4cfc2948a5813167116fb2574cc98b82f2edce9d386"
   "checkers/v2-plugin-resolve.py 5792db1b5ddf8b3bc72f03546d2046946a6b3a6404843aafa52d2e51cd4a0bbd"
-  "checkers/v2-runtime-config.py e9d3d26c388d2b4533db3c89b3dddfc9cdc89c9b3f3483abc61b178a5189ed6d"
+  "checkers/v2-runtime-config.py 8756fc5aca544acbd8d262845e3ae83fa2dbe5f8fc8f5bbca96342477cae6c60"
   "checkers/v2-sandbox-plugins-check.py a26e2b97a6fcc668a2aa2f457877542ec780eb304380082c7634a1adafd6e3bd"
   "checkers/v2-version-drift.py 5bb995db1570bbf753a33bc8e32b95124153ba25275bb020f88fb33ae1ab3d48"
 )

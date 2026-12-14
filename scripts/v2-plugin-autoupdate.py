@@ -71,13 +71,57 @@ def parse_check(text):
     return out
 
 
+def _strip_jsonc(text):
+    """-> `text` with `//` and `/* */` comments and trailing commas removed, every string left byte-identical."""
+    out, index, length, in_string = [], 0, len(text), False
+    while index < length:
+        char = text[index]
+        if in_string:
+            out.append(char)
+            if char == "\\" and index + 1 < length:
+                out.append(text[index + 1])
+                index += 2
+                continue
+            if char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == '"':
+            in_string = True
+            out.append(char)
+            index += 1
+            continue
+        if text.startswith("//", index):
+            end = text.find("\n", index)
+            index = length if end == -1 else end
+            continue
+        if text.startswith("/*", index):
+            end = text.find("*/", index + 2)
+            index = length if end == -1 else end + 2
+            continue
+        if char == ",":
+            look = index + 1
+            while look < length and text[look] in " \t\r\n":
+                look += 1
+            if look < length and text[look] in "}]":
+                index += 1
+                continue
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
 def read_specs(config_path):
-    """The package specs in a JSON/JSONC config (`plugins` or `plugin`; string or {package: ...} entries)."""
+    """The package specs in a JSON/JSONC config (`plugins` or `plugin`; string or {package: ...} entries).
+
+    Plain JSON is parsed as-is, so nothing inside a string is ever rewritten. Only a failed parse falls back to JSONC: a
+    regex over the whole text cannot tell a comment from a glob inside a string, and `/*.key` in a permissions map deleted
+    the rest of the string (the "Expecting ',' delimiter" refusal that stopped every timer run from 11/12)."""
     text = Path(config_path).read_text(encoding="utf-8")
-    text = re.sub(r"^\s*//.*$", "", text, flags=re.M)
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    text = re.sub(r",(\s*[}\]])", r"\1", text)
-    data = json.loads(text)
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        data = json.loads(_strip_jsonc(text))
     specs = []
     for key in ("plugins", "plugin"):
         for entry in data.get(key) or []:

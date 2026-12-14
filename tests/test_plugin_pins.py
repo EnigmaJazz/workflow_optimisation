@@ -50,7 +50,10 @@ class PinTests(unittest.TestCase):
         # Systematic and Magic Context are updated by the guarded update flow (plugin_pins.py), so only the exact-pin shape is asserted.
         for name in ("@fro.bot/systematic", "@cortexkit/opencode-magic-context"):
             self.assertRegex(s[name], r"^\d+\.\d+\.\d+$", name)
-        self.assertEqual(s["@cortexkit/aft-opencode"], "0.62.0")
+        self.assertEqual(s["@cortexkit/aft-opencode"], "0.66.0")
+
+    def test_every_registry_entry_is_an_exact_pin(self):
+        self.assertEqual(registry_unpinned(self.server), [])
 
     def test_systematic_config_has_no_workflow_guard(self):
         text = (CONFIG / "systematic.jsonc").read_text()

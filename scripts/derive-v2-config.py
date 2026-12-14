@@ -5,8 +5,9 @@
   derive-v2-config.py --source global-config --sandbox-repo ... --target ~/.local/share/opencode-v2/config/opencode [--apply]
 
 global-config/ stays the single source of truth. The V2 root differs only where V2 requires it:
-  * `plugin` becomes `plugins`; registry pins become `~x.y.z` patch ranges (the guarded auto-update job moves them);
-    the rate-limit fork becomes a DIRECTORY entry (V2 does not load a single-file path) pointing at a copy under
+  * `plugin` becomes `plugins`; registry pins stay EXACT (`name@x.y.z`). OpenCode 2.5.1 refreshes every `~`/`^`/`@latest`
+    spec by itself, outside the guarded timer, so a range would bypass it; only the maintenance sessions move a pin. The
+    rate-limit fork becomes a DIRECTORY entry (V2 does not load a single-file path) pointing at a copy under
     <root>/vendor/; the auto-update fork and V1-only packages are dropped and reported; anything else needs a decision.
   * tui.json is not carried over (V2 reads cli.json; tui.jsonc is never migrated).
 Permissions are NOT rewritten: the V1 policy denies the sandbox and host tools globally and grants them per agent, and the
@@ -85,13 +86,10 @@ class DeriveError(Exception):
     pass
 
 
-# Plugin versions that V2 runs ahead of the shared (V1-compatible) source pin, so V1 stays untouched as the rollback path.
-# V2 may run a newer plugin than the shared source pins (V1, the rollback path, keeps the source pin). AFT 0.63.x is needed on OpenCode
-# 2.2.1+ (0.62.0 registers no tools there: 'a.ref', cortexkit/aft#1141; fixed upstream, so scripts/patch-aft-v2-schema.py is not needed).
-# 0.63.4 could not start inside the V2 nono profile (its storage lease opened "/", docs/upstream/aft-storage-lease-root-open.md);
-# 0.63.5 fixes that (cortexkit/aft#1245) and starts under the profile (checked 2026-11-01; 0.63.4 fails the same probe).
-# 0.66.0 checked 2026-11-18 under nono with a copy of the V2 profile (aft_outline, aft_inspect outside the project); 0.64 rebuilds the index store and 0.66 the call graph once; per the release notes (untested) the pre-0.64 index folders stay until `aft cache prune-legacy`, so a rollback to 0.63.5 reuses them (docs/upgrades/opencode-v2-operations.md rollback row).
-V2_PLUGIN_VERSIONS = {"@cortexkit/aft-opencode": "0.66.0"}
+# V2 carries the SAME exact pin as the shared source; there is no override table. OpenCode 2.5.1 applies updates by itself to
+# every `~`/`^`/`@latest` spec, outside the guarded timer, so the pins are exact everywhere and only the maintenance sessions
+# move them. AFT 0.66.0 was checked under nono with a copy of the V2 profile on 2026-11-18; 0.63.5 remains the rollback
+# (docs/upgrades/opencode-v2-operations.md).
 
 # Reviewer projection (Q178): a separate config root carrying ONLY the six provider-materialized review identities.
 # The path the reviewer service is expected to read; the runtime honours either the tilde or the absolute form, unverified (R5).
@@ -269,10 +267,7 @@ def derive_plugins(plugins, fork_dir=None, fork_ref=None):
             m = EXACT.match(spec)
             if not m:
                 raise DeriveError(f"plugin entry needs a decision (not an exact registry pin, the fork or a known drop): {spec}")
-            version = V2_PLUGIN_VERSIONS.get(m.group("name"), m.group("version"))
-            if version != m.group("version"):
-                notes.append(f"{m.group('name')}: V2 runs {version} (the shared source pins {m.group('version')} for V1)")
-            out.append(f"{m.group('name')}@~{version}")
+            out.append(f"{m.group('name')}@{m.group('version')}")
     return out, notes
 
 

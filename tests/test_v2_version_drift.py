@@ -119,17 +119,17 @@ class DriftChecker(unittest.TestCase):
         self.assertEqual(rc, 2, out)
         self.assertIn("npm @scope/pkg: unreadable (unsupported version '^1.2.3')", out)
 
-    def test_derive_produced_aft_base_is_drift(self):
+    def test_derive_produced_exact_aft_pin_is_clean_against_exact_live(self):
         spec = importlib.util.spec_from_file_location("derive_v2_config", REPO / "scripts" / "derive-v2-config.py")
         derive = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(derive)
-        live_plugins, _ = derive.derive_plugins(["@cortexkit/aft-opencode@0.62.0"])
-        self.assertEqual(live_plugins, ["@cortexkit/aft-opencode@~0.66.0"])
-        write_config(self.source, "plugin", ["@cortexkit/aft-opencode@0.62.0"])
+        live_plugins, _ = derive.derive_plugins(["@cortexkit/aft-opencode@0.66.0"])
+        self.assertEqual(live_plugins, ["@cortexkit/aft-opencode@0.66.0"])
+        write_config(self.source, "plugin", ["@cortexkit/aft-opencode@0.66.0"])
         write_config(self.live, "plugins", live_plugins)
         rc, out = self.run_checker()
-        self.assertEqual(rc, 1, out)
-        self.assertIn("@cortexkit/aft-opencode: source 0.62.0, live 0.66.0: drift", out)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("@cortexkit/aft-opencode: source 0.66.0, live 0.66.0: clean", out)
 
     def test_checker_writes_nothing(self):
         watched = (self.source, self.live, self.expected, self.cache)
