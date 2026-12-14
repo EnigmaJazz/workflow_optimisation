@@ -2,8 +2,8 @@
 
 - Trigger: Q179 setup (first session). Lead: tracker Tier 2. Sandbox Tier 2 (`orca-a3`) gave the supervisor and
   timer evidence on 13/12/26.
-- Status: OPEN. The version and pin work is done. The Q178 probes and the native-review smoke check are not run yet
-  (step 6 of `docs/maintenance/checklist.md`).
+- Status: OPEN for items 2 to 4 below. The version and pin work is done. The native-review smoke check passed on
+  14/12/26. The Q178 probes were not needed (step 6 of `docs/maintenance/checklist.md`).
 
 | Component | Before | Proposed | Resolved (live, 14/12 00:26) | Notes |
 |---|---|---|---|---|
@@ -52,7 +52,21 @@ AFT 0.63.5 is the earlier tested V2 rollback (`docs/upgrades/opencode-v2-operati
 ## Remaining holds and open items
 
 1. Native-review smoke check: owner 14/12/26 "Yes" to one native review of `49016f3` (U4a) after 10:00 UTC as the smoke
-   check, including its review start. Result: pending.
+   check, including its review start. Result (14/12/26 10:10 to 10:20 UTC): PASS. Lineage `review-155d5bf9cd7a36e5`,
+   candidate `53089a0..49016f3` committed-only, worktree `q73-review` (branch `review/q179-u4a`), fresh master
+   `term_b3cab956`. Risk tier high; 14 files, 275 lines. Four lenses ran: risk 1, resilience 3, readability 0,
+   reliability 0. Verdict approved, acknowledged (`target_already_acknowledged`). No refusal code, no correction.
+   Advisory findings (non-blocking):
+   - R1-001 WARNING `scripts/v2-plugin-autoupdate.py:106`: the comma lookahead skips only whitespace. A block comment
+     between a trailing comma and `]` or `}` leaves the comma, so the fallback parse fails. The baseline accepted it.
+   - R4-rollback-split-removed WARNING `scripts/derive-v2-config.py:89-92`: the V1/V2 version split is gone. V1 rollback
+     gets AFT 0.66.0, not verified on V1. The written rollback procedure cites the deleted `V2_PLUGIN_VERSIONS`
+     (see items 2 and 3).
+   - R4-verifier-red-until-derive-apply WARNING `verify/checkers/v2-runtime-config.py:31`: a live config derived before
+     U4a fails the exact-pin check until derive `--apply` and a restart. Already done on 14/12 00:25.
+   - R4-exact-pins-timer-report-only SUGGESTION `scripts/derive-v2-config.py:270`: registry fixes now arrive only
+     through maintenance sessions. This is the owner decision of 13/12/26 and the checklist cadence.
+   Limit: the master could not read the canonical `WORKFLOW.md` (EACCES). The review is read-only, so it continued.
    Q178 probes: not needed this session (no core version change; owner 14/12/26 "Yes").
 2. V1 rollback path now gets AFT 0.66.0 from the shared source. Not tested on V1 (V1 service inactive).
 3. Stale docs: `docs/upgrades/opencode-v2-operations.md` (lines 63, 114, 312, 319, 344, 373, 377, 409, 428) and
