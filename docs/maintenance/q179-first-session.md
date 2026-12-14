@@ -51,7 +51,9 @@ AFT 0.63.5 is the earlier tested V2 rollback (`docs/upgrades/opencode-v2-operati
 
 ## Remaining holds and open items
 
-1. Q178 probes and a native-review smoke check on a small authorized candidate. Consent is the owner's.
+1. Native-review smoke check: owner 14/12/26 "Yes" to one native review of `49016f3` (U4a) after 10:00 UTC as the smoke
+   check, including its review start. Result: pending.
+   Q178 probes: not needed this session (no core version change; owner 14/12/26 "Yes").
 2. V1 rollback path now gets AFT 0.66.0 from the shared source. Not tested on V1 (V1 service inactive).
 3. Stale docs: `docs/upgrades/opencode-v2-operations.md` (lines 63, 114, 312, 319, 344, 373, 377, 409, 428) and
    `docs/upgrades/opencode-v2-cutover.md:39` still describe `~` ranges and `V2_PLUGIN_VERSIONS`.
