@@ -84,6 +84,25 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
     content belongs to a queue item. A brief, "proceed", a required review or advisor acceptance
     never supplies consent.
 
+## Default plan route (D44, owner 15/12/26)
+
+Use this route for every non-trivial change. Claude quota is the scarce pool, so keep Claude work small.
+
+1. **Brief.** Write one short brief: outcome, repository, base commit, constraints, Risk class and the
+   `Threat model:` line (D41). Do not write your own full plan.
+2. **Two drafts in parallel.**
+   - OpenCode: re-prompt the repository's retained master with `scripts/dispatch-worker.sh --terminal`. Tell it
+     to write a plan only, with no code change. If it is peak hours, dispatch it at the next off-peak start.
+   - Antigravity Gemini: a D42 draft ("Tier 3 draft (D42)" below).
+3. **Judge.** Run `usage_ledger.py route --task advise --json`. If `antigravity-claude` is ranked, dispatch it as
+   in "Advice on Antigravity (Q189)" with both drafts and one question: choose or merge, with reasons. If not,
+   use a Claude Code Opus subagent with a fresh brief that holds only the two drafts and the brief. Tier 2 reads
+   the verdict and checks it against the brief. Advice is evidence, not approval.
+4. **Spec.** Send the judged plan to Codex (Tier 4) for the spec, as before (D1, D43, effort table below).
+5. **Build and review.** The OpenCode master implements from the spec. Codex reviews the diff by risk.
+
+If only one draft arrives in time, the judge still checks it against the brief before the Codex spec.
+
 ## Tier 3 draft (D42)
 
 Threat model: accidental breach of Antigravity terms section 6 (a)-(c), a Tier 3 worker that writes in a

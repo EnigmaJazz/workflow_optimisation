@@ -145,6 +145,13 @@ The queue with statuses and prerequisites is `docs/TODO.md`. Its Phases block is
   per artifact (review and delta recheck); further rounds need the owner. Codex plan review only for the
   initial plan (D1). Cause: Q178 3b needed 10 plan and 4+ diff rounds, almost all proof gaps after plan r6.
   Rules in `roles/tier-2.md` and `roles/tier-4.md`.
+- **D44 (owner, 15/12/26): parallel plan drafts, judged, then Codex spec.** Claude quota was over 90 % used by
+  Tuesday while Antigravity was almost unused. Default for a non-trivial change: an OpenCode master (DeepSeek,
+  off-peak only) and Antigravity Gemini (D42) write two independent plans in parallel. A judge chooses or merges
+  them: Antigravity Opus while its small quota lasts, otherwise a Claude Code Opus subagent with a fresh,
+  focused brief. Tier 2 does not judge in its own long session. Codex (Tier 4) then writes the spec and keeps
+  its review role unchanged (D1, D43). Goal: less Claude use, more Antigravity and OpenCode use. Rules in
+  `roles/tier-2.md` "Default plan route (D44)".
 - **Owner decision (2026-10-07) — session writing model: cloud.** This project uses
   `gentle-ai-worker` (`deepseek-v4.1-flash`); a PM unit may rely on this explicit decision without
   inferring it. The local option, `gentle-ai-worker-local` (`kinver/professional`), exists but was
