@@ -1213,6 +1213,8 @@ Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q1
 - **Goal:** each development project (workflow repo, sandbox broker repo, OpenCode Go proxy, others) has a Todoist project that the owner and the agents both use for milestones, with deadlines where relevant.
 - **Facts (18/12/26):** Todoist project `Computer` (`6j2P3hF6v323WMvP`) has no sub-projects. `Projects` is a section of it (`6j2P3qvrqr9JwWwP`), and a section cannot hold projects. Agents reach Todoist through the `td` CLI (authenticated on this host). Open task "Connect todist to tier 1 agent" is related.
 - **Plan questions:** (1) layout: sub-projects of `Computer`, or a new `Projects` parent project under `Computer`; (2) which tiers write (Tier 1, Tier 2, masters have no shell); (3) what is a milestone versus a `docs/TODO.md` queue item, so the two do not drift; (4) whether `tracker_drift.py` also checks Todoist.
+- **Owner 18/12/26, verbatim:** "the todoist layout needs to allow for new projects to be added. Maintenance of the todoist projects are likely the role of the proj3ct specific tier 2 agent"
+- **Decided (owner 18/12/26):** the layout lets a new project be added without a change to the others; the Tier 2 session of each project maintains its Todoist project. Q179 docs fix, Q182 U3 review split and Q191 run in parallel.
 - **Threat model:** to be set at plan time (D41). Risk: low (owner productivity data, no code path). Route: lean.
 - **Prerequisites:** none.
 
