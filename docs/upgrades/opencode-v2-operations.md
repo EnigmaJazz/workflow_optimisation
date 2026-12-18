@@ -59,8 +59,8 @@ where the repair step is `derive --apply` instead of the verifier mirror and V1 
 disagree with this runbook, this runbook governs.
 
 What `derive` rewrites rather than copies is recorded in its docstring
-(`scripts/derive-v2-config.py:7-19`): `plugin` becomes `plugins`; exact registry pins become
-`~x.y.z` patch ranges; the rate-limit fork becomes a directory entry pointing at a copy under
+(`scripts/derive-v2-config.py:7-19`): `plugin` becomes `plugins`; registry pins stay exact as `name@x.y.z`.
+V1 and V2 share one source version; there is no V2 override table. The rate-limit fork becomes a directory entry pointing at a copy under
 `<root>/vendor/`; the auto-update and `opencode-usage-total` packages are dropped; `tui.json` is not
 carried (V2 reads `cli.json`); V2's dead config keys are dropped; permissions are not rewritten but
 **every sandbox tool needs an explicit rule**, and a tool registered in the sandbox repo without one
@@ -99,7 +99,7 @@ Pick the row, run the sequence, restart only when the row says so.
 | Verifier modules or `verify-workflow.sh` | `verify/`, `verify-workflow.sh` | [`verifier_manifest.py update`](#digest-pin-after-verifier-edits) → review → commit → `derive --apply` | yes | `verifier_manifest.py check`; preflight |
 | systemd unit or GitHub drop-in | `changesets/opencode-v2-units/` | `changeset.py apply` → `systemctl --user daemon-reload` | yes, if the unit changed | preflight "unit files" is PASS |
 | AFT backport | installed plugin cache (outside git) | [`patch-aft-v2-schema.py`](#the-aft-constraint) | yes | `--check`; preflight "tool registration" |
-| Guarded plugin auto-update timer | `docs/systemd/v2-plugin-autoupdate.{service,timer}.template` | owner installs and enables; no repo script installs it | timer owns its restarts | preflight checkout/branch/commit report; `systemctl --user list-timers`; the JSONL log |
+| Plugin update-report timer | `docs/systemd/v2-plugin-autoupdate.{service,timer}.template` | owner installs and enables; no repo script installs it | no restart (report only) | preflight checkout/branch/commit report; `systemctl --user list-timers`; the JSONL log |
 | Sandbox-repo S17 paths (`nono/profile/**`, `scripts/**`, `opencode/plugins/**` in `~/agent-sandbox-integration`) | that repository | owner only; proposals go in `docs/proposals-*.patch` | owner's call | owner |
 
 Two rows are cross-repo and easy to get wrong:
@@ -110,8 +110,8 @@ Two rows are cross-repo and easy to get wrong:
   (`scripts/derive-v2-config.py:138-156`). V2 silently allows a tool that has no rule.
 - A **new plugin entry** that is neither an exact registry pin, the rate-limit fork, nor a known drop
   makes `derive` refuse with "plugin entry needs a decision"
-  (`scripts/derive-v2-config.py:112-114`). Decide deliberately: pin exactly, and `derive` converts it
-  to `~x.y.z` for V2.
+  (`scripts/derive-v2-config.py:112-114`). Decide deliberately: pin exactly; `derive` keeps the exact
+  pin, and V1 and V2 share it.
 
 ## End-to-end procedure
 
@@ -293,8 +293,8 @@ for a future identity; any such identity has the same credential gap. Gate 13 pr
 
 ### Version pins (human-approved)
 
-`scripts/plugin_pins.py` consumes the auto-update plugin's proposals and edits the **canonical**
-source only — `global-config/opencode.json` and `global-config/tui.json`
+`scripts/plugin_pins.py` consumes the retired auto-update plugin's pending proposals and edits the
+**canonical** source only — `global-config/opencode.json`
 (`scripts/plugin_pins.py:1-11`, `:20`). It refuses to overwrite a pin that no longer matches the
 proposal's base (`stale`), a name listed twice, a non-plain version, and a verdict other than
 `propose` (`scripts/plugin_pins.py:79-108`).
@@ -309,22 +309,19 @@ Then the normal sequence: tests → native review → commit → `derive` dry ru
 (owner) → restart → verify. The `report` column "source differs from proposal base" is the `stale`
 condition you will hit first; it means something else moved the pin.
 
-A pin edit still has to survive `derive`'s plugin policy: exact pins become `~x.y.z` on V2, so V2
-follows a patch release inside that range only through the guarded job below; a `~` or `^` in the
-**source** is not a legal entry for `derive` at all (it expects an exact pin or a known drop).
+Exact pins stay exact on V2; `V2_PLUGIN_VERSIONS` is deleted from `scripts/derive-v2-config.py`, so
+V1 and V2 share one source version. A `~` or `^` in the source is not a legal `derive` entry (exact
+pin or known drop expected). Pins: AFT `0.66.0`, Magic Context `0.49.34`, Systematic `3.31.4`.
+OpenCode 2.5.1 follows a range spec and reloads it every 24 h; it does not follow an exact version.
 
 ### Guarded auto-update (V2 only)
 
-`scripts/v2-plugin-autoupdate.py` is the V2 replacement for the retired auto-update plugin (which
-`derive` drops). Only `~x.y.z` patch ranges are eligible; exact pins, `^`, `*`, `latest` and
-non-registry specs are reported as ineligible and left alone (`scripts/v2-plugin-autoupdate.py:46-51`).
-
-After `plugin update` it restarts the server, then **gates**: every plugin loaded before must load
-again, and a failed plugin shows as ID `-`. On a failed gate it pins each updated package back to its
-previous exact version with a timestamped config backup, restarts, and gates again
-(`scripts/v2-plugin-autoupdate.py:141-163`). Exit codes: 0 nothing to do or updated and gated,
-4 rolled back, 3 rollback failed the gate, 5 another run is active, 2 refused. Every step appends to
-`<state-dir>/autoupdate.jsonl`.
+`scripts/v2-plugin-autoupdate.py` reports plugin-pin eligibility; it does not install updates or
+restart the server (`scripts/v2-plugin-autoupdate.py:12-13,46-51`). Every pin is exact, so no entry
+is eligible, and the script and timer only report. Only a `~x.y.z` patch range would be eligible;
+`^`, `*`, `latest` and non-registry specs are reported as ineligible. Exit code 5 means another run
+holds the lock. Updates come only from an owner maintenance session every two weeks. Every step
+appends to `<state-dir>/autoupdate.jsonl`.
 
 The timer template runs daily at 04:30 with `Persistent=true` (`docs/systemd/v2-plugin-autoupdate.timer.template`). It runs from the dedicated `~/ai-workspace/workflow_optimisation-main` checkout, which tracks `main` only and is fast-forwarded by the deploy step. The job passes `--require-branch main` and exits 2 if the checkout is on another branch. `python3 scripts/opencode-v2-preflight.py` reports the checkout, branch and commit the timer would run;
 the service template passes `--config ~/.local/share/opencode-v2/config/opencode/opencode.json`,
@@ -339,11 +336,9 @@ python3 scripts/v2-plugin-autoupdate.py --opencode ~/.local/share/opencode-v2/pr
 
 Two consequences worth a line each:
 
-- A successful update touches only the package cache, so `derive` stays clean. A **rollback** writes
-  an exact pin into the derived root's `opencode.json`, which is drift from `global-config/`
-  (still `~x.y.z`). Re-run `derive --apply` to restore the shared pin, or approve the exact pin in
-  the source through `plugin_pins.py`.
-- A plugin-cache reinstall — including one this job performs — can discard the AFT backport. See
+- The timer edits neither `global-config/opencode.json` nor the derived root's `opencode.json`; both
+  keep the exact source pin.
+- A plugin-cache reinstall can discard the AFT backport. See
   [The AFT constraint](#the-aft-constraint).
 
 ### Digest pin after verifier edits
@@ -370,16 +365,16 @@ session does not show the V1 FAILED banner by default. Whether the live V2 launc
 
 ### The AFT constraint
 
-AFT is the one plugin with a V2-only version, set in `V2_PLUGIN_VERSIONS` (`scripts/derive-v2-config.py`):
+AFT uses one exact source pin. `V2_PLUGIN_VERSIONS` is deleted from `scripts/derive-v2-config.py`, so
+V1 and V2 share that pin. The shared source `global-config/opencode.json` pins
+`@cortexkit/aft-opencode@0.66.0` exactly.
 
-- The shared source (`global-config/opencode.json`, `global-config/tui.json`) pins
-  `@cortexkit/aft-opencode@0.62.0` exactly, because V1 (retired) was last proven with it.
-- `V2_PLUGIN_VERSIONS` maps AFT to **0.66.0**, so the derived V2 config carries `@cortexkit/aft-opencode@~0.66.0`
-  and `derive` prints a note saying V2 runs it. Being a `~x.y.z` range, it takes patch updates through
-  `v2-plugin-autoupdate.py` like the other plugins; a minor or major move is a deliberate edit of that map.
+- To roll back, set the previous exact pin in `global-config/opencode.json`, run `derive --apply`, and
+  restart `secure-opencode-v2.service`. Do not restore a `~` range.
+- Cached exact copies: AFT 0.62.0 and 0.66.0. AFT 0.63.5 is the earlier tested V2 rollback.
 - OpenCode 2.2.1+ rejected every 0.62.0 tool (cortexkit/aft#1141). 0.63.x carries the fix, so
   `scripts/patch-aft-v2-schema.py` is **no longer needed on V2** (it still refuses anything but 0.62.0 and is
-  kept only for a V2 rollback to 0.62.0).
+  kept only for a V2 rollback to 0.62.0; that patch route applies only to that rollback).
 - 0.63.4 could not start inside the V2 nono profile (storage lease opened `/`,
   `docs/upstream/aft-storage-lease-root-open.md`). 0.63.5 fixes that (cortexkit/aft#1245). Checked 2026-11-01:
   the 0.63.5 binary starts under `opencode-v2-secure.json`; the same probe on 0.63.4 fails with
@@ -405,8 +400,8 @@ proxy key or a token; when a probe needs it, read it from the systemd manager as
 |---|---|
 | A `derive --apply` made things worse | Each replaced file has a `.bak-<timestamp>` beside it in the derived root (`scripts/derive-v2-config.py:711-715`). Copy them back, then restart. Nothing was deleted. |
 | A unit file was applied by a set | `python3 scripts/changeset.py revert --journal <journal-root>/opencode-v2-units/<run>/journal.jsonl --journal-root backups/changesets --allow-root ~/.config/systemd/user`, newest journal first, then `systemctl --user daemon-reload`. A hand-edited unit is reported as `drift` and left alone. |
-| A plugin update broke the server | `v2-plugin-autoupdate.py` rolls itself back (exit 4) and pins the previous exact version. For a manual pin, `git revert` the pin commit (or approve a different version with `plugin_pins.py`), then `derive --apply` and restart. |
-| AFT 0.66.0 misbehaves on V2 | Set `V2_PLUGIN_VERSIONS` back to `{"@cortexkit/aft-opencode": "0.63.5"}`, `derive --apply`, restart. Per the AFT 0.64 release notes (not tested here), 0.64+ builds a new index store and leaves the pre-0.64 index folders in place, which 0.63.5 reuses, so do not run `aft cache prune-legacy` while 0.63.5 is the rollback. If 0.63.5 still refuses or fails on its index after rollback, remove its index folders so it rebuilds them. The 0.62.0 schema patch route applies only to a rollback to 0.62.0. |
+| A plugin update broke the server | The timer only reports; it does not install or roll back. Set the previous exact pin in `global-config/opencode.json` (or `git revert` the pin commit), then `derive --apply` and restart `secure-opencode-v2.service`. Do not restore a `~` range. |
+| AFT 0.66.0 misbehaves on V2 | Set the previous exact pin `@cortexkit/aft-opencode@0.63.5` in `global-config/opencode.json`, run `derive --apply`, and restart `secure-opencode-v2.service`. Do not restore a `~` range. Cached exact copies: AFT 0.62.0 and 0.66.0; 0.63.5 is the earlier tested V2 rollback. Per the AFT 0.64 release notes (not tested here), 0.64+ builds a new index store and leaves the pre-0.64 index folders in place, which 0.63.5 reuses, so do not run `aft cache prune-legacy` while 0.63.5 is the rollback. If 0.63.5 still refuses or fails on its index after rollback, remove its index folders so it rebuilds them. The 0.62.0 schema patch route applies only to a rollback to 0.62.0. |
 | The whole stack | V1 is retired; do not start it. In the checkout you derive from (`~/ai-workspace/workflow_optimisation-main`), `git revert` the commits that broke V2 (do not check out an older commit: the next deploy would bring them back), then `python3 scripts/derive-v2-config.py --source global-config --sandbox-repo ~/agent-sandbox-integration --target ~/.local/share/opencode-v2/config/opencode --apply`, `systemctl --user restart secure-opencode-v2.service`, and `WORKFLOW_VERIFY_OPENCODE_MAJOR=2 bash verify-workflow.sh < /dev/null` followed by `python3 scripts/opencode-v2-preflight.py --stack`. Before the derive and restart, check the selected revision's verifier pin (required): in that checkout, (a) read `VERIFY_SCRIPT` with `grep -m1 'const VERIFY_SCRIPT =' global-config/plugins/workflow-health-check.ts` and confirm that absolute path exists (`test -f <path>`); (b) confirm `sha256sum <path>` equals the `VERIFY_SCRIPT_SHA256` from `grep -m1 'const VERIFY_SCRIPT_SHA256' global-config/plugins/workflow-health-check.ts`; (c) check the runtime checkout, the directory `<dir>` that holds that `<path>` (not the derive checkout): run `python3 <dir>/scripts/verifier_manifest.py check`, which reads its own checkout, not the working directory, and must report the manifest current with the `verify/` modules beside `<path>`. From Q184 S2 U1 the path is `~/ai-workspace/workflow_optimisation-main/verify-workflow.sh`. Revisions before Q184 S2 U1 (for example `a88801f`) point at `~/ai-workspace/workflow_optimisation/verify-workflow.sh`, so that checkout must hold the same bytes before the restart, or the plugin refuses the verifier. Before changing the V2 CLI, record the exact `@opencode/cli` version from the verified working `~/.local/share/opencode-v2/prefix/package.json` in the deployment record outside the prefix; if CLI rollback is needed, use `npm install --prefix ~/.local/share/opencode-v2/prefix --save-exact --no-audit --no-fund @opencode/cli@<recorded-version>`, then restart V2 and rerun the checks above; if no known-good pin was recorded, stop and recover one from verified deployment evidence rather than guessing. |
 | Data | V1's `opencode.db` was only read by the swap and stayed the archive; after the cutover V2 writes its own copy under `~/.local/share/opencode-v2/data/opencode/`, so V1 does not see V2-era sessions. The database-level recovery commands belong to [`opencode-v2-cutover.md`](opencode-v2-cutover.md) ("Recovery"). |
 
@@ -425,9 +420,9 @@ so a rollback never involves a service switch between stacks.
 | Deploy | retired: no V1 deploy runs again | owner runs `derive --apply` → derived root, then restart |
 | Verifier role | retired: a V1 run refuses with `OPENCODE_V1_RETIRED` | reports drift, never repairs (`V2_CONFIG_ROOT_DRIFT`) |
 | Config key | `plugin` | `plugins` |
-| Plugin pins | exact | `~x.y.z` patch ranges |
+| Plugin pins | exact | exact (same source pin as V1) |
 | TUI config file | `tui.json` | `cli.json` (`tui.json` is not carried; `tui.jsonc` is never migrated) |
-| Auto-update | in-process plugin | retired on V2; `scripts/v2-plugin-autoupdate.py` + timer |
+| Auto-update | in-process plugin | retired on V2; `scripts/v2-plugin-autoupdate.py` + timer report only; updates come from maintenance sessions every two weeks |
 | Health check on start | plugin launches the verifier | only with `WORKFLOW_HEALTH_CHECK_V2=1` |
 | Permission rules | agent rule beats global | last matching rule wins (why `derive` rewrites grep and read policy) |
 | Restart | `systemctl --user restart secure-opencode.service` | `systemctl --user restart secure-opencode-v2.service` |
@@ -464,7 +459,7 @@ broker's own deployment.
 - `verify/checkers/v2-config-check.py` — read-only drift check the verifier runs in V2 mode.
 - `verify/50-section-0-recover.sh`, `verify/21-opencode-major.sh` — V2 mode branch and version detection.
 - `scripts/changeset.py`, `changesets/opencode-v2-units/changeset.json` — the unit set.
-- `scripts/plugin_pins.py`, `scripts/v2-plugin-autoupdate.py`, `docs/systemd/v2-plugin-autoupdate.*.template` — plugin updates.
+- `scripts/plugin_pins.py`, `scripts/v2-plugin-autoupdate.py`, `docs/systemd/v2-plugin-autoupdate.*.template` — plugin pins and update reports.
 - `scripts/verifier_manifest.py`, `global-config/plugins/workflow-health-check.ts` — digest pin.
 - `scripts/patch-aft-v2-schema.py`, `docs/upstream/aft-storage-lease-root-open.md` — the AFT constraint.
 - `scripts/opencode-v2-preflight.py`, `verify-workflow.sh`, `verify/` — verification.
