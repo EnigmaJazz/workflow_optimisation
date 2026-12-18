@@ -1208,7 +1208,7 @@ Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q1
 
 ### Q191. One Todoist project per development project for milestones and deadlines (owner, 18/12/26)
 
-- **Status:** QUEUED 18/12/26. Not started.
+- **Status:** DONE 18/12/26 for the workflow repo: Todoist `Computer > Projects` (`6jCJ4phQ7rHcG5Gm`) > `Workflow optimisation` (`6jCJ4pvMJ732rPwP`); rule in `roles/tier-2.md` "Todoist milestones (Q191)". Other projects: their Tier 2 creates theirs at next resume.
 - **Owner 18/12/26, verbatim:** "An item to queue in the wlrkflow is for each project to have a todist project in Computer/Projects to track ongoing development milestones in an easy way for user and agents as well as set deadlines for certain steps if relevant"
 - **Goal:** each development project (workflow repo, sandbox broker repo, OpenCode Go proxy, others) has a Todoist project that the owner and the agents both use for milestones, with deadlines where relevant.
 - **Facts (18/12/26):** Todoist project `Computer` (`6j2P3hF6v323WMvP`) has no sub-projects. `Projects` is a section of it (`6j2P3qvrqr9JwWwP`), and a section cannot hold projects. Agents reach Todoist through the `td` CLI (authenticated on this host). Open task "Connect todist to tier 1 agent" is related.
