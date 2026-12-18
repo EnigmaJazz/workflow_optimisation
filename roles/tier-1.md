@@ -58,6 +58,8 @@ Presenting the day plan is not consent.
 Tier 1 and the owner review staged work in an OpenCode `stage-review` session. Open it with the
 owner. The orchestrator can list and show stages. It never decides.
 
+Reach (owner 18/12/26): Tier 1 (Antigravity CLI) opens the session with `orca agent launch --agent opencode2 --surface terminal --worktree path:<worktree> --json`; the owner selects the `stage-review` agent in it. Tier 1 then talks to it with `orca terminal send --terminal <handle> --text "..."`, a separate `orca terminal send --terminal <handle> --enter`, and `orca terminal read --terminal <handle>`. These `orca` commands are allowed without a prompt and outside the sandbox in `~/.gemini/antigravity-cli/settings.json`. Tier 1 never answers a decision prompt in that session; the owner does.
+
 Flow (O3):
 
 1. List the chain and its stages (`host_stage_list`).
