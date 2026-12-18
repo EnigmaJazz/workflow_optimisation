@@ -2,7 +2,7 @@
 
 - Trigger: Q179 setup (first session). Lead: tracker Tier 2. Sandbox Tier 2 (`orca-a3`) gave the supervisor and
   timer evidence on 13/12/26.
-- Status: OPEN for items 2 to 4 below. The version and pin work is done. The native-review smoke check passed on
+- Status: CLOSED 18/12/26 (docs merged `eb0d873`). Earlier: OPEN for items 2 to 4 below. The version and pin work is done. The native-review smoke check passed on
   14/12/26. The Q178 probes were not needed (step 6 of `docs/maintenance/checklist.md`).
 
 | Component | Before | Proposed | Resolved (live, 14/12 00:26) | Notes |
