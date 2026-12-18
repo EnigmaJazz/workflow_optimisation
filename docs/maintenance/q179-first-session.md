@@ -71,4 +71,4 @@ AFT 0.63.5 is the earlier tested V2 rollback (`docs/upgrades/opencode-v2-operati
 2. V1 rollback path now gets AFT 0.66.0 from the shared source. Not tested on V1 (V1 service inactive).
 3. Stale docs: `docs/upgrades/opencode-v2-operations.md` (lines 63, 114, 312, 319, 344, 373, 377, 409, 428) and
    `docs/upgrades/opencode-v2-cutover.md:39` still describe `~` ranges and `V2_PLUGIN_VERSIONS`.
-4. Owner calendar reminder (every two weeks): not yet confirmed.
+4. Owner calendar reminder: DONE 18/12/26. Owner "Yes, on Fridays starting in 2 weeks". Todoist task `6jCJ3P43xhhRMV6w`, every other Friday from 01/01/27.
