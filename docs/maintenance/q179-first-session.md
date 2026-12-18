@@ -68,7 +68,7 @@ AFT 0.63.5 is the earlier tested V2 rollback (`docs/upgrades/opencode-v2-operati
      through maintenance sessions. This is the owner decision of 13/12/26 and the checklist cadence.
    Limit: the master could not read the canonical `WORKFLOW.md` (EACCES). The review is read-only, so it continued.
    Q178 probes: not needed this session (no core version change; owner 14/12/26 "Yes").
-2. V1 rollback path now gets AFT 0.66.0 from the shared source. Not tested on V1 (V1 service inactive).
-3. Stale docs: `docs/upgrades/opencode-v2-operations.md` (lines 63, 114, 312, 319, 344, 373, 377, 409, 428) and
+2. CLOSED 18/12/26: V1 removed by Q184. Was: V1 rollback path now gets AFT 0.66.0 from the shared source. Not tested on V1 (V1 service inactive).
+3. DONE 18/12/26 on `fix/q179-pin-docs` `04c5575` (lean verify PASS; `tests.test_verifier_v2_mode` OK); owner merges. Was: stale docs: `docs/upgrades/opencode-v2-operations.md` (lines 63, 114, 312, 319, 344, 373, 377, 409, 428) and
    `docs/upgrades/opencode-v2-cutover.md:39` still describe `~` ranges and `V2_PLUGIN_VERSIONS`.
 4. Owner calendar reminder: DONE 18/12/26. Owner "Yes, on Fridays starting in 2 weeks". Todoist task `6jCJ3P43xhhRMV6w`, every other Friday from 01/01/27.
