@@ -50,5 +50,11 @@ class SyncVersionDrift(unittest.TestCase):
         self.assertIn("GENTLE_AI_V4_SYNC_STATE_MISSING", out)
         self.assertIn("FINAL_FAIL=1", out)
 
+    def test_invalid_last_synced_at_still_fails(self):
+        state = json.dumps({"last_synced_at": "not-a-date", "installed_binary_version": "4.2.0"})
+        out = self.run_section(state).stdout
+        self.assertIn("GENTLE_AI_V4_SYNC_NOT_CONFIRMED", out)
+        self.assertIn("FINAL_FAIL=1", out)
+
 if __name__ == "__main__":
     unittest.main()
