@@ -1208,9 +1208,9 @@ Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q1
 
 ### Q192. Native review START refused: gentle-ai returns a tree as the base selector (18/12/26)
 
-- **Status:** QUEUED 18/12/26 (sandbox repo). Blocks the Q182 U3 split reviews.
+- **Status:** CAUSE PROVED 18/12/26 (sandbox Tier 2 orca-09): gentle-ai 5.3.0 returns the base tree when the input `--base-ref` is not a full 40-hex commit. The broker refused correctly. Workaround: pass the full commit id to STATUS, START and materialize. Optional broker hardening (refuse non-40-hex `baseRef` before the consent reserve) is proposed to the owner by the sandbox Tier 2.
 - **Facts:** Q182 U3 candidate `97f50e2..0f82f38` (worktree `q73-review`, branch `review/q182-u3-c1`). STATUS v9 returns lineage `review-d9dc8d39a643d727` and `next_transition --base-ref=49d854f1a1dc7615fbe0967ba424404d53226420`, which is the tree of `97f50e2`, not a commit. The broker check `broker/src/sdd-service.ts:1419-1427` (since `cb2ceb9b`, 05/12/26) resolves the provider `base-ref` token as `^{commit}`, so START is refused: with `baseRef` = the tree, "the review base ref cannot be resolved to a commit" (`:1166`); with `baseRef` = `97f50e2`, "the provider-negotiated base selector does not resolve to the staged baseline" (`:1426`). Same refusal in worktree `q182-u3-review`. gentle-ai 5.3.0 (installed 10/12) and the broker check were the same on 14/12, when the Q179 smoke review passed (fresh base).
-- **Hypothesis (unproved):** gentle-ai anchors the base by tree when a lineage already exists for that base (the 13/12 U3 attempt on `97f50e2..d0249f7` was refused `lens_context_budget_exceeded`).
+- **Hypothesis disproved:** lineage state is not the cause (a plain clone with no `.git/gentle-ai` shows the same result).
 - **Threat model:** in scope: a review that binds a base the owner did not approve. Out of scope: hostile actors. Risk: high (consent guard). Route: sandbox Tier 2.
 
 ### Q191. One Todoist project per development project for milestones and deadlines (owner, 18/12/26)
