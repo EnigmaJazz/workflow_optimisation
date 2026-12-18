@@ -93,6 +93,9 @@ Use this route for every non-trivial change. Claude quota is the scarce pool, so
 2. **Two drafts in parallel.**
    - OpenCode: re-prompt the repository's retained master with `scripts/dispatch-worker.sh --terminal`. Tell it
      to write a plan only, with no code change. If it is peak hours, dispatch it at the next off-peak start.
+     The brief names the plan path: the master writes it with `host_plan_write` to `odd/tasks/<change-id>-plan.md`
+     and keeps its open questions in the plan. `<change-id>` matches `^[a-z0-9][a-z0-9-]{0,63}$` (no slash). The
+     broker refuses a plan path in a subfolder (`PLAN_ROOT_PROTECTED`); `odd/mini/<name>.md` is the only other form.
    - Antigravity Gemini: a D42 draft ("Tier 3 draft (D42)" below).
 3. **Judge.** Run `usage_ledger.py route --task advise --json`. If `antigravity-claude` is ranked, dispatch it as
    in "Advice on Antigravity (Q189)" with both drafts and one question: choose or merge, with reasons. If not,
