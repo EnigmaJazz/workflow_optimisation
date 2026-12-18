@@ -40,6 +40,7 @@ Default route is lean (`roles/tier-2.md`).
 - **Queued behind Q178:** Q179 (version pinning), Q182 (lean as deployed default, needs evidence).
 - **V1 removal:** Q184 DONE 04/12/26 (S0-S4).
 - **Communication:** Q185 (STE and quiet reporting, after Q184 S1a U2 dispatch).
+- **Tracking:** Q191 (Todoist project per development project, owner 18/12/26).
 - **Planning:** Q186 (Antigravity through Orca as Tier 3 planner; U0 probe after 10:00 UTC 04/12/26).
 - **Q183 DONE 04/12/26** (`c64bf2c`). Q42 and Q126 closed 08/12/26.
 - **Triaged 28/11/26 (owner approved):** 29 items merged into Q182, 20 closed (advisor lane, finished
@@ -1204,6 +1205,16 @@ Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q1
 - **Source:** owner direction 2026-11-10: "we need a process of preventing revert if gentle ai is updated and synced, similar to the process for opencode workflow optimisation".
 - **Description:** (1) a change set of `block_replace` ops that moves the bulk of the `gentle-ai:orchestrator` and `gentle-ai:agent-routing` blocks into an on-demand user skill and leaves a short pointer in each block; (2) a drift check run after every gentle-ai sync and by the verifier: `changeset.py status` on every `claude-*` set; when gentle-ai restored the exact upstream bytes the set was written against, re-apply (compare-and-swap, safe); when upstream text changed (new gentle-ai version), report a conflict and never overwrite, so the trim is re-derived against the new text; (3) document `gentle-ai sync --agents opencode` for routine syncs so Claude files are not rewritten at all. gentle-ai 4.3.1 offers `--agents` but no per-block opt-out.
 - **Risk:** item 3 (contracts others consume: gentle-ai-managed blocks) and item 5 (delivery tooling). Codex review before merge.
+
+### Q191. One Todoist project per development project for milestones and deadlines (owner, 18/12/26)
+
+- **Status:** QUEUED 18/12/26. Not started.
+- **Owner 18/12/26, verbatim:** "An item to queue in the wlrkflow is for each project to have a todist project in Computer/Projects to track ongoing development milestones in an easy way for user and agents as well as set deadlines for certain steps if relevant"
+- **Goal:** each development project (workflow repo, sandbox broker repo, OpenCode Go proxy, others) has a Todoist project that the owner and the agents both use for milestones, with deadlines where relevant.
+- **Facts (18/12/26):** Todoist project `Computer` (`6j2P3hF6v323WMvP`) has no sub-projects. `Projects` is a section of it (`6j2P3qvrqr9JwWwP`), and a section cannot hold projects. Agents reach Todoist through the `td` CLI (authenticated on this host). Open task "Connect todist to tier 1 agent" is related.
+- **Plan questions:** (1) layout: sub-projects of `Computer`, or a new `Projects` parent project under `Computer`; (2) which tiers write (Tier 1, Tier 2, masters have no shell); (3) what is a milestone versus a `docs/TODO.md` queue item, so the two do not drift; (4) whether `tracker_drift.py` also checks Todoist.
+- **Threat model:** to be set at plan time (D41). Risk: low (owner productivity data, no code path). Route: lean.
+- **Prerequisites:** none.
 
 ### Q190. Reviewer re-derive accepts the installer-owned entries in the reviewer config root (orca-cb, 10/12/26)
 - **Status:** DONE 11/12/26 (workflow main merge of fix/q190-reviewer-installer-entries; Codex APPROVE msg 1530).
