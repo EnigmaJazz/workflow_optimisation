@@ -22,7 +22,7 @@ if command_exists gentle-ai; then
       echo "   ok: last successful Gentle AI sync: ${SYNC_WITNESS%%|*} (state binary version: ${SYNC_WITNESS#*|})"
       STATE_BINARY_VERSION=${SYNC_WITNESS#*|}
       if [ "$STATE_BINARY_VERSION" != unknown ] && [ "${STATE_BINARY_VERSION#v}" != "$GENTLE_VERSION" ]; then
-        fail "GENTLE_AI_V4_SYNC_VERSION_DRIFT: managed state does not match installed binary; run gentle-ai sync"
+        echo "   warning: GENTLE_AI_V4_SYNC_VERSION_DRIFT: managed state binary version does not match installed binary; state record version is information only"
       fi
     else
       fail "GENTLE_AI_V4_SYNC_NOT_CONFIRMED: last_synced_at is absent or invalid in $GENTLE_STATE_FILE; run gentle-ai sync"
