@@ -18,7 +18,7 @@ FALLBACK = json.loads((REPO / "global-config" / "rate-limit-fallback.json").read
 AGENTS = CONFIG["agent"]
 
 SOL, LUNA = "openai/gpt-6.2-sol", "openai/gpt-6-luna"
-EVIDENCE_MODEL = "opencode-go/muse-spark-1.3-contributor"
+EVIDENCE_MODEL = "opencode-go/muse-ember-1.1"
 MUTATION = ("edit", "write", "bash", "sandbox_apply", "sandbox_copy_in", "sandbox_copy_out", "sandbox_discard", "sandbox_finish",
             "host_plan_write", "host_gate_verdict", "host_task_mark", "ctx_memory")
 

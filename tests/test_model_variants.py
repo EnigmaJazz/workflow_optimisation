@@ -124,7 +124,7 @@ class StagedValidator(unittest.TestCase):
     def test_unknown_names_are_refused_with_model_and_variant(self):
         cases = [("openai/gpt-6-luna", "ultra"), ("opencode-go/glm-5.3-flash", "medium"),
                  ("opencode-go/glm-5.3", "none"), ("opencode-go/minimax-m3.1-flash", "low"),
-                 ("opencode-go/deepseek-v4.1-flash", "max"), ("opencode-go/muse-spark-1.3-contributor", "low"),
+                 ("opencode-go/deepseek-v4.1-flash", "max"), ("opencode-go/muse-ember-1.1", "low"),
                  ("opencode-go/claude-haiku-5-5", "low"),
                  ("opencode-go/deepseek-v4.1-flash@worker", "none")]
         results = run_validator([{"model": m, "variant": n} for m, n in cases])

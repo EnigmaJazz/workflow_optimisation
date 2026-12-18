@@ -141,7 +141,7 @@ const SUPPORTED_VARIANT_TARGETS = Object.freeze({
   // Live seats from global-config/opencode.json; the variant listed is the one each seat sets.
   "opencode-go/hy4-flash": Object.freeze(["high"]),
   "opencode-go/qwen3.7-plus": Object.freeze(["high"]),
-  "opencode-go/muse-spark-1.3-contributor": Object.freeze(["high"]),
+  "opencode-go/muse-ember-1.1": Object.freeze(["high"]),
   "opencode-go/grok-4.7": Object.freeze(["high"]),
   "openai/gpt-6.2-sol": Object.freeze(["high"]),
   "google/gemini-4-neon": Object.freeze(["medium"]),

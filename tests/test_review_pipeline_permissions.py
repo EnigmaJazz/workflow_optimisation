@@ -146,7 +146,7 @@ const coverageCounts={2:0,3:0,4:0};
 const control=(group,check)=>{check();coverageCounts[group]+=1;};
 const leafAgents=__LEAF_AGENTS__;
 const familyPairs=[["gentle-ai-worker","gentle-ai-verify-lean"],["gentle-orchestrator","gentle-ai-worker"]];
-const familyModel=(family)=>family==="gpt"?"openai/gpt-6.2-sol":family==="deepseek"?"opencode-go/deepseek-v4.1-flash":family==="glm"?"opencode-go/glm-5.3-flash":family==="muse"?"opencode-go/muse-spark-1.3-contributor":family==="hy4"?"opencode-go/hy4-flash":"synthetic/no-family";
+const familyModel=(family)=>family==="gpt"?"openai/gpt-6.2-sol":family==="deepseek"?"opencode-go/deepseek-v4.1-flash":family==="glm"?"opencode-go/glm-5.3-flash":family==="muse"?"opencode-go/muse-ember-1.1":family==="hy4"?"opencode-go/hy4-flash":"synthetic/no-family";
 const independentRuntime={
   "gentle-orchestrator":{model:"opencode-go/deepseek-v4.1-flash"},
   "gentle-ai-worker":{model:"opencode-go/hy4-flash"},

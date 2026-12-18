@@ -37,7 +37,7 @@ SEATS = {
 }
 ABSENT = tuple(name for name, (_, variant) in SEATS.items() if variant is None)
 READABILITY = ("review-readability", "asi-review-readability")
-MUSE = ("opencode-go/muse-spark-1.3-contributor", "high")
+MUSE = ("opencode-go/muse-ember-1.1", "high")
 REPLACEMENTS = ("opencode-go/hy4",)
 REVIEW_SEATS = (
     "review-risk", "review-resilience", "review-readability", "review-reliability",
