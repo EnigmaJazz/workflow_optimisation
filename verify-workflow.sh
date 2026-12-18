@@ -94,7 +94,7 @@ VERIFY_MODULES=(
   "41-checker-systematic.sh d2b24934715d00f7d56fc86402bc20554bd9665b18f43c613ea19c402ad3dd14"
   "42-checker-runtime-agents.sh e3ab3706ce136917b46df9bc73a338dc00e4e0aaf809bf834ef8ac6e5ba4a8be"
   "50-section-0-recover.sh 9c41e6f18994edf64bf10e7d0a8b89ebd2157c0e60704d8812453f5348a066c4"
-  "51-section-1-gentle-ai.sh 6f125ca157c9b14033749cb4f68c989551230a5d22f5f4a2d1d538704924c7f5"
+  "51-section-1-gentle-ai.sh 60fb3f944efe602aee7752b13aac9cadafcbb977785554eda5489f784db04d7b"
   "52-section-2-systematic-install.sh e77d591c848140f313d6cd1ae03697a52a21c7fcd51c99fcdf84903599703858"
   "53-section-2b-magic-context.sh 935a9d8b0b131e78814fd5c8d6d9c8770fbc9487f41993007321a25fe3541691"
   "55-section-3-skills.sh a0fedd41a62d8ddbedc81fb11430c3bf57b69d980e28640b68ba2b75597d247a"
