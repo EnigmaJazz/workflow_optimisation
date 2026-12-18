@@ -86,7 +86,7 @@ class RetireMimoTests(unittest.TestCase):
         systematic = _load_jsonc(CONFIG_FILES[1])["agents"]
 
         reviewer = systematic["project-standards-reviewer"]
-        self.assertEqual(reviewer["model"], "opencode-go/muse-spark-1.3-contributor")
+        self.assertEqual(reviewer["model"], "opencode-go/muse-ember-1.1")
 
 
 if __name__ == "__main__":

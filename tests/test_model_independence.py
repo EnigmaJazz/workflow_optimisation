@@ -178,7 +178,7 @@ class PositiveControl(unittest.TestCase):
             "opencode-go/minimax-m3.1-flash",
             "opencode-go/hy4",
             "opencode-go/longcat-2.5-free",
-            "opencode-go/muse-spark-1.3-contributor",
+            "opencode-go/muse-ember-1.1",
             "unknown-provider/unrecognized-model",
         ]
         proc = subprocess.run(

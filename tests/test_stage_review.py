@@ -153,7 +153,7 @@ class StageReviewConfigShape(unittest.TestCase):
         self.assertIn(STAGE_REVIEW, self.agents)
         sr = self.agents[STAGE_REVIEW]
         self.assertEqual(sr.get("mode"), "primary")
-        self.assertEqual(sr.get("model"), "opencode-go/muse-spark-1.3-contributor")
+        self.assertEqual(sr.get("model"), "opencode-go/muse-ember-1.1")
         self.assertIsInstance(sr.get("description"), str)
         self.assertTrue(sr["description"].strip())
         self.assertEqual(sr.get("prompt"), "{file:./prompts/stage-review.md}")
@@ -331,7 +331,7 @@ class StageReviewDeriveOutput(unittest.TestCase):
 
             sr = derived_cfg["agent"][STAGE_REVIEW]
             self.assertEqual(sr["mode"], "primary")
-            self.assertEqual(sr["model"], "opencode-go/muse-spark-1.3-contributor")
+            self.assertEqual(sr["model"], "opencode-go/muse-ember-1.1")
             perm = sr["permission"]
             self.assertEqual(list(perm.keys())[0], "*")
             self.assertEqual(perm["*"], "deny")
