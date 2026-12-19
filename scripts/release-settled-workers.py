@@ -10,8 +10,14 @@ Tier 3 (Q186, D42): the slot ~/.local/state/orca/tier3-worker.json is cleared on
 the exact dispatch's terminal is released (an auto-release seen before the pass counts). Dry run changes nothing.
 The slot helpers below are also used by scripts/dispatch-worker.sh.
 
-Usage: release-settled-workers.py [--run RUN_ID] [--dry-run]. Exit 1 on a list or release error, or an
-uncertain release.
+--prune-masters (opt-in, after the release pass): close idle retained OpenCode master terminals of this Run.
+Never closes a WORKING master (screen shows "esc interrupt" or "Permission required"), one whose worktree has
+uncommitted tracked changes, or one whose terminal cannot be read. Closes a master whose worktree HEAD is merged
+into `main` ("merged"), and, per repository, all idle unmerged masters except the newest ("superseded").
+Newest = the handle whose last row is latest in worker-list order (rows carry no timestamp).
+
+Usage: release-settled-workers.py [--run RUN_ID] [--dry-run] [--prune-masters]. Exit 1 on a list or release
+error, an uncertain release, or a failed master close.
 """
 import argparse
 import contextlib
@@ -166,10 +172,73 @@ def outcome(w):
     return state if state and state != "released" else "unconfirmed"
 
 
+# ---- idle master pruning ----
+def _git(path, *args):
+    p = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True)
+    return p.returncode, p.stdout.strip()
+
+
+def master_working(handle):
+    """True/False from the screen tail; None when the terminal cannot be read."""
+    p = subprocess.run(["orca", "terminal", "read", "--terminal", handle, "--environment", "local", "--json"],
+                       capture_output=True, text=True)
+    try:
+        term = json.loads(p.stdout)["result"]["terminal"]
+        tail = term["tail"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    # A closed terminal still reads ok with status "exited"; only a running one is a master to prune.
+    if p.returncode or term.get("status") != "running" or not isinstance(tail, list):
+        return None
+    text = "\n".join(str(x) for x in tail[-8:])
+    return "esc interrupt" in text or "Permission required" in text
+
+
+def prune_masters(rows, run, dry_run):
+    """Close idle retained masters that are merged or superseded. Returns (closed, failed)."""
+    masters = {}  # handle -> worktree path; dict order = order of each handle's latest row
+    for w in rows:
+        r = w.get("resource") if isinstance(w.get("resource"), dict) else {}
+        handle, wt = r.get("terminalHandle"), str(r.get("worktreeId") or "")
+        if w.get("terminalState") != "retained" or not handle or "::" not in wt or w.get("runId") != run:
+            continue
+        masters.pop(handle, None)
+        masters[handle] = wt.split("::", 1)[1]
+    to_close, idle = [], {}
+    for handle, path in masters.items():
+        code, common = _git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        if code or not common or master_working(handle) is not False:
+            continue
+        code, dirty = _git(path, "status", "--porcelain", "--untracked-files=no")
+        if code or dirty:
+            continue
+        if _git(path, "merge-base", "--is-ancestor", "HEAD", "main")[0] == 0:
+            to_close.append((handle, "merged"))
+        else:
+            idle.setdefault(common, []).append(handle)
+    for handles in idle.values():
+        to_close += [(h, "superseded") for h in handles[:-1]]
+    closed = failed = 0
+    for handle, reason in to_close:
+        if dry_run:
+            print(f"would close {handle} ({reason})")
+            continue
+        p = subprocess.run(["orca", "terminal", "close", "--terminal", handle, "--environment", "local", "--json"],
+                           capture_output=True, text=True)
+        if p.returncode:
+            failed += 1
+            print(f"close failed {handle}", file=sys.stderr)
+        else:
+            closed += 1
+            print(f"closed {handle} ({reason})")
+    return closed, failed
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--run")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--prune-masters", action="store_true")
     a = p.parse_args(argv)
     try:
         rows, run = list_rows(a.run)
@@ -179,6 +248,8 @@ def main(argv=None):
                 verdict = ((w.get("projection") or {}).get("liveness") or {}).get("verdict")
                 print(f"would release {w['dispatchId']} (liveness {verdict})")
             print(f"{len(todo)} matched")
+            if a.prune_masters:
+                prune_masters(rows, run, True)
             return 0
         failed = {}
         for w in todo:
@@ -204,7 +275,11 @@ def main(argv=None):
             and outcome(by_id.get(slot["dispatchId"], {})) == "released"):
         update_slot(slot["worktree"], slot["runId"], slot["dispatchId"])
     print(f"{released} released")
-    return 1 if bad else 0
+    pruned_failed = 0
+    if a.prune_masters:
+        closed, pruned_failed = prune_masters(rows, run, False)
+        print(f"{closed} masters closed, {pruned_failed} failed")
+    return 1 if bad or pruned_failed else 0
 
 
 if __name__ == "__main__":
