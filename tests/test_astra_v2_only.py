@@ -40,6 +40,7 @@ console.log(JSON.stringify(out))
 """
 SOL = {"providerID": "openai", "id": "gpt-6.2-sol"}
 ASTRA = {"providerID": "openai", "id": "gpt-6.2-astra", "variant": "xhigh"}
+MISSING_ORCHESTRATOR_MESSAGE = "astra-sol-upgrade: gentle-orchestrator is missing"
 
 ALIAS_RUNNER = """
 const mod = await import(%s)
@@ -261,7 +262,7 @@ class AstraV2AliasStartup(unittest.TestCase):
                         {"emitAfterSetup": False, "notReadyCalls": 100, "waitMs": 700})
         self.assertEqual(r["created"], {}, r)
         self.assertLessEqual(r["listCalls"], 11, r)
-        self.assertTrue(any("gentle-orchestrator is missing" in e for e in r["errors"]), r["errors"])
+        self.assertTrue(any(MISSING_ORCHESTRATOR_MESSAGE in e for e in r["errors"]), r["errors"])
         self.assertEqual((r["disposed"], r["closed"]), (1, 1), r)
 
 

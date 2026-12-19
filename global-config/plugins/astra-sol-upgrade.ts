@@ -15,6 +15,7 @@ const SOL_MODEL = "openai/gpt-6.2-sol"
 const ASTRA_MODEL = "openai/gpt-6.2-astra"
 const ASTRA_VARIANT = "xhigh"
 const ASTRA_SUFFIX = "-astra"
+const MISSING_ORCHESTRATOR_MESSAGE = "astra-sol-upgrade: gentle-orchestrator is missing"
 
 function normalizeModel(value: unknown): string | undefined {
   if (typeof value === "string") return value
@@ -86,7 +87,7 @@ type EventDomainV2 = {
 // Pure: the aliases to create for a fully resolved agent list, plus problems worth reporting.
 function planAliasesV2(agents: readonly AgentV2[]): { aliases: AgentV2[]; problems: string[] } {
   if (!agents.some((agent) => agent.id === "gentle-orchestrator")) {
-    return { aliases: [], problems: ["astra-sol-upgrade: gentle-orchestrator is missing"] }
+    return { aliases: [], problems: [MISSING_ORCHESTRATOR_MESSAGE] }
   }
   const byId = new Map(agents.map((agent) => [agent.id, agent]))
   const [astraProvider, ...astraModelParts] = ASTRA_MODEL.split("/")
@@ -188,7 +189,7 @@ async function setupV2(ctx: { agent: AgentDomainV2; event: EventDomainV2 }) {
         }
         // No aliases wanted: no reload. If the orchestrator is absent the config is not layered on
         // yet, so retry a bounded number of times; later events schedule another pass as well.
-        if (attempt === MAX_READINESS_RETRIES || !problems.some((p) => p.includes("gentle-orchestrator is missing"))) {
+        if (attempt === MAX_READINESS_RETRIES || !problems.some((p) => p.includes(MISSING_ORCHESTRATOR_MESSAGE))) {
           return
         }
         await delay(READINESS_DELAY_MS)
