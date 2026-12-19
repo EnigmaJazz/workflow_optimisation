@@ -142,6 +142,25 @@ def make_debug_agent(name, agent_cfg, global_perm):
     }
 
 
+def make_runtime_stage_review_agent(agent_cfg, global_perm):
+    """Build the runtime stage-review agent with V2's real permission order.
+
+    The shim preserves the order opencode reports in `agent.permissions`. V2 appends agent-level keys that are new
+    relative to the global permission after the inherited global keys, so an agent-level `host_*` deny lands after the
+    global `host_stage_*` grants and wins the last match. Modeling that order here makes the fixture reproduce the
+    runtime failure instead of hiding it behind the config-side order.
+    """
+    dbg = make_debug_agent(STAGE_REVIEW, agent_cfg, global_perm)
+    host_rule = (agent_cfg.get("permission") or {}).get("host_*")
+    if host_rule is None:
+        return dbg
+    dbg["permission"] = [
+        rule for rule in dbg["permission"]
+        if not (rule["permission"] == "host_*" and rule["pattern"] == "*")
+    ] + [{"permission": "host_*", "pattern": "*", "action": host_rule}]
+    return dbg
+
+
 class StageReviewConfigShape(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -190,11 +209,11 @@ class StageReviewConfigShape(unittest.TestCase):
         keys = list(perm.keys())
         self.assertEqual(keys[0], "*", "deny-by-default wildcard must be first")
         self.assertEqual(perm["*"], "deny")
-        self.assertEqual(perm.get("host_*"), "deny")
-        host_wildcard_idx = keys.index("host_*")
+        # No agent-level host_* wildcard: V2 appends new agent keys after the inherited global host_stage_* rules, so a
+        # broad host_* deny would win the last match and block every stage tool at runtime.
+        self.assertNotIn("host_*", perm)
         for tool in ALL_STAGE_TOOLS:
             self.assertIn(tool, keys)
-            self.assertGreater(keys.index(tool), host_wildcard_idx, f"{tool} must follow host_*")
 
         for tool in ALLOWED_TOOLS:
             self.assertEqual(effective_permission(self.global_perm, perm, tool), "allow", tool)
@@ -376,12 +395,12 @@ class StageReviewV2CheckerControls(unittest.TestCase):
 
     def derived_fixture(self):
         cfg = copy.deepcopy(self.source_cfg)
+        derive = load_derive()
         agents = cfg["agent"]
         agents["frontend-dev-premium-astra"] = copy.deepcopy(agents["frontend-dev-premium"])
-        agents["systematic-implementer"] = {
-            "permission": {"sandbox_apply": "ask"},
-            "tools": {"sandbox_apply": True},
-        }
+        # Build the four Systematic access mirrors the way derive does, including their permission.task maps. A mirror
+        # whose task map has no explicit stage-review deny fails STAGE_REVIEW_TASK_NOT_DENIED on the checker.
+        derive.mirror_agent_access(cfg)
         gp = cfg["permission"]
         runtime_agents = {}
         for name, agent in agents.items():
@@ -392,11 +411,7 @@ class StageReviewV2CheckerControls(unittest.TestCase):
             {"mode": "subagent", "permission": {"grep": "deny"}},
             gp,
         )
-        runtime_agents["systematic-implementer"] = make_debug_agent(
-            "systematic-implementer",
-            agents["systematic-implementer"],
-            gp,
-        )
+        runtime_agents[STAGE_REVIEW] = make_runtime_stage_review_agent(agents[STAGE_REVIEW], gp)
         return cfg, copy.deepcopy(self.source_fallback), runtime_agents
 
     def run_checker(self, cfg, fallback, runtime_agents=None, checker_path=CHECKER_PATH):
@@ -421,6 +436,28 @@ class StageReviewV2CheckerControls(unittest.TestCase):
         cfg, fb, runtime_agents = self.derived_fixture()
         code, failures, output = self.run_checker(cfg, fb, runtime_agents)
         self.assertEqual((code, failures), (0, []), output)
+
+    def test_derived_mirror_agents_deny_stage_review_task(self):
+        cfg, fb, rt = self.derived_fixture()
+        code, failures, output = self.run_checker(cfg, fb, rt)
+        task_failures = [f for f in failures if f.startswith("STAGE_REVIEW_TASK_NOT_DENIED")]
+        self.assertEqual(task_failures, [], output)
+
+    def test_runtime_stage_tools_use_specific_grants_not_host_wildcard(self):
+        cfg, fb, rt = self.derived_fixture()
+        code, failures, output = self.run_checker(cfg, fb, rt)
+        runtime_failures = [
+            f for f in failures
+            if f.startswith(("STAGE_REVIEW_RUNTIME_READ_TOOL_NOT_ALLOW", "STAGE_REVIEW_RUNTIME_DECISION_TOOL_NOT_ASK"))
+        ]
+        self.assertEqual(runtime_failures, [], output)
+
+    def test_clean_fixture_keeps_forbidden_host_and_task_denials(self):
+        # Positive control: dropping the broad host_* rule must not open a named host tool or a Task target.
+        cfg, fb, rt = self.derived_fixture()
+        code, failures, output = self.run_checker(cfg, fb, rt)
+        leaked = [f for f in failures if "FORBIDDEN_TOOL_EXPOSED" in f]
+        self.assertEqual(leaked, [], output)
 
     def test_planted_task_deny_violations_fail(self):
         # 1. Missing deny on gentle-orchestrator

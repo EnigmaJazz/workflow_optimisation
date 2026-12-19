@@ -1578,7 +1578,6 @@
         "sandbox_list": "deny",
         "sandbox_grep": "deny",
         "sandbox_diff": "deny",
-        "host_*": "deny",
         "read": "allow",
         "grep": "allow",
         "glob": "allow",

@@ -474,6 +474,10 @@ def mirror_agent_access(config, mirrors=None):
             if writer in task:
                 del task[writer]
             task[writer] = "deny"  # re-add last so an earlier wildcard cannot re-open it
+        # Every configured agent must deny the stage-review task target. V2 uses the last matching task rule, so re-add
+        # it after any wildcard and after the guarded writer rules.
+        task.pop("stage-review", None)
+        task["stage-review"] = "deny"
         notes.append(f"agent {target}: sandbox/host access mirrored from {reference} ({', '.join(copied)}) so the V2 category denies do not win")
     return notes
 
