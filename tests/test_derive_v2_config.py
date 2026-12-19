@@ -260,7 +260,7 @@ class RealConfig(unittest.TestCase):
         self.assertEqual(mirrored["permission"]["sandbox_bash"], "allow")
         self.assertEqual({k: v for k, v in mirrored["permission"].items() if k != "task"}, {k: v for k, v in reference["permission"].items() if k.startswith(("sandbox_", "host_"))})
         # Q182: the mirror also carries explicit denies for the guarded writers.
-        self.assertEqual(mirrored["permission"]["task"], {w: "deny" for w in derive.GUARDED_WRITERS})
+        self.assertEqual(mirrored["permission"]["task"], {**{w: "deny" for w in derive.GUARDED_WRITERS}, "stage-review": "deny"})
 
     def test_the_plugin_list_is_v2_shaped(self):
         plugins = json.loads((self.out / "opencode.json").read_text())["plugins"]
@@ -390,7 +390,7 @@ class McpCodeMode(unittest.TestCase):
 
 
 class AccessMirror(unittest.TestCase):
-    GUARD = {"gentle-ai-worker": "deny", "frontend-apply": "deny", "frontend-apply-local": "deny"}
+    GUARD = {"gentle-ai-worker": "deny", "frontend-apply": "deny", "frontend-apply-local": "deny", "stage-review": "deny"}
 
     def setUp(self):
         self.m = load()
@@ -419,6 +419,18 @@ class AccessMirror(unittest.TestCase):
         self.m.mirror_agent_access(control, {"target": "ref"})
         self.assertEqual(control["agent"]["target"]["permission"]["task"]["*"], "ask")
 
+    def test_every_mirror_task_denies_stage_review_after_wildcards(self):
+        self.m.mirror_agent_access(self.config, {"target": "ref"})
+        task = self.config["agent"]["target"]["permission"]["task"]
+        self.assertEqual(task.get("stage-review"), "deny")
+        self.assertGreater(list(task).index("stage-review"), list(task).index("gentle-ai-worker"))
+        if "*" in task:
+            self.assertGreater(list(task).index("stage-review"), list(task).index("*"))
+        # Positive control: a task map that grants stage-review is visible to this probe.
+        control = {"agent": {"ref": {}, "target": {"permission": {"task": {"stage-review": "allow"}}}}}
+        self.m.mirror_agent_access(control, {"target": "ref"})
+        self.assertEqual(control["agent"]["target"]["permission"]["task"]["stage-review"], "deny")
+
     def test_an_existing_writer_allow_is_rewritten_after_wildcards(self):
         self.config["agent"]["target"] = {"permission": {"task": {"*": "ask", "frontend-apply": "allow"}}}
         notes = self.m.mirror_agent_access(self.config, {"target": "ref"})
@@ -431,21 +443,21 @@ class AccessMirror(unittest.TestCase):
         self.config["agent"]["target"] = {"permission": {"task": "deny"}}
         self.m.mirror_agent_access(self.config, {"target": "ref"})
         task = self.config["agent"]["target"]["permission"]["task"]
-        self.assertEqual(list(task), ["*", *self.m.GUARDED_WRITERS])
+        self.assertEqual(list(task), ["*", *self.m.GUARDED_WRITERS, "stage-review"])
         self.assertEqual(task, {"*": "deny", **dict(self.GUARD)})
 
     def test_a_scalar_ask_task_keeps_a_wildcard_ask_before_the_writer_denies(self):
         self.config["agent"]["target"] = {"permission": {"task": "ask"}}
         self.m.mirror_agent_access(self.config, {"target": "ref"})
         task = self.config["agent"]["target"]["permission"]["task"]
-        self.assertEqual(list(task), ["*", *self.m.GUARDED_WRITERS])
+        self.assertEqual(list(task), ["*", *self.m.GUARDED_WRITERS, "stage-review"])
         self.assertEqual(task, {"*": "ask", **dict(self.GUARD)})
 
     def test_a_non_string_scalar_task_is_noted_and_becomes_a_wildcard_deny(self):
         self.config["agent"]["target"] = {"permission": {"task": 7}}
         notes = self.m.mirror_agent_access(self.config, {"target": "ref"})
         task = self.config["agent"]["target"]["permission"]["task"]
-        self.assertEqual(list(task), ["*", *self.m.GUARDED_WRITERS])
+        self.assertEqual(list(task), ["*", *self.m.GUARDED_WRITERS, "stage-review"])
         self.assertEqual(task, {"*": "deny", **dict(self.GUARD)})
         self.assertTrue(any("scalar task" in n and "target" in n and "deny" in n for n in notes), notes)
 
@@ -453,11 +465,11 @@ class AccessMirror(unittest.TestCase):
         self.config["agent"]["target"] = {"permission": {"task": None}}
         notes = self.m.mirror_agent_access(self.config, {"target": "ref"})
         task = self.config["agent"]["target"]["permission"]["task"]
-        self.assertEqual(list(task), ["*", *self.m.GUARDED_WRITERS])
+        self.assertEqual(list(task), ["*", *self.m.GUARDED_WRITERS, "stage-review"])
         self.assertEqual(task, {"*": "deny", **dict(self.GUARD)})
         self.assertTrue(any("scalar task" in n and "target" in n and "deny" in n for n in notes), notes)
 
-    def test_a_missing_task_key_gets_only_the_writer_denies_and_no_scalar_note(self):
+    def test_a_missing_task_key_gets_the_writer_and_stage_review_denies_and_no_scalar_note(self):
         notes = self.m.mirror_agent_access(self.config, {"target": "ref"})
         task = self.config["agent"]["target"]["permission"]["task"]
         self.assertEqual(task, dict(self.GUARD))
