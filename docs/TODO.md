@@ -1207,6 +1207,14 @@ Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q1
 - **Description:** (1) a change set of `block_replace` ops that moves the bulk of the `gentle-ai:orchestrator` and `gentle-ai:agent-routing` blocks into an on-demand user skill and leaves a short pointer in each block; (2) a drift check run after every gentle-ai sync and by the verifier: `changeset.py status` on every `claude-*` set; when gentle-ai restored the exact upstream bytes the set was written against, re-apply (compare-and-swap, safe); when upstream text changed (new gentle-ai version), report a conflict and never overwrite, so the trim is re-derived against the new text; (3) document `gentle-ai sync --agents opencode` for routine syncs so Claude files are not rewritten at all. gentle-ai 4.3.1 offers `--agents` but no per-block opt-out.
 - **Risk:** item 3 (contracts others consume: gentle-ai-managed blocks) and item 5 (delivery tooling). Codex review before merge.
 
+### Q195. Native review and fixes first in OpenCode; the master sends to Codex itself (19/12/26)
+
+- **Status:** QUEUED 19/12/26. Brief `docs/briefs/q195-opencode-review-first-codex.md`. Host tool part sent to the sandbox Tier 2 (orca-09) for the D44 plan.
+- **Source:** owner direction 19/12/26: less Claude Code and Codex usage from relays; native review and fixes run first in OpenCode; the master sends to Codex through a host tool; Tier 2 acts only on Codex findings and still answers the permission prompts.
+- **Prerequisites:** the sandbox host tool (`host_codex_review` or similar); daily owner consent records (D37).
+- **Description:** (1) sandbox: fixed, Run-bound, one-shot Codex review host tool, ask for the master only; (2) workflow: `roles/tier-5.md` Flow, `roles/tier-2.md` step 4, `~/.claude/rules/delegation.md` step 4, `global-config/opencode.json` permission and verifier checks.
+- **Threat model:** in scope: host execution or arbitrary Codex prompts from a sandboxed agent; a Codex run without a Run binding; a review that skips native review or consent. Out of scope: hostile models and hostile Orca output. Risk: high.
+
 ### Q194. gentle-ai STATUS re-offers a stale collect input and offers no repair (18/12/26)
 
 - **Status:** QUEUED 18/12/26. Upstream gentle-ai 5.3.0 defect; record and report; workaround is a new lineage with owner consent.
