@@ -35,11 +35,21 @@ apply come from the task class in `WORKFLOW.md`, not from the brief.
    sandbox: no PM and no gate stages. The sandbox, S17, the stage-finish test run (D30), assess and
    D37 consent still apply. If the patch does not apply cleanly, stop and report; never edit it.
 5. **Fix.** Fix the blockers the checks above report, then re-check only those blockers.
-6. **Hand back.** Report ONCE, at the terminal state: a completed candidate with its evidence per
-   `S#`, the assess result (`review_due`, `review_due_reason`) and any open blocker. Then stop.
+6. **Codex review (Q195, when `host_codex_review` is deployed).** After the native review reaches
+   approved and its bounded corrections are committed, call `host_codex_review` once with the full
+   40-hex base and head commits, the spec path and the Run id. Call it BEFORE
+   `host_review_acknowledge_approved`, because the acknowledgement burns the approval authority. The
+   tool returns a dispatch receipt (`dispatchId`, `taskId`, `runId`), not a verdict. Then acknowledge the
+   native review as gentle-ai directs, report the receipt with the hand-back, and stop. Codex sends its
+   `PASS` or `FLAWS_FOUND` to the Run inbox; Tier 2 reads it and sends the verdict to this session. On
+   `FLAWS_FOUND`, fix only the findings Tier 2 names. On any `host_codex_review` refusal, stop and
+   report the exact refusal code; never retry to evade it.
+7. **Hand back.** Report ONCE, at the terminal state: a completed candidate with its evidence per
+   `S#`, the assess result (`review_due`, `review_due_reason`), the native review verdict, the Codex
+   receipt when step 6 ran, and any open blocker. Then stop.
 
-Tier 2 and Tier 4 examine the candidate. The next phase starts only when they confirm this one is
-complete.
+Tier 2 examines the hand-back and relays the Codex verdict. The next phase starts only when Tier 2
+confirms this one is complete.
 
 ## May
 
