@@ -40,42 +40,50 @@ console.log(JSON.stringify(out))
 """
 SOL = {"providerID": "openai", "id": "gpt-6.2-sol"}
 ASTRA = {"providerID": "openai", "id": "gpt-6.2-astra", "variant": "xhigh"}
+MISSING_ORCHESTRATOR_MESSAGE = "astra-sol-upgrade: gentle-orchestrator is missing"
 
 ALIAS_RUNNER = """
 const mod = await import(%s)
 const plugin = mod.default
 const config = JSON.parse(process.argv[1])           // agents defined in config (visible via the API only)
+const opts = JSON.parse(process.argv[2] || "{}")
 const out = { id: plugin.id, setup: typeof plugin.setup, hasServer: typeof plugin.server,
   named: Object.entries(mod).filter(([k, v]) => typeof v === "function").map(([k]) => k), errors: [] }
 const origError = console.error
 console.error = (...a) => out.errors.push(a.join(" "))
 const builtin = [{ id: "build", permissions: [] }]
 const created = new Map()
-let transformCb, reloads = 0, disposed = 0, closed = 0
+let transformCb, reloads = 0, disposed = 0, closed = 0, listCalls = 0
 const editor = {
   list: () => [...builtin, ...created.values()],
   get: (id) => created.get(id) ?? builtin.find((a) => a.id === id),
   update: (id, fn) => { if (!created.has(id)) created.set(id, { id, permissions: [] }); fn(created.get(id)) },
 }
 const all = () => [...builtin, ...config.filter((c) => !created.has(c.id)), ...created.values()]
-// events: the host emits agent.updated at startup and after every reload
+const notReady = opts.notReadyCalls || 0
+// events: the host emits agent.updated at startup and after every reload. An event raised before
+// subscribe() has no listener on the host, so the stub drops it too.
 const queue = []
-let wake
-const emit = () => { queue.push({ type: "agent.updated" }); wake?.() }
+let wake, subscribed = false, stopped = false
+const emit = () => { if (!subscribed) return; queue.push({ type: "agent.updated" }); wake?.() }
 const ctx = { agent: {
-  transform: async (cb) => { transformCb = cb; return { dispose: async () => { disposed++ } } },
-  list: async () => ({ location: {}, data: JSON.parse(JSON.stringify(all())) }),
+  transform: async (cb) => { transformCb = cb; if (opts.emitBeforeSetup) emit(); return { dispose: async () => { disposed++ } } },
+  list: async () => {
+    listCalls++
+    const data = JSON.parse(JSON.stringify(all()))
+    if (listCalls <= notReady) return { location: {}, data: data.filter((a) => a.id !== "gentle-orchestrator") }
+    return { location: {}, data }
+  },
   reload: async () => { reloads++; transformCb(editor); emit() },
-}, event: { subscribe: () => ({ [Symbol.asyncIterator]() { return {
+}, event: { subscribe: () => { subscribed = true; return ({ [Symbol.asyncIterator]() { return {
   next: () => new Promise((resolve) => { const go = () => { if (stopped) return resolve({ done: true }); if (queue.length) return resolve({ value: queue.shift(), done: false }); wake = go } ; go() }),
   return: async () => { closed++; stopped = true; wake?.(); return { done: true } },
-} } }) } }
-let stopped = false
+} } }) } } }
 const cleanup = await plugin.setup(ctx)
-emit()
-await new Promise((r) => setTimeout(r, 150))
+if (opts.emitAfterSetup !== false) emit()
+await new Promise((r) => setTimeout(r, opts.waitMs || 150))
 await cleanup()
-out.reloads = reloads; out.disposed = disposed; out.closed = closed
+out.reloads = reloads; out.listCalls = listCalls; out.disposed = disposed; out.closed = closed
 out.created = JSON.parse(JSON.stringify(Object.fromEntries(created)))
 const al = created.get("frontend-dev-premium-astra"), src = config.find((c) => c.id === "frontend-dev-premium")
 if (al && src) { al.permissions.push("mutated"); out.sourceMutated = src.permissions.includes("mutated") }
@@ -92,8 +100,9 @@ def agent(id, mode="subagent", model=None, permissions=None):
     return a
 
 
-def run_aliases(config_agents):
-    out = subprocess.run(["bun", "-e", ALIAS_RUNNER, json.dumps(config_agents)], cwd=str(REPO), capture_output=True, text=True,
+def run_aliases(config_agents, options=None):
+    out = subprocess.run(["bun", "-e", ALIAS_RUNNER, json.dumps(config_agents), json.dumps(options or {})],
+                         cwd=str(REPO), capture_output=True, text=True,
                          stdin=subprocess.DEVNULL, timeout=60, env={**os.environ, "WORKFLOW_HEALTH_CHECK_PROBE": "1"})
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout.strip().splitlines()[-1])
@@ -207,6 +216,54 @@ class AstraV2Aliases(unittest.TestCase):
         r = run_aliases([orchestrator(), agent("frontend-dev-premium", model=SOL)])
         self.assertIn("sourceMutated", r)
         self.assertFalse(r["sourceMutated"])
+
+
+REVIEWER_BASES = ("adversarial-document-reviewer", "adversarial-reviewer", "security-reviewer", "security-lens-reviewer")
+
+
+@unittest.skipUnless(shutil.which("bun"), "bun is required to execute the plugin")
+class AstraV2AliasStartup(unittest.TestCase):
+    """A startup event raised before subscribe, or no event at all, must not lose plugin-owned aliases."""
+
+    def test_early_agent_updated_during_transform_is_not_lost(self):
+        r = run_aliases([orchestrator(), agent("frontend-dev-premium", model=SOL)],
+                        {"emitBeforeSetup": True, "emitAfterSetup": False})
+        self.assertIn("frontend-dev-premium-astra", r["created"], r)
+        self.assertEqual((r["reloads"], r["disposed"], r["closed"]), (1, 1, 1), r)
+
+    def test_plugin_owned_reviewers_from_list_get_aliases_without_any_event(self):
+        agents = [orchestrator()] + [agent(n, model=SOL) for n in REVIEWER_BASES]
+        r = run_aliases(agents, {"emitAfterSetup": False})
+        self.assertEqual(sorted(r["created"]), sorted(f"{n}-astra" for n in REVIEWER_BASES), r)
+        self.assertEqual(r["errors"], [], r)
+        self.assertEqual((r["disposed"], r["closed"]), (1, 1), r)
+
+    def test_initial_pass_creates_alias_and_is_idempotent_without_a_setup_event(self):
+        r = run_aliases([orchestrator(), agent("frontend-dev-premium", model=SOL)],
+                        {"emitAfterSetup": False})
+        self.assertEqual(sorted(r["created"]), ["frontend-dev-premium-astra"], r)
+        self.assertEqual(r["reloads"], 1, r)  # the reload's own event must not trigger a second reload
+
+    def test_initial_pass_with_no_eligible_agent_does_not_reload(self):
+        agents = [orchestrator(), agent("cheap", model={"providerID": "openai", "id": "gpt-5-mini"}),
+                  agent("systematic-implementer", model=SOL), agent("asi-review-risk", model=SOL)]
+        r = run_aliases(agents, {"emitAfterSetup": False})
+        self.assertEqual((r["reloads"], r["created"]), (0, {}), r)
+
+    def test_readiness_retry_is_bounded_and_recovers_when_list_becomes_ready(self):
+        r = run_aliases([orchestrator(), agent("frontend-dev-premium", model=SOL)],
+                        {"emitAfterSetup": False, "notReadyCalls": 2})
+        self.assertIn("frontend-dev-premium-astra", r["created"], r)
+        self.assertGreaterEqual(r["listCalls"], 3, r)
+        self.assertLessEqual(r["listCalls"], 11, r)  # one pass plus at most ten bounded retries
+
+    def test_readiness_retry_stops_when_list_never_becomes_ready(self):
+        r = run_aliases([agent("frontend-dev-premium", model=SOL)],
+                        {"emitAfterSetup": False, "notReadyCalls": 100, "waitMs": 700})
+        self.assertEqual(r["created"], {}, r)
+        self.assertLessEqual(r["listCalls"], 11, r)
+        self.assertTrue(any(MISSING_ORCHESTRATOR_MESSAGE in e for e in r["errors"]), r["errors"])
+        self.assertEqual((r["disposed"], r["closed"]), (1, 1), r)
 
 
 if __name__ == "__main__":

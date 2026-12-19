@@ -15,6 +15,7 @@ const SOL_MODEL = "openai/gpt-6.2-sol"
 const ASTRA_MODEL = "openai/gpt-6.2-astra"
 const ASTRA_VARIANT = "xhigh"
 const ASTRA_SUFFIX = "-astra"
+const MISSING_ORCHESTRATOR_MESSAGE = "astra-sol-upgrade: gentle-orchestrator is missing"
 
 function normalizeModel(value: unknown): string | undefined {
   if (typeof value === "string") return value
@@ -86,7 +87,7 @@ type EventDomainV2 = {
 // Pure: the aliases to create for a fully resolved agent list, plus problems worth reporting.
 function planAliasesV2(agents: readonly AgentV2[]): { aliases: AgentV2[]; problems: string[] } {
   if (!agents.some((agent) => agent.id === "gentle-orchestrator")) {
-    return { aliases: [], problems: ["astra-sol-upgrade: gentle-orchestrator is missing"] }
+    return { aliases: [], problems: [MISSING_ORCHESTRATOR_MESSAGE] }
   }
   const byId = new Map(agents.map((agent) => [agent.id, agent]))
   const [astraProvider, ...astraModelParts] = ASTRA_MODEL.split("/")
@@ -131,6 +132,94 @@ async function setupV2(ctx: { agent: AgentDomainV2; event: EventDomainV2 }) {
   let stopped = false
   const reported = new Set<string>()
 
+  // Bounded readiness retry: a fixed small count times a fixed short delay.
+  const MAX_READINESS_RETRIES = 10
+  const READINESS_DELAY_MS = 50
+
+  // A cancellable delay so cleanup never waits on a pending retry.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let wakeDelay: (() => void) | undefined
+  const delay = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      if (stopped) {
+        resolve()
+        return
+      }
+      const done = () => {
+        if (timer !== undefined) {
+          clearTimeout(timer)
+          timer = undefined
+        }
+        wakeDelay = undefined
+        resolve()
+      }
+      wakeDelay = done
+      timer = setTimeout(done, ms)
+    })
+
+  const report = (problems: readonly string[]) => {
+    for (const problem of problems) {
+      if (reported.has(problem)) continue
+      reported.add(problem)
+      console.error(problem)
+    }
+  }
+
+  // Subscribe and start consuming BEFORE registration: an agent.updated raised during startup is
+  // queued here instead of lost. Passes wait on `ready`, resolved once the transform is registered.
+  const iterator = ctx.event.subscribe()[Symbol.asyncIterator]()
+  let markReady!: () => void
+  const ready = new Promise<void>((resolve) => {
+    markReady = resolve
+  })
+
+  const runPass = async (): Promise<void> => {
+    try {
+      for (let attempt = 0; attempt <= MAX_READINESS_RETRIES; attempt++) {
+        if (stopped) return
+        const listed = await ctx.agent.list()
+        const { aliases, problems } = planAliasesV2(listed.data)
+        report(problems)
+        if (aliases.length > 0) {
+          // Each pass replaces the plan. Aliases created earlier already exist in the host, so a
+          // later plan holds only aliases still missing.
+          pending = aliases
+          await ctx.agent.reload()
+          return
+        }
+        // No aliases wanted: no reload. If the orchestrator is absent the config is not layered on
+        // yet, so retry a bounded number of times; later events schedule another pass as well.
+        if (attempt === MAX_READINESS_RETRIES || !problems.some((p) => p.includes(MISSING_ORCHESTRATOR_MESSAGE))) {
+          return
+        }
+        await delay(READINESS_DELAY_MS)
+      }
+    } catch (error) {
+      console.error("astra-sol-upgrade: alias refresh failed:", error)
+    }
+  }
+
+  // Serialize passes so an event cannot interleave with a plan/reload pass.
+  let passes: Promise<void> = Promise.resolve()
+  const schedulePass = (): void => {
+    passes = passes.then(async () => {
+      if (stopped) return
+      await ready
+      if (stopped) return
+      await runPass()
+    })
+  }
+
+  const loop = (async () => {
+    try {
+      for (let step = await iterator.next(); !step.done && !stopped; step = await iterator.next()) {
+        if (step.value.type === "agent.updated") schedulePass()
+      }
+    } catch (error) {
+      console.error("astra-sol-upgrade: alias refresh failed:", error)
+    }
+  })()
+
   const registration = await ctx.agent.transform((editor) => {
     for (const alias of pending) {
       editor.update(alias.id, (target) => {
@@ -138,39 +227,23 @@ async function setupV2(ctx: { agent: AgentDomainV2; event: EventDomainV2 }) {
       })
     }
   })
-
-  // The full agent list only exists after config is layered on, so wait for the host's
-  // agent.updated event, plan from the API list, then reload once. The reload raises the event
-  // again; by then the aliases exist, the plan is empty and the loop settles.
-  const iterator = ctx.event.subscribe()[Symbol.asyncIterator]()
-  const loop = (async () => {
-    try {
-      for (let step = await iterator.next(); !step.done && !stopped; step = await iterator.next()) {
-        if (step.value.type !== "agent.updated") continue
-        const listed = await ctx.agent.list()
-        const { aliases, problems } = planAliasesV2(listed.data)
-        for (const problem of problems) {
-          if (reported.has(problem)) continue
-          reported.add(problem)
-          console.error(problem)
-        }
-        if (aliases.length === 0) continue
-        // Each pass replaces the plan. That is safe because aliases created earlier already exist in the
-        // host: a later plan only contains aliases that are still missing, and a later transform pass
-        // re-applies just those.
-        pending = aliases
-        await ctx.agent.reload()
-      }
-    } catch (error) {
-      console.error("astra-sol-upgrade: alias refresh failed:", error)
-    }
-  })()
+  markReady()
+  // One initial pass from the full list after registration, independent of any startup event.
+  schedulePass()
 
   return async () => {
     stopped = true
+    markReady()
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    wakeDelay?.()
+    wakeDelay = undefined
     await iterator.return?.()
     await registration.dispose()
     await loop
+    await passes
   }
 }
 
