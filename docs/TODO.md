@@ -1209,7 +1209,7 @@ Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q1
 
 ### Q195. Native review and fixes first in OpenCode; the master sends to Codex itself (19/12/26)
 
-- **Status:** QUEUED 19/12/26. Brief `docs/briefs/q195-opencode-review-first-codex.md`. Host tool part sent to the sandbox Tier 2 (orca-09) for the D44 plan.
+- **Status:** IN PROGRESS 19/12/26. Brief `docs/briefs/q195-opencode-review-first-codex.md`. Judged tool contract: `~/orca/advice/agent-sandbox-integration/q195-host-codex-review.md` (s2 contract, s2.10 permission layers, s6 owner decisions). Sandbox Tier 2 builds the tool. Workflow side after sandbox U0: `global-config/opencode.json` global `host_codex_review: deny` + `gentle-orchestrator` `ask` (inside the existing block), derive, verifier check, roles; Tier 2 chooses the wait mode after U0.
 - **Source:** owner direction 19/12/26: less Claude Code and Codex usage from relays; native review and fixes run first in OpenCode; the master sends to Codex through a host tool; Tier 2 acts only on Codex findings and still answers the permission prompts.
 - **Prerequisites:** the sandbox host tool (`host_codex_review` or similar); daily owner consent records (D37).
 - **Description:** (1) sandbox: fixed, Run-bound, one-shot Codex review host tool, ask for the master only; (2) workflow: `roles/tier-5.md` Flow, `roles/tier-2.md` step 4, `~/.claude/rules/delegation.md` step 4, `global-config/opencode.json` permission and verifier checks.
