@@ -18,9 +18,20 @@ apply come from the task class in `WORKFLOW.md`, not from the brief.
    There is no PM, Planner or advice seat.
 2. **Change.** Implement in the sandbox, test first, staged and unapplied (S17: no worker commits to
    protected paths).
-3. **Assess.** Run `gentle-ai review assess` on the candidate and report the result. Never start a
-   native review: it needs the owner's per-candidate consent, so it runs in the daily review on the
-   staged changes (D37).
+3. **Assess and review.** Run `gentle-ai review assess` on the staged candidate and report the
+   result. Run applicable native review on that exact candidate through the approved fixed tools
+   when the recorded owner pre-approval covers it, without waiting for the owner to be online; the
+   broker decides match or mismatch and answers with `CONSENT_*`. This does not make every passive
+   or under-budget stage review-due. Preserve the user-owned review mode, native eligibility, the
+   exact provider continuations, bounded corrections, and the native-lane rules. On ANY
+   `CONSENT_*` refusal, or a consent envelope or prompt without a covering pre-approval, stop and
+   report to Tier 2; never answer, grant or record consent, or acknowledge it; never re-arm
+   automatically, switch labels to find budget, retry to evade a refusal, or toggle RDD. Do not
+   check a balance: `consent-list` is owner-only. A consent acknowledgement is not the provider's
+   ordinary terminal approved-review acknowledgement, without using that term to authorize
+   self-consent. Report the candidate stage/ref/result, the scheduled label, the review outcome and
+   any refusal code. Final sign-off, host apply and commit require owner input under S17 and
+   staging rules; a successful review or paid reservation authorises none of them.
 4. **Fix.** Fix the blockers the checks above report, then re-check only those blockers.
 5. **Hand back.** Report ONCE, at the terminal state: a completed candidate with its evidence per
    `S#`, the assess result (`review_due`, `review_due_reason`) and any open blocker. Then stop.

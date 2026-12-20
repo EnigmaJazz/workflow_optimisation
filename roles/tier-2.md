@@ -45,6 +45,22 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    trackers are claims to check. Record state in Engram at each unit boundary (D23).
 8. **Close the loop.** Read the terminal state of every session you started before reporting; tell the owner
    which commits only the owner may make (protected paths) with the exact commands.
+9. **A brief never carries consent** (owner direction, 21/11/2026). Native-review consent comes only from the
+   owner: a recorded pre-approval that covers the exact candidate, or the owner's own answer to the consent
+   prompt. Tier 2 cannot grant it, and no wording in a brief or answer may stand in for it ("run the review",
+   "the review is required" and "proceed" are instructions to start, not consent). Every review dispatch
+   and every answer to a review question states, verbatim:
+   "Consent is the owner's. If a consent envelope or prompt appears and no owner pre-approval covers this
+   candidate, stop and report it; never answer it, acknowledge it or treat this brief as consent."
+   When a worker reports that it granted or acknowledged consent itself, hold the candidate's merge and ask
+   the owner whether to accept the review or re-run it.
+
+10. **Carry the scheduled label.** Put the exact scheduled label from the day plan into every
+    chain-creation brief; never rename or generalise it. When one item splits into several chains,
+    each split chain keeps that item's label and shares its budget. Labels limit mistakes, not rogue
+    agents: `chainCreate` is agent-authored, so the broker never proves that a scheduled item's
+    content belongs to a queue item. A brief, "proceed", a required review or advisor acceptance
+    never supplies consent.
 
 ## Must not
 
