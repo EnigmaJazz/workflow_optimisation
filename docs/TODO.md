@@ -1208,6 +1208,15 @@ Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q1
 - **Description:** (1) a change set of `block_replace` ops that moves the bulk of the `gentle-ai:orchestrator` and `gentle-ai:agent-routing` blocks into an on-demand user skill and leaves a short pointer in each block; (2) a drift check run after every gentle-ai sync and by the verifier: `changeset.py status` on every `claude-*` set; when gentle-ai restored the exact upstream bytes the set was written against, re-apply (compare-and-swap, safe); when upstream text changed (new gentle-ai version), report a conflict and never overwrite, so the trim is re-derived against the new text; (3) document `gentle-ai sync --agents opencode` for routine syncs so Claude files are not rewritten at all. gentle-ai 4.3.1 offers `--agents` but no per-block opt-out.
 - **Risk:** item 3 (contracts others consume: gentle-ai-managed blocks) and item 5 (delivery tooling). Codex review before merge.
 
+### Q198. OpenCode V2 plugin cache prune (owner via Tech Support, seq 2189, 21/12/26)
+
+- **Status:** IN PROGRESS. Written directly by Claude Code on `fix/q198-v2-cache-prune` (base `45d4d545`). Next: Codex review, then owner merge.
+- **Outcome:** the weekly cleanup removes old plugin copies from the V2 cache without manual work. It keeps the active copy and one rollback copy.
+- **Cause:** the live service runs the V1 script with V1 paths; the `main` copy had the V2 package pass disabled; the config-bound health approval expired after each plugin update, so each weekly run skipped.
+- **Decision (Tier 2):** the prune does not need the health approval. It protects the active, in-use and rollback copies directly. The verifier still writes the approval, and the path unit uses it as a start signal only.
+- **Brief:** `docs/briefs/q198-v2-cache-prune-review.md`.
+- **Out of scope:** sandbox worker disks that `msb` no longer lists (sandbox Tier 2).
+
 ### Q197. Claude 5.6 models in the Claude Code workflow (owner, 21/12/26)
 
 - **Status:** INTERIM APPLIED to `~/.claude` 21/12/26 by `changesets/claude-opus-5-6-interim` (10 ops, journal under `backups/changesets/`). Final split OPEN: the owner says when the 2x usage period ends.
