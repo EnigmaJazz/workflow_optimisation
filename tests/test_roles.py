@@ -26,7 +26,7 @@ class RoleFiles(unittest.TestCase):
         for t in TIERS:
             with self.subTest(tier=t):
                 self.assertTrue((ROLES / f"{t}.md").is_file())
-                self.assertEqual(read(t).splitlines()[0], "version: 1")
+                self.assertRegex(read(t).splitlines()[0], r"^version: [1-9][0-9]*$")
 
     def test_readme_versions_and_lists_every_file(self):
         text = (ROLES / "README.md").read_text()

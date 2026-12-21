@@ -33,7 +33,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "e257fd150b774ae78733476136a5518c61a2084d11debdb22d2028363002fe31"
+CURRENT_PROMPT_SHA256 = "87e1d30365d0bc5aba56d995830d14d1cf55537a3376eb1e8088c120fab612f0"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -57,7 +57,7 @@ CURRENT_PROMPT_SHA256 = "e257fd150b774ae78733476136a5518c61a2084d11debdb22d20283
 # Q178 Gate 14 added the two q178-relay-owner read denies to the top-level read map.
 # Q179 U1 added top-level "autoupdate": false and "automations": false.
 # Q179 U4a set the AFT source pin to 0.66.0 so every derived pin stays exact.
-NONPROMPT_CONFIG_SHA256 = "721c93fba387f00d23d3ef563c87c2ad98d069e535a2768be8f23d1532e25b88"
+NONPROMPT_CONFIG_SHA256 = "5c29a8be584ba6df55c16b6f3fd56d92d493852f2d97b3058cdaa62271ffb1c1"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",
@@ -107,8 +107,8 @@ ALLOWED_RESIDUE = ()
 VALID_CLASSIFICATIONS = ("kept", "moved", "split", "superseded-by-base", "removed-by-design")
 STATIC_DIAGNOSTIC_SENTENCE = (
     "The FIRST verification pass runs on the SAME INITIAL candidate and includes the "
-    "required tests, `gentle-ai-verify-lean` (plus `ce:review` when the route selects it), the Tier 4 Codex diff review where "
-    "the unit's budget owes it, and `aft_inspect` or applicable static diagnostics for every "
+    "required tests, `gentle-ai-verify-lean` (plus `ce:review` when the route selects it), "
+    "and `aft_inspect` or applicable static diagnostics for every "
     "changed path. All findings join the first correction batch. Running diagnostics for the "
     "first time only after correction is a process defect."
 )

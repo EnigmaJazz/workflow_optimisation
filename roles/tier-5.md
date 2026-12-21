@@ -1,4 +1,4 @@
-version: 1
+version: 2
 
 # Tier 5: OpenCode 2, phase implementation end to end
 
@@ -18,12 +18,39 @@ apply come from the task class in `WORKFLOW.md`, not from the brief.
    There is no PM, Planner or advice seat.
 2. **Change.** Implement in the sandbox, test first, staged and unapplied (S17: no worker commits to
    protected paths).
-3. **Assess.** Run `gentle-ai review assess` on the candidate and report the result. Never start a
-   native review: it needs the owner's per-candidate consent, so it runs in the daily review on the
-   staged changes (D37).
+3. **Assess and review.** Run `gentle-ai review assess` on the staged candidate and report the
+   result. Run applicable native review on that exact candidate through the approved fixed tools
+   when the recorded owner pre-approval covers it, without waiting for the owner to be online; the
+   broker decides match or mismatch and answers with `CONSENT_*`. A label match alone does not prove candidate identity: before starting, compare the staged candidate tree object ID with the tree ID inside the scheduled label; if the ID is absent or differs, stop and report to Tier 2. This does not make every passive
+   or under-budget stage review-due. Preserve the user-owned review mode, native eligibility, the
+   exact provider continuations, bounded corrections, and the native-lane rules. On ANY
+   `CONSENT_*` refusal, or a consent envelope or prompt without a covering pre-approval, stop and
+   report to Tier 2; never answer, grant or record consent, or acknowledge it; never re-arm
+   automatically, switch labels to find budget, retry to evade a refusal, or toggle RDD. Do not
+   check a balance: `consent-list` is owner-only. A consent acknowledgement is not the provider's
+   ordinary terminal approved-review acknowledgement, without using that term to authorize
+   self-consent. Report the candidate stage/ref/result, the scheduled label, the review outcome and
+   any refusal code. Final sign-off, host apply and commit require owner input under S17 and
+   staging rules; a successful review or paid reservation authorises none of them.
 4. **Fix.** Fix the blockers the checks above report, then re-check only those blockers.
-5. **Hand back.** Report ONCE, at the terminal state: a completed candidate with its evidence per
-   `S#`, the assess result (`review_due`, `review_due_reason`) and any open blocker. Then stop.
+5. **Send to Codex (Q195).** After the native review of the exact post-correction candidate is
+   approved, call `host_codex_review` one time, when the budget owes a Codex diff review. Give the full
+   base and head commit ids, and the spec path and Run id from the brief. The commits are the exact
+   commit pair that the native review approved: for a staged candidate, the base and result commits of
+   its review clone; for committed work, the reviewed boundary and the new commit. Call it before the
+   approved-review acknowledgement, because the acknowledgement ends the approval that the tool reads.
+   After the receipt or a refusal, complete the acknowledgement. Tier 2 answers the prompt.
+   The tool also needs a broker test record for the exact head tree. The broker writes that record only
+   when it imports a chain stage result: a correction needs a new stage result with its own test record,
+   and other committed work has none.
+   The receipt is not a verdict: Codex sends its verdict to the Run and Tier 2 reads it. On any
+   `codex_review_*` refusal, stop and report the code; do not retry the same candidate. Without an
+   approved native review, a broker test record for the head tree, a spec path or a Run id, do not call
+   the tool; say so in the report, and Tier 2 dispatches the review. This
+   call is not consent and not native review.
+6. **Hand back.** Report ONCE, at the terminal state: a completed candidate with its evidence per
+   `S#`, the assess result (`review_due`, `review_due_reason`), the complete Codex receipt or the refusal code,
+   and any open blocker. Then stop. Tier 2 sends any Codex finding back as a new fix brief.
 
 Tier 2 and Tier 4 examine the candidate. The next phase starts only when they confirm this one is
 complete.

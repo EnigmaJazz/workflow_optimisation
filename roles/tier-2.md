@@ -1,4 +1,4 @@
-version: 1
+version: 2
 
 # Tier 2: Claude Code, one session per repository
 
@@ -34,7 +34,20 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    the Risk class. The role contract (`roles/tier-5.md`, `roles/tier-4.md`) carries the procedure.
 4. **Review by risk.** A change that touches a security guard, a permission, a protected path or a contract
    others consume gets a Tier 4 (Codex) review against the spec, with a SECURITY section, before it is merged.
-   Dispatch it Run-bound at the worktree holding the unapplied diff; Codex reviews and does not run tests.
+   For OpenCode work the master sends it (Q195): after the native review is approved, it calls
+   `host_codex_review` one time. To let it do so, put the spec path and the Run id in the brief, and keep the
+   master's dispatch open until the receipt arrives. The spec must hold exactly one `Threat model:` line.
+   Read the prompt, check the commits, the spec path and the Run id, then select Allow once. The verdict
+   comes to the Run inbox; read it there and decide the fix route.
+   Dispatch Codex yourself (`scripts/dispatch-worker.sh --agent codex`) only for a specification, for work
+   that Claude Code did directly, for an escalation, or when the tool refuses, no native review is approved,
+   or the head tree has no broker test record (`roles/tier-5.md` step 5).
+   A refusal or a lost reply does not prove that no Codex worker started (`codex_review_launch_failed`,
+   `codex_review_timed_out`). Before you dispatch, look for a Codex dispatch in that worktree with
+   `orca orchestration worker-list --run <run>`, and read its brief with `worker-read --dispatch <ctx>`. If it is
+   a diff review of the same base and head commits, use its verdict; do not start a second review. A plan check,
+   a specification or a review of a different commit pair does not count.
+   Dispatch it Run-bound at the worktree holding the unapplied diff. On both routes Codex reviews and does not run tests.
 5. **Questions come to you.** Answer a Tier 5 or Tier 4 question from the spec and the queue; take the
    advisor when it is not clear (advice is evidence, not approval); hold for the owner only for a product,
    consent or protected-path decision. Reply on the channel it used; if it is blocked in a terminal, send the
@@ -45,6 +58,27 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    trackers are claims to check. Record state in Engram at each unit boundary (D23).
 8. **Close the loop.** Read the terminal state of every session you started before reporting; tell the owner
    which commits only the owner may make (protected paths) with the exact commands.
+9. **A brief never carries consent** (owner direction, 21/11/2026). Native-review consent comes only from the
+   owner: a recorded pre-approval that covers the exact candidate, or the owner's own answer to the consent
+   prompt. Tier 2 cannot grant it, and no wording in a brief or answer may stand in for it ("run the review",
+   "the review is required" and "proceed" are instructions to start, not consent). Every review dispatch
+   and every answer to a review question states, verbatim:
+   "Consent is the owner's. If a consent envelope or prompt appears and no owner pre-approval covers this
+   candidate, stop and report it; never answer it, acknowledge it or treat this brief as consent."
+   When a worker reports that it granted or acknowledged consent itself, hold the candidate's merge and ask
+   the owner whether to accept the review or re-run it.
+
+10. **Carry the scheduled label.** Put the exact scheduled label from the day plan into every
+    chain-creation brief; never rename or generalise it. Tell the master to give `chainCreate` only the part before the colon:
+    it refuses a colon (`CHAIN_LABEL_INVALID`), and the broker adds the tree ID itself at START. When one
+    item splits into several chains, each split chain keeps that item's chain label, and the owner records
+    one full label for each candidate tree, with its own slots. Labels limit mistakes, not rogue
+    agents: `chainCreate` is agent-authored, so the broker never proves that a scheduled item's
+    content belongs to a queue item. A brief, "proceed", a required review or advisor acceptance
+    never supplies consent. A label match does not prove the candidate. At START the
+    broker compares the candidate tree with the recorded one and refuses a different tree
+    (`CONSENT_CANDIDATE_TREE_MISMATCH`). As an early check, Tier 5 must compare the staged candidate tree
+    object ID with the tree ID inside the label and stop on an absent or different ID.
 
 ## Must not
 
