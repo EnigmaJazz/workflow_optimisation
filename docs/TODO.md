@@ -879,7 +879,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   (spec D7). Moving the Planner off Sol is one outcome. Keep vendor-independence rules and the
   digest pin in mind when the config changes.
 ### Q104. Role contracts in the deployed prompts, so briefs say what and never how
-- **Status:** DEPLOYED 21/12/26 (`main` `f8c8c074`; the Codex part merged on 10/12/26, tracker 6eadcdc). The short-brief probe is in progress.
+- **Status:** DEPLOYED 21/12/26 (`main` `f8c8c074`; the Codex part merged on 10/12/26, tracker 6eadcdc). The short-brief probe passed (`65b153c9` on `test/q104-short-brief-probe`): one result report with all contract fields. Open: the broker refuses `host_orca_report` `worker_done`, because Orca 1.4.273 needs `worker-show --full` (`broker/src/orca.ts:74`; the sandbox Tier 2 owns it).
 - **Prerequisites:** Q102 (the narrowed orchestrator contract), `roles/tier-5.md` and the
   spec-review section of `roles/tier-4.md` reviewed by the owner (both are marked pending owner review).
 - **Source:** owner, 2026-11-07.
