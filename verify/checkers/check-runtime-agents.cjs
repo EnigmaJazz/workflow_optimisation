@@ -1056,11 +1056,26 @@ function acknowledgeGrantOutsideFailures(agents, allowedAgents) {
   return failures
 }
 // acknowledge-grant-policy:end
+// Q195: host_codex_review launches one Codex review from the host. Tier 2 answers its
+// prompt, so the orchestrator holds exactly `ask` and every other agent resolves to deny.
+// codex-review-grant-policy:begin
+function codexReviewGrantFailures(agents) {
+  const failures=[]
+  const orchestrator=resolvedPermissionValue(agents?.["gentle-orchestrator"],"host_codex_review")
+  if (orchestrator!=="ask") failures.push(`ORCHESTRATOR_HOST_CODEX_REVIEW_NOT_ASK: ${acknowledgeGrantShow(orchestrator)}`)
+  for (const [name,agent] of Object.entries(agents??{})) {
+    if (name==="gentle-orchestrator") continue
+    const value=resolvedPermissionValue(agent,"host_codex_review")
+    if (value!==undefined && value!=="deny") failures.push(`HOST_CODEX_REVIEW_GRANTED_OUTSIDE_ORCHESTRATOR: ${name}=${acknowledgeGrantShow(value)}`)
+  }
+  return failures
+}
+// codex-review-grant-policy:end
 const acknowledgeAskProbe=hostReviewAcknowledgeAllowFailures({permission:{host_review_acknowledge_approved:"ask"}})
 if (!acknowledgeAskProbe.some(failure=>failure.includes("HOST_REVIEW_ACKNOWLEDGE_APPROVED_NOT_ALLOW"))) fail("HOST_REVIEW_ACKNOWLEDGE_APPROVED_ASK_POSITIVE_CONTROL_FAILED")
 
 const registeredHostReads=["host_review_mode_status","host_review_status","host_review_lens_context","host_sandbox_result"]
-const gatedHostMutations=["host_review_diff_read","host_git_commit","host_git_push","host_gh_issue_create","host_plan_append","host_register_project","host_review_start","host_review_materialize","host_review_pipeline_run","host_review_persist","host_review_acknowledge_approved","host_review_validate","host_review_recover","host_sandbox_result_install","host_git_clear_commit_intent"]
+const gatedHostMutations=["host_review_diff_read","host_git_commit","host_git_push","host_gh_issue_create","host_plan_append","host_register_project","host_review_start","host_codex_review","host_review_materialize","host_review_pipeline_run","host_review_persist","host_review_acknowledge_approved","host_review_validate","host_review_recover","host_sandbox_result_install","host_git_clear_commit_intent"]
 // Q156: the five native-review correction capture grants left gatedHostMutations
 // for this explicit allowed list, so the coordinators can record review
 // corrections without a per-call prompt. The top-level default stays `deny`, so a
@@ -1125,6 +1140,9 @@ function hostToolPromptFailures(prompt) {
   ]
   return required.filter((fragment)=>!prompt.includes(fragment)).map((fragment)=>`HOST_TOOL_PROMPT_CLAUSE_MISSING: ${JSON.stringify(fragment)}`)
 }
+for (const failure of codexReviewGrantFailures(deployedAgents)) fail(failure)
+if (codexReviewGrantFailures({"synthetic-agent":{permission:{host_codex_review:"ask"}}}).length!==2) fail("HOST_CODEX_REVIEW_GRANT_POSITIVE_CONTROL_FAILED")
+else console.log("   ok: host_codex_review is ask for the orchestrator and denied for every other agent")
 for (const failure of hostTestRunGlobalDefaultFailures(gp.host_test_run)) fail(failure)
 const hostTestRunGlobalProbe=hostTestRunGlobalDefaultFailures("allow")
 if (!hostTestRunGlobalProbe.includes('HOST_TEST_RUN_GLOBAL_DEFAULT_NOT_DENY: "allow"')) fail("HOST_TEST_RUN_GLOBAL_DEFAULT_POSITIVE_CONTROL_FAILED")

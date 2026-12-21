@@ -34,7 +34,14 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    the Risk class. The role contract (`roles/tier-5.md`, `roles/tier-4.md`) carries the procedure.
 4. **Review by risk.** A change that touches a security guard, a permission, a protected path or a contract
    others consume gets a Tier 4 (Codex) review against the spec, with a SECURITY section, before it is merged.
-   Dispatch it Run-bound at the worktree holding the unapplied diff; Codex reviews and does not run tests.
+   For OpenCode work the master sends it (Q195): after the native review is approved, it calls
+   `host_codex_review` one time. To let it do so, put the spec path and the Run id in the brief, and keep the
+   master's dispatch open until the receipt arrives. The spec must hold exactly one `Threat model:` line.
+   Read the prompt, check the commits, the spec path and the Run id, then select Allow once. The verdict
+   comes to the Run inbox; read it there and decide the fix route.
+   Dispatch Codex yourself (`scripts/dispatch-worker.sh --agent codex`) only for a specification, for work
+   that Claude Code did directly, for an escalation, or when the tool refuses or no native review is approved.
+   Dispatch it Run-bound at the worktree holding the unapplied diff. On both routes Codex reviews and does not run tests.
 5. **Questions come to you.** Answer a Tier 5 or Tier 4 question from the spec and the queue; take the
    advisor when it is not clear (advice is evidence, not approval); hold for the owner only for a product,
    consent or protected-path decision. Reply on the channel it used; if it is blocked in a terminal, send the

@@ -33,8 +33,16 @@ apply come from the task class in `WORKFLOW.md`, not from the brief.
    any refusal code. Final sign-off, host apply and commit require owner input under S17 and
    staging rules; a successful review or paid reservation authorises none of them.
 4. **Fix.** Fix the blockers the checks above report, then re-check only those blockers.
-5. **Hand back.** Report ONCE, at the terminal state: a completed candidate with its evidence per
-   `S#`, the assess result (`review_due`, `review_due_reason`) and any open blocker. Then stop.
+5. **Send to Codex (Q195).** After the native review of the exact post-correction candidate is
+   approved, call `host_codex_review` one time, when the budget owes a Codex diff review. Give the full
+   base and head commit ids, and the spec path and Run id from the brief. Tier 2 answers the prompt.
+   The receipt is not a verdict: Codex sends its verdict to the Run and Tier 2 reads it. On any
+   `codex_review_*` refusal, stop and report the code; do not retry the same candidate. Without an
+   approved native review, a spec path or a Run id, do not call the tool; say so in the report. This
+   call is not consent and not native review.
+6. **Hand back.** Report ONCE, at the terminal state: a completed candidate with its evidence per
+   `S#`, the assess result (`review_due`, `review_due_reason`), the Codex dispatch id or refusal code,
+   and any open blocker. Then stop. Tier 2 sends any Codex finding back as a new fix brief.
 
 Tier 2 and Tier 4 examine the candidate. The next phase starts only when they confirm this one is
 complete.
