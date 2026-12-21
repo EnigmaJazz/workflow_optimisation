@@ -2,9 +2,9 @@
 
 Scope: every sentence in the CURRENT prompt (`global-config/opencode.json` →
 `agent["gentle-orchestrator"].prompt`, sha256
-`ca861de2c3e7f627ed77433b8d36952a902d46ca03a43c4a8760da6caf7d7ac9`, 550 lines)
+`7f56c5afd08da43d237c64705285206f12b60aa398200c53376ae5d29e1f4b63`, 555 lines)
 containing MUST, NEVER, ALWAYS (case-insensitive, word boundary) or "hard rule".
-87 candidate sentences: **59 kept, 1 split, 10 superseded-by-base, 17
+89 candidate sentences: **61 kept, 1 split, 10 superseded-by-base, 17
 removed-by-design; zero unclassified.**
 
 Rows 1-72 were extracted from the pre-T3a1 prompt (sha256
@@ -32,9 +32,9 @@ candidate because the cap sentence contains `never`; both survive in
 Q108 consent sentence contains `never`; its content survives in
 `overlay:user:tier5-role-contract`, so it is `kept`. Q104 moved that sentence from the removed
 `user:daily-review-consent` block into the Tier 5 role contract, which the new block carries
-verbatim from `roles/tier-5.md`. Rows 85-87 classify the other contract sentences that contain
+verbatim from `roles/tier-5.md`. Rows 85-89 classify the other contract sentences that contain
 `never`, and cite Q104 as their source; they survive in that block, so they are `kept`. The
-contract heading `## Must not` is a heading, not a sentence, so it has no row. The 87/59 counts
+contract heading `## Must not` is a heading, not a sentence, so it has no row. The 89/61 counts
 are tallied from these rows, not predicted.
 
 Classification meanings:
@@ -137,6 +137,8 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 85 | Q104 | "The brief says what the phase is; this contract says how, and the brief never repeats it." | kept | overlay:user:tier5-role-contract |
 | 86 | Q104 | "If the patch does not apply cleanly, stop and report; never edit it." | kept | overlay:user:tier5-role-contract |
 | 87 | Q104 | "Minimal never removes tests, required validation or the Risk line." | kept | overlay:user:tier5-role-contract |
+| 88 | Q104 | "A phase on a staging chain stays staged and unapplied: never install it for a check." | kept | overlay:user:tier5-role-contract |
+| 89 | Q104 | "For a feature-branch work-unit commit, the master calls the ask-gated `host_git_commit` itself and never delegates it." | kept | overlay:user:tier5-role-contract |
 
 ## Structural coupling note
 

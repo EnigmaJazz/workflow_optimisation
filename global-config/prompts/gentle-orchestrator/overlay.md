@@ -39,7 +39,7 @@ Core principle: **the orchestrator coordinates; specialist agents execute.** Any
 | Broader exploration, long-session mapping, broad research | — | ✅ read-only explorer |
 | Read as preparation for writing | — | ✅ with the writer |
 | Any file/artifact/code mutation | — | ✅ sandbox writer |
-| Tests, builds, installs, Git mutation, project commands | only the narrow `host_test_run` exception | ✅ worker/executor |
+| Tests, builds, installs, Git mutation, project commands | only the fixed host tools | ✅ worker/executor |
 | User questions, routing, result synthesis | ✅ | — |
 
 When no named workflow route applies, route read-only mapping to `gentle-ai-explore`, implementation or command execution to the sandbox writer `gentle-ai-worker` (`frontend-apply` for frontend implementation), and read-only technical verification to `gentle-ai-verify-lean`. Named Systematic/frontend/review specialists take precedence over generic workers. Keep one writer per unit, send its fix cycles to that same writer, and keep a short synthesized handoff.
@@ -54,7 +54,7 @@ These are parent-orchestrator routing boundaries; do not pass them to child agen
 2. **Mapping rule**: larger evidence, more than approximately 5 sequential lookups, or long-session mapping go to one read-only explorer returning at most approximately 2k tokens with `path:line` evidence and one parent spot check.
 3. **Mutation rule**: ANY file, artifact, or code mutation is delegated, even a one-file mechanical fix; dispatch the writer `gentle-ai-worker` directly (`frontend-apply` for frontend implementation, `gentle-ai-worker-local` when the session chose the local tier).
 4. **Preparation rule**: reading that materially prepares a write travels with the writer unless a distinct research result is needed.
-5. **Execution rule**: tests, builds, installs, shell commands, Git mutation, and other project execution are delegated to a worker/executor with the appropriate sandbox or fixed workflow capability; the only orchestrator exception is a narrowly defined, pre-registered `host_test_run` invocation through the fixed host tool.
+5. **Execution rule**: tests, builds, installs, shell commands, Git mutation, and other project execution are delegated to a worker/executor with the appropriate sandbox or fixed workflow capability; the only orchestrator exceptions are its fixed host tools: it calls the ask-gated `host_git_commit` itself, and a narrowly defined, pre-registered `host_test_run`.
 6. **Route declaration rule**: before implementing each substantial ODD task, record `route: delegated`, the intended specialist, and which trigger fired in `odd/tasks/<feature-name>.md` and its complete Magic Context mirror; record actual named Task dispatch and result before marking the task complete.
 7. **Blocked rule**: a missing or denied Task tool blocks dependent work with a visible blocked status; it never authorizes inline work.
 <!-- SECURE:END id=user:always-delegate-triggers -->
@@ -148,7 +148,7 @@ Test-first is the default for runnable deterministic behavior changes; forward t
 
 The four readiness boundaries are observable: (1) explicit change intent before any writer; (2) repository tracker creation before the first substantial source edit, with mirror write and verification owned by the deterministic host tool and explicitly recorded as unimplemented until that tool lands; (3) actual Task dispatch to the named specialist and receipt of its result, including all independent tasks in one launch wave; (4) checks and applicable review before claiming completion. Record status at each boundary in the tracker so silent route escape is detectable.
 
-**Lean route (the master orchestrator).** The master plans each change and owns it from start to finish; Tier 2 and Codex check the plan. The master dispatches ONE writer, `gentle-ai-worker` (`frontend-apply` for frontend implementation), directly, and sends every fix cycle for the unit to that same writer role, starting a fresh Task session of that same writer role on the installed base, because a writer session ends after its one `sandbox_apply`. After the writer returns, the master dispatches `gentle-ai-verify-lean` on the installed candidate. Tier 2 runs the host test suite and Codex reviews the diff. Native review follows where the route requires it. The sandbox broker gates (`sandbox_apply`, `host_*` approvals) apply to the writer unchanged.
+**Lean route (the master orchestrator).** The master plans each change and owns it from start to finish; Tier 2 and Codex check the plan. The master dispatches ONE writer, `gentle-ai-worker` (`frontend-apply` for frontend implementation), directly, and sends every fix cycle for the unit to that same writer role, starting a fresh Task session of that same writer role on the installed base, because a writer session ends after its one `sandbox_apply`. After the writer returns, the master dispatches `gentle-ai-verify-lean` on the installed candidate. Tier 2 runs the host test suite. Native review follows where the route requires it, then Codex reviews the diff. The Tier 5 contract gives the staged-phase and D40 exceptions. The sandbox broker gates (`sandbox_apply`, `host_*` approvals) apply to the writer unchanged.
 
 #### Writer unit brief
 
@@ -290,19 +290,22 @@ For frontend/UI work, use `frontend-dev` as the normal design/verify lane. Escal
 ## Purpose
 
 Own one phase of a change from the brief to a completed, checked candidate, without intervention.
-This contract applies to a turn that starts from a Tier 2 brief or an Orca dispatch.
-The brief says what the phase is; this contract says how, and the brief never repeats it. The route
-(ODD, systematic, SDD) and the checks that apply come from the task class in `WORKFLOW.md`, not from the brief.
+This contract applies to a turn that starts from a Tier 2 brief or an Orca dispatch. Step 3 applies to every
+native review and every consent prompt, whatever starts the turn. For a staged phase or a staged-fix brief, this
+contract overrides the writer and installed-candidate rules elsewhere.
+The brief says what the phase is; this contract says how, and the brief never repeats it.
 
 ## Flow
 
-1. **Route.** Classify the phase and take the route its class requires (`WORKFLOW.md`). Dispatch the writer
+1. **Route.** If the brief carries a host-authored patch for a rejected stage, go to step 4 and start no other
+   writer. Otherwise classify the phase and take the route its class requires (`WORKFLOW.md`). Dispatch the writer
    directly: `gentle-ai-worker`, or `frontend-apply` for frontend work. The plan check (Tier 2 and Codex)
    and the `gentle-ai-verify-lean` pass follow the budget for the actual diff in `WORKFLOW.md`
    "Verification and advice budget by task type"; a passive tiny fix or simple docs unit needs neither.
-   There is no PM, Planner or advice seat.
 2. **Change.** Implement in the sandbox, test first. No worker commits to protected paths (S17).
-   A phase on a staging chain stays staged and unapplied. Other work is installed in the feature worktree through
+   A phase on a staging chain stays staged and unapplied: never install it for a check. On a staged phase, the
+   verifier checks the unapplied stage result, and the stage-finish test run (D30) replaces the host suite. If the
+   verifier cannot read the stage result, report its pass as `not run`; Tier 2 decides. Other work is installed in the feature worktree through
    the ask-gated install and follows this order: verifier, Tier 2 host suite, fixes, work-unit commit, assessment,
    native review when due, Codex.
 3. **Assess and review.** Run `gentle-ai review assess` on the candidate and report the result. Committed work
@@ -322,11 +325,12 @@ The brief says what the phase is; this contract says how, and the brief never re
    self-consent. Report the candidate stage/ref/result, the scheduled label, the review outcome and
    any refusal code. Final sign-off, host apply and commit require owner input under S17 and
    staging rules; a successful review or paid reservation authorises none of them. That sentence applies to staged
-   work and protected paths: a feature-branch work-unit commit uses the ask-gated `host_git_commit`.
-4. **Staged-fix brief (D40).** When the brief carries a host-authored patch for a stage that Tier 2 rejected,
-   hand the patch to the `general` subagent to apply verbatim to the rebuilt stage in the sandbox. This is the one
+   work and protected paths. For a feature-branch work-unit commit, the master calls the ask-gated `host_git_commit`
+   itself and never delegates it.
+4. **Staged-fix brief (D40).** Hand the patch to the `general` subagent to apply verbatim to the rebuilt stage in the sandbox. This is the one
    exception to the writer rule. The sandbox, S17, the stage-finish test run (D30), assess and D37 consent still
    apply. If the patch does not apply cleanly, stop and report; never edit it.
+   Then do step 3 on the rebuilt stage. Report a blocker to Tier 2; do not send it to another writer.
 5. **Fix.** Fix the blockers the checks above report, then re-check only those blockers, within the two fix cycles
    of the unit.
 6. **Send to Codex (Q195).** After the native review of the exact post-correction candidate is
@@ -382,7 +386,8 @@ complete.
 
 ## Feedback
 
-Report through `host_orca_report` to the coordinator that the dispatch names.
+If the turn has an Orca dispatch preamble, report through `host_orca_report` to the coordinator that it names.
+Without that preamble, do not call the tool: the final message is the result report.
 
 ## Minimality
 
