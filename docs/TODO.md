@@ -1207,6 +1207,14 @@ Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q1
 - **Description:** (1) a change set of `block_replace` ops that moves the bulk of the `gentle-ai:orchestrator` and `gentle-ai:agent-routing` blocks into an on-demand user skill and leaves a short pointer in each block; (2) a drift check run after every gentle-ai sync and by the verifier: `changeset.py status` on every `claude-*` set; when gentle-ai restored the exact upstream bytes the set was written against, re-apply (compare-and-swap, safe); when upstream text changed (new gentle-ai version), report a conflict and never overwrite, so the trim is re-derived against the new text; (3) document `gentle-ai sync --agents opencode` for routine syncs so Claude files are not rewritten at all. gentle-ai 4.3.1 offers `--agents` but no per-block opt-out.
 - **Risk:** item 3 (contracts others consume: gentle-ai-managed blocks) and item 5 (delivery tooling). Codex review before merge.
 
+### Q196. Broker check of the candidate tree ID for daily review consent (Q108 R1-001, 21/12/26)
+
+- **Status:** QUEUED 21/12/26. Owner approved filing; owner decides the schedule. Sandbox Tier 2 owns it.
+- **Source:** workflow Tier 2 msg_17267cba24f9 (seq 2159). Q108 W1 port U1 review, lineage `review-e501adcc905af26f`, finding R1-001 CRITICAL: daily pre-approval names labels only, and `chainCreate` is agent-authored, so an agent can put any staged content under an approved label and start a native review.
+- **Workflow side:** commit `0cad9428` (branch `feat/q108-w1-port`): label = `<queue-label>:<candidate-tree-object-id>`; Tier 5 compares the staged candidate tree with that ID. Agent-side only.
+- **Description:** the broker rejects review START under a daily pre-approval when the staged candidate tree object ID does not equal the tree ID in the recorded label. Refusal uses a closed `CONSENT_*` code. Touches the Q174/Q175 consent path (`broker/src/review-consent.ts`, `sdd-service.ts`); security guard, Tier 4 review, D44 plan route.
+- **Threat model:** in scope: an agent that starts a native review on content the owner did not pre-approve. Out of scope: hostile local users, a compromised broker.
+
 ### Q195. Native review and fixes first in OpenCode; the master sends to Codex itself (19/12/26)
 
 - **Status:** IN PROGRESS 19/12/26. Brief `docs/briefs/q195-opencode-review-first-codex.md`. Judged tool contract: `~/orca/advice/agent-sandbox-integration/q195-host-codex-review.md` (s2 contract, s2.10 permission layers, s6 owner decisions). Sandbox Tier 2 builds the tool. Workflow side after sandbox U0: `global-config/opencode.json` global `host_codex_review: deny` + `gentle-orchestrator` `ask` (inside the existing block), derive, verifier check, roles; Tier 2 chooses the wait mode after U0.
