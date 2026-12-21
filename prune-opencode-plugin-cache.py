@@ -269,8 +269,6 @@ def select_stale(
 
 
 def find_stale(config_dir: Path, cache_dir: Path, keep_rollback: int, cutoff: float) -> tuple[list[Copy], list[str]]:
-    if cache_dir != cache_dir.resolve():
-        raise RuntimeError(f"the cache path contains a symbolic link: {cache_dir}")
     configuration = configured_references(config_dir)
     references, config_modified = configuration
     starts = opencode_start_times(config_dir, cache_dir)
@@ -288,6 +286,8 @@ def find_stale(config_dir: Path, cache_dir: Path, keep_rollback: int, cutoff: fl
             stale.extend(selected)
     if configured_references(config_dir) != configuration:
         raise SafetyRefusal("the configuration changed during the selection")
+    if cache_dir != cache_dir.resolve():
+        raise RuntimeError(f"the cache path contains a symbolic link: {cache_dir}")
     return stale, notes
 
 

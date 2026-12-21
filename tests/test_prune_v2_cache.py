@@ -60,6 +60,24 @@ class V2CachePrune(unittest.TestCase):
         os.utime(root, (stamp / 1000,) * 2)
         return root
 
+    def scan(self):
+        return list(self.processes)
+
+    def run_with_last_scan(self, change):
+        """Run with one stale copy; call change in the process scan of the selection before its delete."""
+        scans = []
+
+        def scan():
+            scans.append(1)
+            if len(scans) == 2:
+                change()
+            return []
+
+        with mock.patch.object(self, "scan", scan):
+            result = self.run_prune()
+        self.assertEqual(len(scans), 2)
+        return result
+
     def run_prune(self, *extra, apply=True):
         argv = ["prune", "--config-dir", str(self.config), "--cache-dir", str(self.npm),
                 "--aft-bin-dir", str(self.tmp / "no-aft"), *extra]
@@ -67,7 +85,7 @@ class V2CachePrune(unittest.TestCase):
             argv.append("--apply")
         out = io.StringIO()
         with mock.patch.object(sys, "argv", argv), redirect_stdout(out), redirect_stderr(out), \
-                mock.patch.object(self.mod, "opencode_start_times", lambda config, cache: list(self.processes)):
+                mock.patch.object(self.mod, "opencode_start_times", lambda config, cache: self.scan()):
             code = self.mod.run()
         return code, out.getvalue()
 
@@ -169,21 +187,17 @@ class V2CachePrune(unittest.TestCase):
         self.assertIn("skip:", out)
         self.assertKept(loaded)
 
-    def test_stops_when_the_cache_moves_behind_a_link_during_the_run(self):
+    def test_stops_when_the_cache_moves_behind_a_link_during_the_last_scan(self):
         self.copy("2.0.0", 20, "2.0.0")
         self.copy("~1.9.0", 25, "1.9.0")
         old = self.copy("~1.8.0", 30, "1.8.0")
         backup = self.tmp / "backup"
-        real = self.mod.directory_size
 
-        def move(root):
-            size = real(root)
+        def move():
             self.npm.rename(backup)
             self.npm.symlink_to(backup)
-            return size
 
-        with mock.patch.object(self.mod, "directory_size", move):
-            code, out = self.run_prune()
+        code, out = self.run_with_last_scan(move)
         self.assertEqual(code, 2)
         self.assertIn("symbolic link", out)
         self.assertKept(backup / old.relative_to(self.npm))
@@ -243,22 +257,8 @@ class V2CachePrune(unittest.TestCase):
         self.copy("2.0.0", 20, "2.0.0")
         self.copy("~1.9.0", 25, "1.9.0")
         old = self.copy("~1.8.0", 30, "1.8.0")
-        scans = []
-
-        def scan(config, cache):
-            scans.append(1)
-            if len(scans) == 2:  # the last selection before the delete
-                self.configure(f"{PKG}@~1.8.0")
-            return []
-
-        out = io.StringIO()
-        argv = ["prune", "--config-dir", str(self.config), "--cache-dir", str(self.npm),
-                "--aft-bin-dir", str(self.tmp / "no-aft"), "--apply"]
-        with mock.patch.object(sys, "argv", argv), redirect_stdout(out), \
-                mock.patch.object(self.mod, "opencode_start_times", scan):
-            self.mod.run()
-        self.assertEqual(len(scans), 2)
-        self.assertIn("skip:", out.getvalue())
+        _, out = self.run_with_last_scan(lambda: self.configure(f"{PKG}@~1.8.0"))
+        self.assertIn("skip:", out)
         self.assertKept(old)
 
     def test_keeps_a_loaded_copy_that_was_rejected_later(self):
