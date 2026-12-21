@@ -1,5 +1,5 @@
 [Unit]
-Description=Weekly health-approved OpenCode plugin cache cleanup
+Description=Weekly OpenCode plugin cache cleanup
 
 [Timer]
 OnCalendar=weekly
