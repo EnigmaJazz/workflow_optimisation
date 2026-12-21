@@ -70,6 +70,7 @@ RULES = (
     Rule("t1-no-repo-wide", "tier-1", "forbid", "repository-wide consent"),
     Rule("t1-rewrite-agent-signs", "tier-1", "forbid", "the agent may run, sign or record consent"),
     Rule("t2-exact-label", "tier-2", "require", "exact scheduled label"),
+    Rule("t2-broker-tree-check", "tier-2", "require", "`CONSENT_CANDIDATE_TREE_MISMATCH`"),
     Rule("t2-bare-chain-label", "tier-2", "require", "give `chainCreate` only the part before the colon"),
     Rule("t2-record-per-tree", "tier-2", "require", "one full label for each candidate tree"),
     Rule("t2-no-shared-budget", "tier-2", "forbid", "shares its budget"),
