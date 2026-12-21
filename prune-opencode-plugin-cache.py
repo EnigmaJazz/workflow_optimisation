@@ -269,10 +269,12 @@ def select_stale(
 
 
 def find_stale(config_dir: Path, cache_dir: Path, keep_rollback: int, cutoff: float) -> tuple[list[Copy], list[str]]:
+    if cache_dir != cache_dir.resolve():
+        raise RuntimeError(f"the cache path contains a symbolic link: {cache_dir}")
     configuration = configured_references(config_dir)
     references, config_modified = configuration
     starts = opencode_start_times(config_dir, cache_dir)
-    if any(start + 2 < config_modified for start in starts):
+    if any(start < config_modified for start in starts):
         raise SafetyRefusal("a running OpenCode process predates its configuration; restart it first")
     stale: list[Copy] = []
     notes = []
@@ -292,8 +294,6 @@ def find_stale(config_dir: Path, cache_dir: Path, keep_rollback: int, cutoff: fl
 def prune_plugin_copies(args: argparse.Namespace) -> None:
     config_dir = args.config_dir.expanduser().resolve()
     cache_dir = Path(os.path.abspath(args.cache_dir.expanduser()))
-    if cache_dir != cache_dir.resolve():
-        raise RuntimeError(f"the cache path contains a symbolic link: {cache_dir}")
     cutoff = time.time() - args.minimum_age_days * DAY_SECONDS
     stale, notes = find_stale(config_dir, cache_dir, args.keep_rollback, cutoff)
     for note in notes:

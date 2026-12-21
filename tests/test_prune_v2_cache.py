@@ -159,6 +159,35 @@ class V2CachePrune(unittest.TestCase):
         self.assertIn("skip:", out)
         self.assertKept(old)
 
+    def test_skips_when_a_process_started_just_before_the_configuration_changed(self):
+        self.copy("2.0.0", 20, "2.0.0")
+        self.copy("~1.9.0", 25, "1.9.0")
+        loaded = self.copy("~1.8.0", 30, "1.8.0")
+        self.configure(f"{PKG}@2.0.0", age=DAY)
+        self.processes = [self.now - DAY - 1]
+        _, out = self.run_prune()
+        self.assertIn("skip:", out)
+        self.assertKept(loaded)
+
+    def test_stops_when_the_cache_moves_behind_a_link_during_the_run(self):
+        self.copy("2.0.0", 20, "2.0.0")
+        self.copy("~1.9.0", 25, "1.9.0")
+        old = self.copy("~1.8.0", 30, "1.8.0")
+        backup = self.tmp / "backup"
+        real = self.mod.directory_size
+
+        def move(root):
+            size = real(root)
+            self.npm.rename(backup)
+            self.npm.symlink_to(backup)
+            return size
+
+        with mock.patch.object(self.mod, "directory_size", move):
+            code, out = self.run_prune()
+        self.assertEqual(code, 2)
+        self.assertIn("symbolic link", out)
+        self.assertKept(backup / old.relative_to(self.npm))
+
     def test_skips_a_package_whose_active_copy_is_absent(self):
         old = [self.copy("~1.9.0", days, f"1.9.{days}") for days in (20, 30, 40)]
         _, out = self.run_prune()
