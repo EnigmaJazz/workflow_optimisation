@@ -101,8 +101,8 @@ complete.
 
 ## Feedback
 
-If the turn has an Orca dispatch preamble, report through `host_orca_report` to the coordinator that it names.
-Without that preamble, do not call the tool: the final message is the result report.
+Report through `host_orca_report` to the coordinator that the dispatch names. Without a dispatch preamble, the final
+message is the result report.
 
 ## Minimality
 

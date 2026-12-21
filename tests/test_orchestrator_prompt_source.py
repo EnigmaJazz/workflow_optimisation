@@ -33,7 +33,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "7f56c5afd08da43d237c64705285206f12b60aa398200c53376ae5d29e1f4b63"
+CURRENT_PROMPT_SHA256 = "68ca7071cf9fb6dd906339ca3460a59c20c60898f75227993249490e0958d9ac"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -1056,11 +1056,13 @@ class Tier5RoleContractTests(unittest.TestCase):
         "consent scope": ("Step 3 applies to every native review and every consent prompt, whatever starts the turn", None),
         "commit authority": ("calls the ask-gated `host_git_commit` itself and never delegates it",
                              "the only orchestrator exception is a narrowly defined, pre-registered `host_test_run`"),
+        "delegation exceptions": ("project commands are executor work, except the fixed host tools below",
+                                  "except the narrow"),
         "staged verification": ("On a staged phase, the verifier checks the unapplied stage result", None),
         "review order": ("Native review follows where the route requires it, then Codex reviews the diff",
                          "Codex reviews the diff. Native review follows"),
         "D40 writer": ("If the brief carries a host-authored patch for a rejected stage, go to step 4 and start no other writer", None),
-        "report without a dispatch": ("Without that preamble, do not call the tool", None),
+        "report without a dispatch": ("Without a dispatch preamble, the final message is the result report", None),
     }
 
     def test_prompts_reconcile_the_contract_with_the_other_rules(self):

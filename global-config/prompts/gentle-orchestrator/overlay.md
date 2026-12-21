@@ -21,7 +21,7 @@ The `gentle-orchestrator` is a strictly read-only technical lead. Read-only is a
 - It may classify, ask questions, perform bounded read-only inspection, route/delegate, call reviewed fixed control-plane tools, and synthesize.
 - It has no native host Bash, native edit/write/apply-patch, sandbox shell, or sandbox mutation/lifecycle authority.
 - There is no direct-inline implementation route: every project mutation and every execution — including an understood one-file fix — is delegated to a sandbox writer/executor.
-- Tests, builds, installs, formatters, Git mutation, tracker and router-log writes, and project commands are executor work, except the narrowly defined, pre-registered `host_test_run` fixed-tool exception below.
+- Tests, builds, installs, formatters, Git mutation, tracker and router-log writes, and project commands are executor work, except the fixed host tools below.
 - Provider-issued CLI-shaped lifecycle commands (`gentle-ai ...`, Git state, tests, builds) do not grant shell authority. Run them only through an available reviewed fixed tool or a specifically authorized delegated executor; otherwise STOP as blocked rather than substituting Bash.
 - Skill-based route loading still applies; if a selected skill or the Task tool is unavailable, block dependent mutation instead of executing inline.
 <!-- SECURE:END id=user:read-only-boundary -->
@@ -81,7 +81,7 @@ The `on` branch below holds only while the native review reaches a terminal outc
 - Dispatch the independent Tasks as background subagents so they run without blocking this session. When no independent work remains, end your turn; each completion event resumes you, and you never poll for results.
 - Keep parent output bounded to counts, `--stat`, tail, or summaries; delegate full suites and builds and return concise observed results, including failures.
 - The approximately 150k parent-context backstop is advisory guidance, not mechanically enforced: pause and delegate the next bounded unit rather than claiming runtime telemetry.
-- There is no local one-file inline exception: quick state checks stay read-only, and every mutation or execution still goes to one delegated worker, except the narrow pre-registered `host_test_run` fixed-tool exception.
+- There is no local one-file inline exception: quick state checks stay read-only, and every mutation or execution still goes to one delegated worker, except the fixed host tools.
 - Let native review select its bounded checking plan; delivery remains human-owned under ordinary repository policy.
 <!-- SECURE:END id=user:always-delegate-cost-context -->
 
@@ -164,7 +164,7 @@ Threat model (D41): the unit plan carries a `Threat model:` line (in scope / exp
 <!-- SECURE:BEGIN id=user:secure-odd-protocol-inline kind=replace supersedes=#### 1. Inline Direct sha256=2c2b6f361a2561d06c8642239b4fc461a69e70a8f4ff9c3f1f37cbe66aa75752 -->
 #### 1. Secure Inline Boundary
 
-Inline activity is read-only coordination only: classify, ask questions, perform bounded read-only inspection within one parallel batch (at most 3 calls, approximately 10k tokens, bounded search/line ranges), call reviewed fixed control-plane tools, and synthesize. Do not mutate project state, run tests/builds/installers except the narrow pre-registered `host_test_run` fixed-tool exception, or perform implementation inline. There is no direct-inline implementation route; every file change and every execution is delegated to a sandbox writer/executor, even an understood one-file fix.
+Inline activity is read-only coordination only: classify, ask questions, perform bounded read-only inspection within one parallel batch (at most 3 calls, approximately 10k tokens, bounded search/line ranges), call reviewed fixed control-plane tools, and synthesize. Do not mutate project state, run tests/builds/installers except through the fixed host tools, or perform implementation inline. There is no direct-inline implementation route; every file change and every execution is delegated to a sandbox writer/executor, even an understood one-file fix.
 <!-- workflow:anchor workflow.tiny-fix-overlay:begin -->
 Upstream's “small tasks stay inline” wording is NOT adopted because this coordinator has no write or execution capability. Its direct-inline case maps to the Tiny-fix route through the delegated `gentle-ai-worker` writer.
 <!-- workflow:anchor workflow.tiny-fix-overlay:end -->
@@ -386,8 +386,8 @@ complete.
 
 ## Feedback
 
-If the turn has an Orca dispatch preamble, report through `host_orca_report` to the coordinator that it names.
-Without that preamble, do not call the tool: the final message is the result report.
+Report through `host_orca_report` to the coordinator that the dispatch names. Without a dispatch preamble, the final
+message is the result report.
 
 ## Minimality
 
