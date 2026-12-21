@@ -53,6 +53,11 @@ top-up is a revoke followed by a fresh record with the full new N, never an incr
 owner runs, signs or records that statement; agents never execute, sign or record it.
 Presenting the day plan is not consent.
 
+Each label binds one exact candidate tree. Write it as `<queue-label>:<candidate-tree-object-id>`,
+where the object ID is the owner-confirmed candidate tree object ID from the day plan. A label
+without that exact object ID is not a pre-approval. A correction changes the tree, so the owner records
+a new label for the corrected candidate before its review.
+
 ## Stage review (Q102)
 
 Tier 1 and the owner review staged work in an OpenCode `stage-review` session. Open it with the
