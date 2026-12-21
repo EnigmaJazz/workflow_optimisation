@@ -60,7 +60,7 @@ RULES = (
     ("tier-1", "no-repository-wide", "forbid", "repository-wide consent"),
     ("tier-1", "owner-apply-commit", "require", "owner runs, signs or records"),
     ("tier-2", "scheduled-label-carried", "require", "exact scheduled label"),
-    ("tier-2", "split-chain-shares-budget", "require", "shares its budget"),
+    ("tier-2", "record-per-candidate-tree", "require", "one full label for each candidate tree"),
     ("tier-2", "not-rogue-boundary", "require", "Labels limit mistakes, not rogue"),
     ("tier-2", "chaincreate-agent-authored", "require", "`chainCreate` is agent-authored"),
     ("tier-2", "brief-not-consent", "require", "never supplies consent"),
@@ -169,7 +169,7 @@ def target_contents():
 # One required boundary per consumer and one prohibited phrase that contradicts D37.
 REMOVALS = {
     "tier-1": ("no-self-record", "agents never execute, sign or record"),
-    "tier-2": ("split-chain-shares-budget", "shares its budget"),
+    "tier-2": ("record-per-candidate-tree", "one full label for each candidate tree"),
     "tier-5": ("without-owner-online", "without waiting for the owner"),
     "gentle-orchestrator": ("without-owner-online", "without waiting for the owner"),
     "pm-odd": ("without-owner-online", "without waiting for the owner"),

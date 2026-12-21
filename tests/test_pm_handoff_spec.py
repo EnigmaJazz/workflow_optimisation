@@ -400,7 +400,8 @@ class PMHandoffSpecTest(unittest.TestCase):
         self.assertNotIn("The Planner runs the required post-code check", odd)
         self.assertNotIn("`ce:review` where it substitutes)", odd)
         tier5 = (root / "roles/tier-5.md").read_text(encoding="utf-8")
-        self.assertIn("the post-code `advisor-*` check", tier5)
+        # Q104: role v3 follows the lean route of main, which has no Planner.
+        self.assertNotIn("Planner owns", tier5)
         self.assertNotIn("the post-code advisory check", tier5)
         spec = SPEC_PATH.read_text(encoding="utf-8")
         self.assertIn("The Planner dispatches the required post-code `advisor-*` check", spec)
