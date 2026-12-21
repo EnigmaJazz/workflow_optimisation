@@ -879,7 +879,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   (spec D7). Moving the Planner off Sol is one outcome. Keep vendor-independence rules and the
   digest pin in mind when the config changes.
 ### Q104. Role contracts in the deployed prompts, so briefs say what and never how
-- **Status:** IN PROGRESS. The Codex part merged on 10/12/26 (tracker 6eadcdc). The Tier 5 prompt part is on `feat/q104-tier5-prompt` (35d1cbff), ready for the owner merge and deployment (21/12/26). The short-brief probe follows the deployment.
+- **Status:** DEPLOYED 21/12/26 (`main` `f8c8c074`; the Codex part merged on 10/12/26, tracker 6eadcdc). The short-brief probe is in progress.
 - **Prerequisites:** Q102 (the narrowed orchestrator contract), `roles/tier-5.md` and the
   spec-review section of `roles/tier-4.md` reviewed by the owner (both are marked pending owner review).
 - **Source:** owner, 2026-11-07.
