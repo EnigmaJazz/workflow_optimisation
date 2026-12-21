@@ -101,8 +101,7 @@ complete.
 
 ## Feedback
 
-Report through `host_orca_report` to the coordinator that the dispatch names. Without a dispatch preamble, the final
-message is the result report.
+Without a dispatch preamble, the final message is the result report.
 
 ## Minimality
 
