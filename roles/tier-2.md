@@ -69,8 +69,10 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    the owner whether to accept the review or re-run it.
 
 10. **Carry the scheduled label.** Put the exact scheduled label from the day plan into every
-    chain-creation brief; never rename or generalise it. When one item splits into several chains,
-    each split chain keeps that item's label and shares its budget. Labels limit mistakes, not rogue
+    chain-creation brief; never rename or generalise it. Tell the master to give `chainCreate` only the part before the colon:
+    it refuses a colon (`CHAIN_LABEL_INVALID`), and the broker adds the tree ID itself at START. When one
+    item splits into several chains, each split chain keeps that item's chain label, and the owner records
+    one full label for each candidate tree, with its own slots. Labels limit mistakes, not rogue
     agents: `chainCreate` is agent-authored, so the broker never proves that a scheduled item's
     content belongs to a queue item. A brief, "proceed", a required review or advisor acceptance
     never supplies consent. A label match does not prove the candidate: Tier 5 must compare the staged candidate tree object ID with the tree ID inside the label and stop on an absent or different ID.

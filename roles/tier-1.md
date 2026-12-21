@@ -46,7 +46,8 @@ Presenting the day plan is not consent.
 
 Each label binds one exact candidate tree. Write it as `<queue-label>:<candidate-tree-object-id>`,
 where the object ID is the owner-confirmed candidate tree object ID from the day plan. A label
-without that exact object ID is not a pre-approval.
+without that exact object ID is not a pre-approval. A correction changes the tree, so the owner records
+a new label for the corrected candidate before its review.
 
 ## Minimality
 
