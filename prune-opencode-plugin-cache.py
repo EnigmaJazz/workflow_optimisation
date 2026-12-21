@@ -7,7 +7,8 @@ updates, so a reference that leaves the configuration stays on disk.
 
 For each package in the V2 configuration this script keeps the active copy, each copy that a running
 OpenCode process can use, and the newest copies of a different version for rollback. Packages that are
-not configured are not touched. A deleted copy can be installed again from npm.
+not configured are not touched. A deleted copy can be installed again from npm. Project configuration
+files are not read.
 
 Dry-run is the default. Use --apply to delete. This is for a timer or path unit, not for an OpenCode
 service start or stop hook.
@@ -180,7 +181,15 @@ def opencode_start_times(config_dir: Path, cache_dir: Path, proc: Path = Path("/
 
         if opencode_dir("XDG_CACHE_HOME", ".cache") != cache_dir.parent:
             continue
-        if opencode_dir("XDG_CONFIG_HOME", ".config") != config_dir:
+        overrides = {
+            "OPENCODE_CONFIG": config_dir / "opencode.json",
+            "OPENCODE_CONFIG_DIR": config_dir,
+            "OPENCODE_CONFIG_CONTENT": None,
+        }
+        if opencode_dir("XDG_CONFIG_HOME", ".config") != config_dir or any(
+            environment.get(name) and (wanted is None or Path(environment[name]).resolve() != wanted.resolve())
+            for name, wanted in overrides.items()
+        ):
             raise SafetyRefusal(f"OpenCode pid {process.name} uses this cache with a different configuration")
         try:
             starts.append(process_start_epoch(process))
@@ -244,11 +253,10 @@ def select_stale(
             return None
         active.add(loadable[-1])
         for start in starts:
-            # A process loads the newest copy at its start, or one installed after its start. The copy
-            # can have a rejected marker now that it did not have then.
-            for group in (below, loadable):
-                in_use.update([copy for copy in group if copy.stamp < start * 1000][-1:])
-            in_use.update(copy for copy in below if copy.stamp >= start * 1000)
+            # A copy without a marker now had none at the process start, so the process did not load an
+            # older copy. Each newer copy can be the loaded one: its marker can be newer than the load.
+            oldest = max((copy.stamp for copy in loadable if copy.stamp < start * 1000), default=0)
+            in_use.update(copy for copy in below if copy.stamp >= oldest)
     active_versions = {copy.version for copy in active}
     rollback = [
         copy for copy in reversed(copies) if not copy.rejected and copy.version not in active_versions
@@ -261,7 +269,8 @@ def select_stale(
 
 
 def find_stale(config_dir: Path, cache_dir: Path, keep_rollback: int, cutoff: float) -> tuple[list[Copy], list[str]]:
-    references, config_modified = configured_references(config_dir)
+    configuration = configured_references(config_dir)
+    references, config_modified = configuration
     starts = opencode_start_times(config_dir, cache_dir)
     if any(start + 2 < config_modified for start in starts):
         raise SafetyRefusal("a running OpenCode process predates its configuration; restart it first")
@@ -275,12 +284,16 @@ def find_stale(config_dir: Path, cache_dir: Path, keep_rollback: int, cutoff: fl
             notes.append(f"keep all: {package}: a configured reference has no installed copy")
         else:
             stale.extend(selected)
+    if configured_references(config_dir) != configuration:
+        raise SafetyRefusal("the configuration changed during the selection")
     return stale, notes
 
 
 def prune_plugin_copies(args: argparse.Namespace) -> None:
     config_dir = args.config_dir.expanduser().resolve()
-    cache_dir = args.cache_dir.expanduser().resolve()
+    cache_dir = Path(os.path.abspath(args.cache_dir.expanduser()))
+    if cache_dir != cache_dir.resolve():
+        raise RuntimeError(f"the cache path contains a symbolic link: {cache_dir}")
     cutoff = time.time() - args.minimum_age_days * DAY_SECONDS
     stale, notes = find_stale(config_dir, cache_dir, args.keep_rollback, cutoff)
     for note in notes:

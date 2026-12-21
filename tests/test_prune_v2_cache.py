@@ -210,6 +210,53 @@ class V2CachePrune(unittest.TestCase):
         self.assertIn("skip:", out)
         self.assertKept(old)
 
+    def test_stops_when_the_configuration_changes_during_the_process_scan(self):
+        self.copy("2.0.0", 20, "2.0.0")
+        self.copy("~1.9.0", 25, "1.9.0")
+        old = self.copy("~1.8.0", 30, "1.8.0")
+        scans = []
+
+        def scan(config, cache):
+            scans.append(1)
+            if len(scans) == 2:  # the last selection before the delete
+                self.configure(f"{PKG}@~1.8.0")
+            return []
+
+        out = io.StringIO()
+        argv = ["prune", "--config-dir", str(self.config), "--cache-dir", str(self.npm),
+                "--aft-bin-dir", str(self.tmp / "no-aft"), "--apply"]
+        with mock.patch.object(sys, "argv", argv), redirect_stdout(out), \
+                mock.patch.object(self.mod, "opencode_start_times", scan):
+            self.mod.run()
+        self.assertEqual(len(scans), 2)
+        self.assertIn("skip:", out.getvalue())
+        self.assertKept(old)
+
+    def test_keeps_a_loaded_copy_that_was_rejected_later(self):
+        self.configure(f"{PKG}@~2.0.0")
+        self.copy("~2.0.0", 15, "2.0.4")
+        newest = self.copy("~2.0.0", 28, "2.0.3")  # rejected before the process started
+        loaded = self.copy("~2.0.0", 30, "2.0.2")  # rejected after the process loaded it
+        fallback = self.copy("~2.0.0", 35, "2.0.1")
+        unused = self.copy("~2.0.0", 40, "2.0.0")
+        for root in (newest, loaded):
+            root.with_name(root.name + ".rejected").write_text("")
+        self.processes = [self.now - 25 * DAY]
+        self.run_prune("--keep-rollback", "0")
+        self.assertKept(newest, loaded, fallback)
+        self.assertGone(unused)
+
+    def test_refuses_a_cache_path_that_contains_a_link(self):
+        self.copy("2.0.0", 20, "2.0.0")
+        self.copy("~1.9.0", 25, "1.9.0")
+        old = self.copy("~1.8.0", 30, "1.8.0")
+        real = self.npm.rename(self.tmp / "backup")
+        self.npm.symlink_to(real)
+        code, out = self.run_prune()
+        self.assertEqual(code, 2)
+        self.assertIn("symbolic link", out)
+        self.assertKept(real / old.relative_to(self.npm))
+
     def test_skips_without_a_configuration(self):
         old = self.copy("~1.8.0", 30, "1.8.0")
         (self.config / "opencode.json").unlink()
@@ -265,6 +312,20 @@ class RunningProcesses(unittest.TestCase):
         self.process(10, ["opencode2", "serve"], {**self.v2, "XDG_CONFIG_HOME": "/other"})
         with self.assertRaises(self.mod.SafetyRefusal):
             self.starts()
+
+    def test_refuses_a_process_with_a_configuration_override(self):
+        for pid, name in enumerate(("OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT"), 10):
+            with self.subTest(name):
+                self.process(pid, ["opencode2", "serve"], {**self.v2, name: "/other"})
+                with self.assertRaises(self.mod.SafetyRefusal):
+                    self.starts()
+                shutil.rmtree(self.proc / str(pid))
+
+    def test_accepts_an_override_that_names_this_configuration(self):
+        config = self.data / "config" / "opencode"
+        self.process(10, ["opencode2", "serve"], {
+            **self.v2, "OPENCODE_CONFIG_DIR": str(config), "OPENCODE_CONFIG": str(config / "opencode.json")})
+        self.assertEqual(self.starts(), [1050])
 
 
 class ServiceUnit(unittest.TestCase):
