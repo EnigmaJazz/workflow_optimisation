@@ -43,7 +43,9 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    that Claude Code did directly, for an escalation, or when the tool refuses or no native review is approved.
    A refusal or a lost reply does not prove that no Codex worker started (`codex_review_launch_failed`,
    `codex_review_timed_out`). Before you dispatch, look for a Codex dispatch in that worktree with
-   `orca orchestration worker-list --run <run>`. If one exists, use its verdict; do not start a second review.
+   `orca orchestration worker-list --run <run>`, and read its brief with `worker-read --dispatch <ctx>`. If it is
+   a diff review of the same base and head commits, use its verdict; do not start a second review. A plan check,
+   a specification or a review of a different commit pair does not count.
    Dispatch it Run-bound at the worktree holding the unapplied diff. On both routes Codex reviews and does not run tests.
 5. **Questions come to you.** Answer a Tier 5 or Tier 4 question from the spec and the queue; take the
    advisor when it is not clear (advice is evidence, not approval); hold for the owner only for a product,

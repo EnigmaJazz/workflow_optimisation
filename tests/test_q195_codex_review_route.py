@@ -31,6 +31,8 @@ CLAUSES = {
         "before the approved-review acknowledgement",
         "the exact commit pair that the native review approved",
         "On any `codex_review_*` refusal, stop and report the code to Tier 2; do not retry the same candidate",
+        "a broker test record for the exact head tree",
+        "the head tree has no broker test record",
         "do not call the tool; report to Tier 2, which dispatches the Codex review that the budget owes",
     ),
     "tier-5": (
@@ -41,6 +43,8 @@ CLAUSES = {
         "before the approved-review acknowledgement",
         "the exact commit pair that the native review approved",
         "the complete Codex receipt or the refusal code",
+        "a broker test record for the exact head tree",
+        "a correction needs a new stage result with its own test record",
     ),
     "tier-2": (
         "`host_codex_review`",
@@ -49,6 +53,8 @@ CLAUSES = {
         "scripts/dispatch-worker.sh --agent codex",
         "does not prove that no Codex worker started",
         "do not start a second review",
+        "a diff review of the same base and head commits",
+        "a review of a different commit pair does not count",
     ),
     "WORKFLOW.md": (ORDER, "before the approved-review acknowledgement"),
     "skill": (ORDER, "before the approved-review acknowledgement"),
@@ -85,7 +91,8 @@ class CodexReviewGrantTests(unittest.TestCase):
         source = CHECKER.read_text(encoding="utf-8")
         gated = source.split("const gatedHostMutations=[", 1)[1].split("]", 1)[0]
         self.assertTrue(f'"{TOOL}"' in gated, "gatedHostMutations must hold the tool")
-        self.assertTrue("for (const failure of codexReviewGrantFailures(deployed)) fail(failure)" in source)
+        self.assertTrue("codexReviewGrantFailures(deployed,codexReviewRuntimeAgents)) fail(failure)" in source)
+        self.assertTrue("codexReviewRuntimeAgents=[...runtimeNames].map(" in source, "V1 must check each runtime agent")
 
     def run_v2(self, config, runtime=None):
         """Run the V2 entry that section 9 calls; return its exit status and the Q195 failures."""
@@ -189,6 +196,8 @@ class CodexReviewRouteTextTests(unittest.TestCase):
         positions = [order.find(step) for step in steps]
         self.assertNotIn(-1, positions)
         self.assertEqual(positions, sorted(positions))
+        # No later sentence may stop the committed route before the two reviews.
+        self.assertFalse("sequence ends with native risk assessment" in found["prompt"])
 
 
 if __name__ == "__main__":

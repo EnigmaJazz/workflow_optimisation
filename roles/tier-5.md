@@ -40,9 +40,13 @@ apply come from the task class in `WORKFLOW.md`, not from the brief.
    its review clone; for committed work, the reviewed boundary and the new commit. Call it before the
    approved-review acknowledgement, because the acknowledgement ends the approval that the tool reads.
    After the receipt or a refusal, complete the acknowledgement. Tier 2 answers the prompt.
+   The tool also needs a broker test record for the exact head tree. The broker writes that record only
+   when it imports a chain stage result: a correction needs a new stage result with its own test record,
+   and other committed work has none.
    The receipt is not a verdict: Codex sends its verdict to the Run and Tier 2 reads it. On any
    `codex_review_*` refusal, stop and report the code; do not retry the same candidate. Without an
-   approved native review, a spec path or a Run id, do not call the tool; say so in the report. This
+   approved native review, a broker test record for the head tree, a spec path or a Run id, do not call
+   the tool; say so in the report, and Tier 2 dispatches the review. This
    call is not consent and not native review.
 6. **Hand back.** Report ONCE, at the terminal state: a completed candidate with its evidence per
    `S#`, the assess result (`review_due`, `review_due_reason`), the complete Codex receipt or the refusal code,

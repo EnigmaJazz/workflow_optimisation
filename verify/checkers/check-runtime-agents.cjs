@@ -1150,7 +1150,9 @@ function hostToolPromptFailures(prompt) {
   ]
   return required.filter((fragment)=>!prompt.includes(fragment)).map((fragment)=>`HOST_TOOL_PROMPT_CLAUSE_MISSING: ${JSON.stringify(fragment)}`)
 }
-for (const failure of codexReviewGrantFailures(deployed)) fail(failure)
+const codexReviewRuntimeAgents=[...runtimeNames].map((name)=>({name,debug:readDebug(name)})).filter(({debug})=>debug).map(({name,debug})=>({...debug,name}))
+for (const failure of codexReviewGrantFailures(deployed,codexReviewRuntimeAgents)) fail(failure)
+if (codexReviewGrantFailures({permission:{host_codex_review:"deny"},agent:{"gentle-orchestrator":{permission:{host_codex_review:"ask"}}}},[{name:"synthetic-plugin-agent",permission:[{permission:"host_codex_review",pattern:"*",action:"allow"}]}]).length!==1) fail("HOST_CODEX_REVIEW_RUNTIME_GRANT_POSITIVE_CONTROL_FAILED")
 if (codexReviewGrantFailures({permission:{host_codex_review:"deny","host_*":"ask"},agent:{"synthetic-agent":{permission:{}}}}).length!==3) fail("HOST_CODEX_REVIEW_GRANT_POSITIVE_CONTROL_FAILED")
 else console.log("   ok: host_codex_review is ask for the orchestrator and denied for every other agent")
 for (const failure of hostTestRunGlobalDefaultFailures(gp.host_test_run)) fail(failure)
