@@ -71,7 +71,7 @@ for every seat, and any implementation.
 | 2s | Claude Code tech support | Owns global dependency and system changes (the procedure in `WORKFLOW.md` "Global Tooling Changes"). Uses Haiku subagents. | Change anything outside a Tier 2 or owner request. | System state | Change records |
 | 3 | Antigravity (optional) | Produces an alternative plan for Tier 2 to weigh. Tier 2 opens the TUI and drafts the prompt; the owner enters it. | Receive a prompt entered by an agent. Block the pipeline. | The brief, entered by the owner | An alternative plan, saved by the owner |
 | 4 | Codex (can be delegated to by Tiers 1-2 and other agents, D12) | Writes the specification (stages, acceptance criteria). After implementation, reviews the result against the spec and flags defects. May use a `luna` explore subagent. | Write the plan or implement. | Brief, repo via luna | Spec; review verdict |
-| 5 | OpenCode gentle orchestrator, one per repo | Writes a plan per stage (Planner, off Sol), delegates implementation by the existing workflow, builds stages unapplied in the sandbox. Assesses each staged candidate and runs applicable native review (frontier models) on it under the owner's recorded start-of-day pre-approval (D37, amended 2026-11-21), never self-granting consent. | Apply to the host without the owner. Use frontier models outside native review (D7). Grant or acknowledge review consent. | Spec, plan, repo | Plan, staged changes, evidence |
+| 5 | OpenCode gentle orchestrator, one per repo | Owns the code-level work of each phase (`roles/tier-5.md`), delegates implementation by the existing workflow, builds stages unapplied in the sandbox. Assesses each staged candidate and runs applicable native review (frontier models) on it under the owner's recorded start-of-day pre-approval (D37, amended 2026-11-21), never self-granting consent. | Apply to the host without the owner. Use frontier models outside native review (D7). Grant or acknowledge review consent. | Spec, plan, repo | Plan, staged changes, evidence |
 
 ## 4. Mapping to what exists
 
@@ -111,7 +111,7 @@ mechanism, but the cost lesson is why section 10 is a hard requirement.
    stages where needed (D2).
 4. **Delegation (Tier 2 to Tier 5).** The advisor reviews the final plan first (D18). Tier 2 then hands the spec and brief to the repo's gentle
    orchestrator. No further owner input is needed until phase 6.
-5. **Staged implementation (Tier 5).** Per stage: a plan (Planner, D3), the Jev plan-vs-spec check,
+5. **Staged implementation (Tier 5).** Per stage: a code-level plan (Tier 5), the Jev plan-vs-spec check,
    implementation in the sandbox, the Jev implementation-vs-spec check. Stages stay **unapplied**.
 6. **Review and owner sign-off.** Native review runs on each staged change during the day under the owner's
    start-of-day pre-approved consent (D37, amended 2026-11-21); the owner then steps through the reviewed stages.
@@ -119,6 +119,18 @@ mechanism, but the cost lesson is why section 10 is a hard requirement.
 8. **Evaluation.** The result returns to Tier 2 (first evaluation), then to Tier 4 (does the final
    change meet the spec; identify flaws), as a structured `PASS` or `FLAWS_FOUND` verdict. Defects open a new stage or a new spec revision.
 9. **Close.** Tier 2 reports to Tier 1; strategic memory is updated (section 8).
+
+**Daily rhythm.** The owner has one interactive session each day with Tier 1:
+
+1. Tier 1 gives a summary.
+2. The owner does a deeper review with the `stage-review` agent.
+3. The owner approves and applies.
+4. Tier 1 and the owner plan the next session.
+
+At all other times, the owner only types "yes" to start.
+
+Planning runs several days ahead for each project. On the day, Tier 2 and Tier 4 refine the specification.
+Tier 5 owns the code-level work of each phase.
 
 ## 6. Handoff protocol
 

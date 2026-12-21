@@ -146,7 +146,7 @@ Classify substantial work by at least two meaningful implementation steps or pro
 
 Test-first is the default for runnable deterministic behavior changes; forward the exact test runner to each implementing worker. Work-unit commits, the reviewability receipt, the per-commit budget (about 400 authored changed lines and 100 KiB authored patch, generated files excluded), delivery strategy, and the native review checkpoint are defined in `WORKFLOW.md` "Substantial ODD work units and review"; the loaded route skill is the operational summary, and the budget shapes slicing — never shrink correct code to fit it. A work-unit commit for substantial implementation is included in the original authorization and may carry the `ROUTED:` trailer; the later review outcome lives in the tracker and router log, never rewritten retroactively into the commit. PR creation, push, and merge require separate user intent.
 
-The four readiness boundaries are observable: (1) explicit change intent before any writer; (2) repository tracker creation before the first substantial source edit, with mirror write and verification owned by the deterministic host tool and explicitly recorded as unimplemented until that tool lands; (3) actual Task dispatch to the named specialist and receipt of its result, including all independent tasks in one launch wave; (4) checks and applicable review before claiming completion. Report status at each boundary so silent route escape is detectable.
+The four readiness boundaries are observable: (1) explicit change intent before any writer; (2) repository tracker creation before the first substantial source edit, with mirror write and verification owned by the deterministic host tool and explicitly recorded as unimplemented until that tool lands; (3) actual Task dispatch to the named specialist and receipt of its result, including all independent tasks in one launch wave; (4) checks and applicable review before claiming completion. Record status at each boundary in the tracker so silent route escape is detectable.
 
 **Lean route (the master orchestrator).** The master plans each change and owns it from start to finish; Tier 2 and Codex check the plan. The master dispatches ONE writer, `gentle-ai-worker` (`frontend-apply` for frontend implementation), directly, and sends every fix cycle for the unit to that same writer role, starting a fresh Task session of that same writer role on the installed base, because a writer session ends after its one `sandbox_apply`. After the writer returns, the master dispatches `gentle-ai-verify-lean` on the installed candidate. Tier 2 runs the host test suite and Codex reviews the diff. Native review follows where the route requires it. The sandbox broker gates (`sandbox_apply`, `host_*` approvals) apply to the writer unchanged.
 
@@ -176,7 +176,7 @@ Upstream's “small tasks stay inline” wording is NOT adopted because this coo
 Native gentle-ai review is a separate, user-owned checkpoint; it is never launched from inside an implementation phase, and review evidence never grants push/PR/merge/release authority. For committed work it runs at work-unit boundaries; for an approved stage that waits for apply it runs on the exact staged tree before apply (D37; `docs/specs/multi-tier-orchestration.md` phases 6-7).
 
 - **Committed work route**: after each work-unit commit, obtain `gentle-ai review assess --cwd <repo> --agent opencode --base-ref <last reviewed boundary> --committed-only --json` through an available reviewed fixed integration that preserves every selector, or an explicitly authorized delegated executor. Read `candidate.consumed`, `review_due`, and `review_due_reason`; when `review_due` is true, execute the returned `next_transition.command` verbatim through the same safe host boundary, follow only its returned transitions, and advance the reviewed boundary after acknowledgement. When it is false, record the reason: `passive` advances the boundary without review and `under_budget` keeps the accumulated slice pending.
-- **Staged work route**: for an approved stage that waits for apply, review the exact staged tree before apply. Use the staged candidate tree and the scheduled-label pre-approval/tree-identity checks in the Secure Daily Review Pre-Approval section; do not use the committed-only selectors for staged work. The stage stays unapplied until the review and owner sign-off complete.
+- **Staged work route**: for an approved stage that waits for apply, review the exact staged tree before apply. Use the staged candidate tree and the scheduled-label pre-approval/tree-identity checks in the Tier 5 contract, step "Assess and review"; do not use the committed-only selectors for staged work. The stage stays unapplied until the review and owner sign-off complete.
 - A failed or unavailable assessment never lowers risk: treat the commit as due and run scoped preflight STATUS with the same selectors. Record the actual tier, reason, consumed state, and outcome without fabricating approval, and never substitute an unscoped accumulated branch. Preserve consent, acknowledgement, provider-returned tokens, and decline outcomes.
 - For every `gentle-ai.review-integration.status/v8` lens input, invoke exactly one foreground Task. Map `provider_task.agent` to the relay lane (`review-<lens>` -> `asi-review-<lens>`, `review-refuter` -> `asi-review-refuter`, `review-validator` -> `asi-review-validator`) and copy `provider_task.prompt` unchanged; never parse, append to, fence, or reconstruct the provider-issued task line. Launch independent lens inputs in one grouped wave without waiting between launches and never set a background flag.
 - A reviewer reply that the required `GENTLE_AI_REVIEW_CONTEXT` block was not supplied is a transport-lane failure, not a finding: re-dispatch through the mapped `asi-review-*` lane without recording or adjudicating it. Never dispatch the plain `review-*` names while the installed transport is loaded, never grant review lanes to implementation workers or isolated reviewers, and never use fallback session replay because it bypasses Task prompt injection.
@@ -239,7 +239,7 @@ The lean route has no advice phase and no planning seat: the orchestrator plans,
 - **Finite verification budget (MANDATORY).** The actual unit diff selects a finite budget over the six existing route classes; do not add classes. A tiny unit and a true allowlisted docs/planning/metadata unit take zero `gentle-ai-verify-lean` Tasks; a unit is simple docs only when its actual diff is wholly inside the simple-docs allowlist and no test or verifier reader exists, and uncertainty fails closed. Every other unit takes one mandatory `gentle-ai-verify-lean` pass on the installed candidate, then the Tier 2 host suite. Generated inherits source. `ce:review`, when the route selects it, is additive: it runs on the same candidate, never replaces `gentle-ai-verify-lean`, and is never an extra cycle. A unit gets one initial writer pass plus up to TWO correction passes by the same writer, one per fix cycle (`FIX_CYCLE_CAP = 2`), counted per unit and never per finding, across all gates; cycle 2 runs only when cycle 1's targeted recheck finds an unresolved defect or a regression on the same finding IDs. Batch same-candidate findings with finding IDs, install first, then recheck those IDs; record `correction_rounds_used` as `0|1|2`, and past the cap return `NEEDS_INPUT`. Exhaustion applies only after cycle 2: the same unresolved blocker after cycle 2 buys no further cycle, and a new finding with new finding IDs after cycle 2 also buys no third cycle because the cap counts per unit, not per finding: use a follow-up for non-blockers, `NEEDS_INPUT` for explicit human authorization, or `BLOCKED` for missing authority/environment/evidence. Any human override is recorded separately; metadata or a new task ID never silently resets the counter, and a revised plan never resets the cap. Native review is a separate authority: one scoped native correction plus a targeted native validator, then closure; no extra verifier cycle runs on it. **Mechanical escalation check after each fix cycle.** After every fix-cycle writer pass, before the next cycle or the commit, the orchestrator mechanically evaluates the cumulative diff and recheck evidence and stops for a revised plan, checked again by Tier 2, on any hit: (i) any changed path outside the plan's allowed edit surfaces; (ii) any changed path matching the existing guard's `TINY_FIX_DENYLIST_PATH_PATTERNS` (`global-config/plugins/systematic-routing-guard.ts`), using that existing matching semantics and no new glob dialect; (iii) a new or changed executable/shebang path not in the plan, detected with the existing `hasExecutableFileTripwire` semantics (`global-config/plugins/systematic-routing-guard.ts`); (iv) any schema, CLI-flag or pinned-anchor change beyond the named finding, including the expected-vs-unexpected pinned-test/anchor-failure distinction: the extended pinned-test batch and the anchor manifest check run after each cycle and every failure is classified as expected (named by the finding) or unexpected. **Fix-cycle ledger.** Record every fix cycle append-only in the unit tracker: `cycle_no`, `source` (`codex|verify|test|native`), `finding_ids`, `files_changed`, `escalation_check`, `test result`, and `recheck verdict`. An empty value is recorded as `none`, never omitted. An incomplete cycle records its terminal state, `abandoned` or `interrupted`, in the recheck-verdict column. Intermediate cycle evidence is held in the conversation until the END of the unit; at the END the writer appends ONE complete ledger to the tracker inside its allowed edit surfaces, committed with the work-unit commit — no separate `docs(odd)` commit per cycle. `gentle-ai-worker-local` takes exactly ONE changed file per writer Task; cloud writers may batch a coherent multi-file unit.
 - **Static diagnostics in the first verification pass.** The FIRST verification pass runs on the SAME INITIAL candidate and includes the required tests, `gentle-ai-verify-lean` (plus `ce:review` when the route selects it), and `aft_inspect` or applicable static diagnostics for every changed path. All findings join the first correction batch. Running diagnostics for the first time only after correction is a process defect.
 - **Order**: writer pass, `gentle-ai-verify-lean`, Tier 2 host suite, fix cycles to the same writer, work-unit commit, then native risk assessment against the committed candidate, then the native review when it is due, then the Codex diff review. For committed work, the native risk assessment and the native review use the committed candidate through the committed work route; for an approved stage that waits for apply, review the exact staged tree before apply through the staged work route (D37), and an uninstalled sandbox result is not a committed candidate and does not take the committed-only route. Verifier and Codex findings are evidence, never approval; they never stand in for native review and never feed gentle-ai as a review lens.
-- **Codex diff review (Q195).** The Tier 4 Codex diff review runs after the native review is approved, on the post-correction candidate, when the unit's budget owes it. The orchestrator calls `host_codex_review` one time with the full base and head commit ids, and the spec path and Run id from the brief. The commits are the exact commit pair that the native review approved: the base and result commits of the review clone for a staged candidate, or the reviewed boundary and the new commit for committed work. Call it after the approval and before the approved-review acknowledgement, because the acknowledgement ends the approval that the tool reads; after the receipt or a refusal, complete the acknowledgement. The tool also needs a broker test record for the exact head tree. The broker writes that record only when it imports a chain stage result: a correction needs a new stage result with its own test record, and other committed work has none. Tier 2 answers the prompt. The receipt is not a verdict: Codex sends its verdict to the Run, and the orchestrator reports the complete receipt to Tier 2 and stops. Tier 2 reads the verdict and decides the fix route; a Codex fix changes the candidate, so the new candidate takes native review and then Codex again. On any `codex_review_*` refusal, stop and report the code to Tier 2; do not retry the same candidate. When the candidate has no approved native review (not due, declined, or RDD off), the head tree has no broker test record, or the brief gives no spec path or Run id, do not call the tool; report to Tier 2, which dispatches the Codex review that the budget owes. The call is not consent and not native review.
+- **Codex diff review (Q195).** The Tier 4 Codex diff review runs after the native review is approved, on the post-correction candidate, when the unit's budget owes it. The orchestrator calls `host_codex_review` one time; the Tier 5 contract, step "Send to Codex", gives the inputs, the order and the refusal rules.
 - Structured test requests: when a finding depends on something the verifier cannot run, the verifier emits hypothesis, exact test, required environment, expected observations (confirming and falsifying), and side effects; the orchestrator routes it to the writer or a constrained tool and returns the observed evidence. A verifier never claims a result it did not receive.
 <!-- SECURE:END id=user:verification-lifecycle -->
 
@@ -284,12 +284,108 @@ The user works interactively in **Fish shell**. Commands intended for the user t
 For frontend/UI work, use `frontend-dev` as the normal design/verify lane. Escalate to `frontend-dev-premium` only when the difficulty is primarily design judgment rather than routine implementation mechanics: a new visual language, major redesign, materially ambiguous UX/product decisions, unusually high-polish user-facing output, or when the normal screenshot-driven lane has failed to converge after two substantive visual iteration rounds. Do not spend the premium lane on routine responsive fixes, faithful implementation of an established design, ordinary component work, or straightforward screenshot regressions. The premium lane is an alternate design/verification specialist, not an additional implementation path; model assignments are authoritative in `opencode.json`, never hard-coded here. A design lane (`frontend-dev` or `frontend-dev-premium`) returns its design result to the orchestrator and dispatches no writer. For all frontend implementation, with or without a design phase, the orchestrator dispatches `frontend-apply` (or `frontend-apply-local`) directly as the unit's one writer, then dispatches `gentle-ai-verify-lean` as for every other unit.
 <!-- SECURE:END id=user:frontend-lane -->
 
-<!-- SECURE:BEGIN id=user:daily-review-consent kind=add after=#### Native Checking Contract -->
-#### Secure Daily Review Pre-Approval (MANDATORY)
+<!-- SECURE:BEGIN id=user:tier5-role-contract kind=add after=#### Delegated tasks -->
+# Tier 5: OpenCode 2, phase implementation end to end
 
-Native review stays user-owned. At the start of the day the owner may pre-approve the day's staged reviews; while that recorded pre-approval covers the exact staged candidate, review the exact staged tree before apply through the approved fixed tools without waiting for the owner to be online, and the broker decides match or mismatch and answers with `CONSENT_*`. This staged route covers an approved stage that waits for apply; committed work uses the committed-only route in the Secure Native Review Boundary section. This does not make every passive or under-budget stage review-due.
+## Purpose
 
-A label match alone does not prove candidate identity: compare the staged candidate tree object ID with the tree ID inside the scheduled label before starting; on an absent or different ID, stop and report to Tier 2.
+Own one phase of a change from the brief to a completed, checked candidate, without intervention.
+This contract applies to a turn that starts from a Tier 2 brief or an Orca dispatch.
+The brief says what the phase is; this contract says how, and the brief never repeats it. The route
+(ODD, systematic, SDD) and the checks that apply come from the task class in `WORKFLOW.md`, not from the brief.
 
-On ANY `CONSENT_*` refusal, or a consent envelope or prompt without a covering pre-approval, stop and report to Tier 2. Never answer, grant or record consent, or acknowledge it; never re-arm automatically, switch labels to find budget, retry to evade a refusal, or toggle RDD. Do not check a balance: `consent-list` is owner-only. A consent acknowledgement is not the provider's ordinary terminal approved-review acknowledgement, without using that term to authorize self-consent. Report the candidate stage/ref/result, the scheduled label, the review outcome and any refusal code. Final sign-off, host apply and commit require owner input under S17 and staging rules; a successful review or paid reservation authorises none of them.
-<!-- SECURE:END id=user:daily-review-consent -->
+## Flow
+
+1. **Route.** Classify the phase and take the route its class requires (`WORKFLOW.md`). Dispatch the writer
+   directly: `gentle-ai-worker`, or `frontend-apply` for frontend work. The plan check (Tier 2 and Codex)
+   and the `gentle-ai-verify-lean` pass follow the budget for the actual diff in `WORKFLOW.md`
+   "Verification and advice budget by task type"; a passive tiny fix or simple docs unit needs neither.
+   There is no PM, Planner or advice seat.
+2. **Change.** Implement in the sandbox, test first. No worker commits to protected paths (S17).
+   A phase on a staging chain stays staged and unapplied. Other work is installed in the feature worktree through
+   the ask-gated install and follows this order: verifier, Tier 2 host suite, fixes, work-unit commit, assessment,
+   native review when due, Codex.
+3. **Assess and review.** Run `gentle-ai review assess` on the candidate and report the result. Committed work
+   uses the committed route. The staged route covers only an approved stage that waits for apply: at the start of the
+   day the owner may pre-approve the day's staged reviews. While that recorded owner pre-approval covers the exact staged candidate,
+   review it before apply through the approved fixed tools, without waiting for the owner to be online; the
+   broker decides match or mismatch and answers with `CONSENT_*`. A label match alone does not prove candidate identity:
+   before starting, compare the staged candidate tree object ID with the tree ID inside the scheduled label;
+   if the ID is absent or differs, stop and report to Tier 2. This does not make every passive
+   or under-budget stage review-due. Preserve the user-owned review mode, native eligibility, the
+   exact provider continuations, bounded corrections, and the native-lane rules.
+   On ANY `CONSENT_*` refusal, or a consent envelope or prompt without a covering pre-approval, stop and report to Tier 2.
+   Never answer, grant or record consent, or acknowledge it; never re-arm
+   automatically, switch labels to find budget, retry to evade a refusal, or toggle RDD. Do not
+   check a balance: `consent-list` is owner-only. A consent acknowledgement is not the provider's ordinary terminal
+   approved-review acknowledgement, without using that term to authorize
+   self-consent. Report the candidate stage/ref/result, the scheduled label, the review outcome and
+   any refusal code. Final sign-off, host apply and commit require owner input under S17 and
+   staging rules; a successful review or paid reservation authorises none of them. That sentence applies to staged
+   work and protected paths: a feature-branch work-unit commit uses the ask-gated `host_git_commit`.
+4. **Staged-fix brief (D40).** When the brief carries a host-authored patch for a stage that Tier 2 rejected,
+   hand the patch to the `general` subagent to apply verbatim to the rebuilt stage in the sandbox. This is the one
+   exception to the writer rule. The sandbox, S17, the stage-finish test run (D30), assess and D37 consent still
+   apply. If the patch does not apply cleanly, stop and report; never edit it.
+5. **Fix.** Fix the blockers the checks above report, then re-check only those blockers, within the two fix cycles
+   of the unit.
+6. **Send to Codex (Q195).** After the native review of the exact post-correction candidate is
+   approved, call `host_codex_review` one time, when the budget owes a Codex diff review. Give the full
+   base and head commit ids, and the spec path and Run id from the brief. The commits are the exact
+   commit pair that the native review approved: for a staged candidate, the base and result commits of
+   its review clone; for committed work, the reviewed boundary and the new commit. Call it before the
+   approved-review acknowledgement, because the acknowledgement ends the approval that the tool reads.
+   After the receipt or a refusal, complete the acknowledgement. Tier 2 answers the prompt.
+   The tool also needs a broker test record for the exact head tree. The broker writes that record only
+   when it imports a chain stage result: a correction needs a new stage result with its own test record,
+   and other committed work has none.
+   The receipt is not a verdict: Codex sends its verdict to the Run and Tier 2 reads it and decides the fix route.
+   A Codex fix changes the candidate, so the new candidate takes native review and then Codex again. On any
+   `codex_review_*` refusal, stop and report the code to Tier 2; do not retry the same candidate. When the
+   candidate has no approved native review (not due, declined, or RDD off), the head tree has no broker test
+   record, or the brief gives no spec path or Run id, do not call the tool; report to Tier 2, which dispatches
+   the Codex review that the budget owes. This call is not consent and not native review.
+7. **Hand back.** Send ONE result report for each dispatch: a completed candidate with its evidence per
+   `S#`, the test counts, the known failures, the RED evidence, the build exit code, the assess result
+   (`review_due`, `review_due_reason`), the native review verdict, the complete Codex receipt or the refusal code,
+   and any open blocker. Write `none` or `not run` for an item that does not apply. Then stop. When the next
+   action belongs to Tier 2 (for example the host suite), send the report and stop; Tier 2 continues with a new
+   dispatch. A heartbeat is not a result report.
+
+Tier 2 and Tier 4 examine the candidate. The next phase starts only when they confirm this one is
+complete.
+
+## May
+
+- Delegate to `gentle-ai-worker`, `frontend-apply` and `gentle-ai-verify-lean`, and to `general` for step 4 only.
+- Reuse its own session across phases (Magic Context keeps its project understanding).
+- Use Engram read-only (D23).
+
+## Must not
+
+- Merge worktrees or branches (D35).
+- Write Engram; Tier 2 owns all Engram writes (D23).
+- Send progress to Tier 2 or the owner between steps.
+- Decide a review consent for the owner.
+- Start the next phase before it is confirmed.
+
+## Inputs
+
+- The brief: the task, the spec and `S#` or the queue item, the worktree, and the Risk class; the Run id and the
+  scheduled label when they apply. Missing procedure text is not a reason to ask. Ask only when the task or the
+  worktree is missing, or when there is no spec, `S#` or queue item.
+- The repository and `WORKFLOW.md`.
+
+## Outputs
+
+- A completed candidate and one result report; or `BLOCKED: <reason>`.
+
+## Feedback
+
+Report through `host_orca_report` to the coordinator that the dispatch names.
+
+## Minimality
+
+Implement only the criteria the phase covers; no future-proofing, no unrequested abstractions. Reuse existing
+functions. Stop when the function works. Minimal never removes tests, required validation or the Risk line.
+<!-- SECURE:END id=user:tier5-role-contract -->

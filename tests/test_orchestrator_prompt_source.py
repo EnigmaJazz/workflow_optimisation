@@ -33,7 +33,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "87e1d30365d0bc5aba56d995830d14d1cf55537a3376eb1e8088c120fab612f0"
+CURRENT_PROMPT_SHA256 = "ca861de2c3e7f627ed77433b8d36952a902d46ca03a43c4a8760da6caf7d7ac9"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -73,6 +73,7 @@ REQUIRED_IDS = (
     "user:shell-environment",
     "user:frontend-lane",
     "user:ste-quiet",
+    "user:tier5-role-contract",
 )
 
 SIGNATURES = {
@@ -89,7 +90,12 @@ SIGNATURES = {
     "user:shell-environment": "### Interactive Shell Environment",
     "user:frontend-lane": "### Frontend / UI Lane and Premium Escalation",
     "user:ste-quiet": "### Owner Reporting and Simplified Technical English",
+    "user:tier5-role-contract": "# Tier 5: OpenCode 2, phase implementation end to end",
 }
+
+ROLE_TIER5 = ROOT / "roles" / "tier-5.md"
+# Q104 S7: the prompt before the role contract (72,403 characters) plus at most 5,000.
+PROMPT_CHARACTER_LIMIT = 72403 + 5000
 
 FORBIDDEN_RESIDUE = (
     "mem_save",
@@ -1001,6 +1007,56 @@ class OrchestratorPromptSourceTests(unittest.TestCase):
                             "ledger row lacks a destination: %r" % cells[:4])
 
 
+def role_contract_text():
+    """roles/tier-5.md without its first `version:` line, blank edges stripped."""
+    version, _, body = ROLE_TIER5.read_text(encoding="utf-8").partition("\n")
+    assert version.startswith("version:"), version
+    return body.strip("\n")
+
+
+def role_block_errors(block_text, role_text):
+    return [] if block_text == role_text else ["overlay role block differs from roles/tier-5.md"]
+
+
+class Tier5RoleContractTests(unittest.TestCase):
+    """Q104: the deployed prompt carries the Tier 5 role contract verbatim, one time."""
+
+    def block_text(self):
+        blocks = {block["id"]: block for block in parse_overlay(OVERLAY.read_text(encoding="utf-8"))}
+        self.assertIn("user:tier5-role-contract", blocks)
+        return "\n".join(blocks["user:tier5-role-contract"]["body"])
+
+    def prompts(self):
+        assembled = run_assembler()
+        self.assertEqual(assembled.returncode, 0, assembled.stderr)
+        embedded = json.loads(CONFIG.read_text(encoding="utf-8"))["agent"]["gentle-orchestrator"]["prompt"]
+        return (("assembled", assembled.stdout), ("embedded", embedded))
+
+    def test_overlay_block_equals_the_role_file(self):
+        self.assertEqual(role_block_errors(self.block_text(), role_contract_text()), [])
+
+    def test_positive_control_a_one_word_change_in_the_role_is_detected(self):
+        role = role_contract_text()
+        planted = role.replace("phase", "stage", 1)
+        self.assertNotEqual(planted, role)
+        self.assertTrue(role_block_errors(self.block_text(), planted))
+
+    def test_prompts_contain_the_role_text_one_time(self):
+        for name, text in self.prompts():
+            with self.subTest(prompt=name):
+                self.assertEqual(text.count(role_contract_text()), 1)
+
+    def test_prompts_do_not_carry_the_replaced_consent_section(self):
+        for name, text in self.prompts():
+            with self.subTest(prompt=name):
+                self.assertNotIn("Secure Daily Review Pre-Approval", text)
+
+    def test_assembled_prompt_stays_within_the_size_limit(self):
+        for name, text in self.prompts():
+            with self.subTest(prompt=name):
+                self.assertLessEqual(len(text), PROMPT_CHARACTER_LIMIT)
+
+
 ODD_REFERENCE = ROOT / "global-config" / "skills" / "workflow-odd-secure" / "references" / "odd-and-review.md"
 OLD_SINGLE_WRITER = "Use a single writer thread for implementation"
 OLD_SERIALIZED = "Keep mutating writers serialized unless"
@@ -1287,11 +1343,15 @@ class OrcaReportPromptSurfaces(unittest.TestCase):
     def test_mutation_removing_bullet_is_detected(self):
         overlay = OVERLAY.read_text(encoding="utf-8")
         self.assertEqual(self.missing(overlay), [], "positive control: unmutated overlay passes")
-        lines = overlay.split("\n")
+        # The Q104 role contract also names host_orca_report, so the control reads the overlay without that block.
+        rules, marker, _ = overlay.partition("<!-- SECURE:BEGIN id=user:tier5-role-contract ")
+        self.assertTrue(marker, "the role contract block must exist")
+        self.assertEqual(self.missing(rules), [], "positive control: the rules outside the role block pass")
+        lines = rules.split("\n")
         kept = [line for line in lines if not line.startswith(self.BULLET_START)]
         self.assertEqual(len(kept), len(lines) - 1, "exactly one bullet line must be removed")
         mutated = "\n".join(kept)
-        self.assertNotEqual(mutated, overlay)
+        self.assertNotEqual(mutated, rules)
         self.assertEqual(self.missing(mutated), list(self.NEEDLES),
                          "removing the bullet must report every needle missing")
 
