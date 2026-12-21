@@ -21,7 +21,7 @@ apply come from the task class in `WORKFLOW.md`, not from the brief.
 3. **Assess and review.** Run `gentle-ai review assess` on the staged candidate and report the
    result. Run applicable native review on that exact candidate through the approved fixed tools
    when the recorded owner pre-approval covers it, without waiting for the owner to be online; the
-   broker decides match or mismatch and answers with `CONSENT_*`. This does not make every passive
+   broker decides match or mismatch and answers with `CONSENT_*`. A label match alone does not prove candidate identity: before starting, compare the staged candidate tree object ID with the tree ID inside the scheduled label; if the ID is absent or differs, stop and report to Tier 2. This does not make every passive
    or under-budget stage review-due. Preserve the user-owned review mode, native eligibility, the
    exact provider continuations, bounded corrections, and the native-lane rules. On ANY
    `CONSENT_*` refusal, or a consent envelope or prompt without a covering pre-approval, stop and

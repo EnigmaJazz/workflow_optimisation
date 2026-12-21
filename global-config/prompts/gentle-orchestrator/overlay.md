@@ -273,5 +273,7 @@ For frontend/UI work, use `frontend-dev` as the normal design/verify lane. Escal
 
 Native review stays user-owned. At the start of the day the owner may pre-approve the day's staged reviews; while that recorded pre-approval covers the exact staged candidate, run the applicable native review through the approved fixed tools without waiting for the owner to be online, and the broker decides match or mismatch and answers with `CONSENT_*`. This does not make every passive or under-budget stage review-due.
 
+A label match alone does not prove candidate identity: compare the staged candidate tree object ID with the tree ID inside the scheduled label before starting; on an absent or different ID, stop and report to Tier 2.
+
 On ANY `CONSENT_*` refusal, or a consent envelope or prompt without a covering pre-approval, stop and report to Tier 2. Never answer, grant or record consent, or acknowledge it; never re-arm automatically, switch labels to find budget, retry to evade a refusal, or toggle RDD. Do not check a balance: `consent-list` is owner-only. A consent acknowledgement is not the provider's ordinary terminal approved-review acknowledgement, without using that term to authorize self-consent. Report the candidate stage/ref/result, the scheduled label, the review outcome and any refusal code. Final sign-off, host apply and commit require owner input under S17 and staging rules; a successful review or paid reservation authorises none of them.
 <!-- SECURE:END id=user:daily-review-consent -->

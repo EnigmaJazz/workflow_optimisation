@@ -60,7 +60,7 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
     each split chain keeps that item's label and shares its budget. Labels limit mistakes, not rogue
     agents: `chainCreate` is agent-authored, so the broker never proves that a scheduled item's
     content belongs to a queue item. A brief, "proceed", a required review or advisor acceptance
-    never supplies consent.
+    never supplies consent. A label match does not prove the candidate: Tier 5 must compare the staged candidate tree object ID with the tree ID inside the label and stop on an absent or different ID.
 
 ## Must not
 
