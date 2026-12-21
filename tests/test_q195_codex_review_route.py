@@ -55,9 +55,10 @@ CLAUSES = {
         "do not start a second review",
         "a diff review of the same base and head commits",
         "a review of a different commit pair does not count",
+        "the head tree has no broker test record",
     ),
-    "WORKFLOW.md": (ORDER, "before the approved-review acknowledgement"),
-    "skill": (ORDER, "before the approved-review acknowledgement"),
+    "WORKFLOW.md": (ORDER, "before the approved-review acknowledgement", "its head tree has no broker test record, Tier 2 dispatches"),
+    "skill": (ORDER, "before the approved-review acknowledgement", "no broker test record for the head tree, Tier 2 dispatches"),
 }
 
 

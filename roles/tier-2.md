@@ -40,7 +40,8 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    Read the prompt, check the commits, the spec path and the Run id, then select Allow once. The verdict
    comes to the Run inbox; read it there and decide the fix route.
    Dispatch Codex yourself (`scripts/dispatch-worker.sh --agent codex`) only for a specification, for work
-   that Claude Code did directly, for an escalation, or when the tool refuses or no native review is approved.
+   that Claude Code did directly, for an escalation, or when the tool refuses, no native review is approved,
+   or the head tree has no broker test record (`roles/tier-5.md` step 5).
    A refusal or a lost reply does not prove that no Codex worker started (`codex_review_launch_failed`,
    `codex_review_timed_out`). Before you dispatch, look for a Codex dispatch in that worktree with
    `orca orchestration worker-list --run <run>`, and read its brief with `worker-read --dispatch <ctx>`. If it is
