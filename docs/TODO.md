@@ -1207,6 +1207,14 @@ Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q1
 - **Description:** (1) a change set of `block_replace` ops that moves the bulk of the `gentle-ai:orchestrator` and `gentle-ai:agent-routing` blocks into an on-demand user skill and leaves a short pointer in each block; (2) a drift check run after every gentle-ai sync and by the verifier: `changeset.py status` on every `claude-*` set; when gentle-ai restored the exact upstream bytes the set was written against, re-apply (compare-and-swap, safe); when upstream text changed (new gentle-ai version), report a conflict and never overwrite, so the trim is re-derived against the new text; (3) document `gentle-ai sync --agents opencode` for routine syncs so Claude files are not rewritten at all. gentle-ai 4.3.1 offers `--agents` but no per-block opt-out.
 - **Risk:** item 3 (contracts others consume: gentle-ai-managed blocks) and item 5 (delivery tooling). Codex review before merge.
 
+### Q197. Claude 5.6 models in the Claude Code workflow (owner, 21/12/26)
+
+- **Status:** INTERIM APPLIED to `~/.claude` 21/12/26 by `changesets/claude-opus-5-6-interim` (4 ops, journal under `backups/changesets/`). Final split OPEN: the owner says when the 2x usage period ends.
+- **Source:** owner direction 21/12/26: Opus 5.6 for everything during the 2x usage period; the likely final workflow has Sonnet 5.6 as the main agent and Opus 5.6 as judge and adviser.
+- **Interim:** `model` and `advisorModel` = `claude-opus-5-6`. `CLAUDE_CODE_SUBAGENT_MODEL` with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` puts every subagent on Opus 5.6, so the Haiku and Sonnet pins in `~/.claude/agents` and the role text have no effect for now. Effort stays `medium`. This ends the Q133 Fable adviser trial.
+- **Final split (likely, not locked):** revert the two env values; `model` = `claude-sonnet-5-6`; `advisorModel` = `claude-opus-5-6`; `implementer` = `claude-sonnet-5-6`; plan judge and focused advice stay on the `opus` alias (resolves to 5.6 in Claude Code 2.1.354). Decide then: Haiku 5.5 for read-only agents, and the main agent effort (test `medium` and `high`).
+- **Not changed:** Antigravity pins (`scripts/dispatch-worker.sh`, `scripts/antigravity-tier3-hook.py`, `roles/tier-2.md`) stay on 5.5, because `agy models` lists no 5.6 model. OpenCode and Codex seats are not in scope.
+
 ### Q196. Broker check of the candidate tree ID for daily review consent (Q108 R1-001, 21/12/26)
 
 - **Status:** QUEUED 21/12/26. Owner approved filing; owner decides the schedule. Sandbox Tier 2 owns it.

@@ -1,0 +1,39 @@
+{
+  "schema": "workflow-changeset/v1",
+  "id": "claude-opus-5-6-interim",
+  "description": "Q197 interim, while the 2x usage period lasts: Opus 5.6 as main agent, advisor and every subagent. The two env values override the model pins in ~/.claude/agents without editing them. Remove them for the final split (Sonnet 5.6 main, Opus 5.6 judge and advisor).",
+  "ops": [
+    {
+      "op": "json_set",
+      "file": "~/.claude/settings.json",
+      "path": "/model",
+      "expect_before": "claude-opus-5-5",
+      "value": "claude-opus-5-6"
+    },
+    {
+      "op": "json_set",
+      "file": "~/.claude/settings.json",
+      "path": "/advisorModel",
+      "expect_before": "claude-fable-5-2",
+      "value": "claude-opus-5-6"
+    },
+    {
+      "op": "json_set",
+      "file": "~/.claude/settings.json",
+      "path": "/env/CLAUDE_CODE_SUBAGENT_MODEL",
+      "expect_before": {
+        "$absent": true
+      },
+      "value": "claude-opus-5-6"
+    },
+    {
+      "op": "json_set",
+      "file": "~/.claude/settings.json",
+      "path": "/env/CLAUDE_CODE_SUBAGENT_MODEL_FORCE",
+      "expect_before": {
+        "$absent": true
+      },
+      "value": "1"
+    }
+  ]
+}
