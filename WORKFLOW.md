@@ -54,7 +54,7 @@ The master orchestrator follows this route for every authorized change.
 5. The orchestrator dispatches `gentle-ai-verify-lean`, except for a standalone tiny fix or simple-docs unit. It is mandatory; `ce:review` is additive and never replaces it.
 6. Tier 2 runs the host suite.
 7. Native review runs as before, with its bounded corrections.
-8. The Tier 4 Codex diff review runs after the native review is approved, on the post-correction candidate (Q195). The orchestrator sends it with `host_codex_review`; Tier 2 reads the verdict. When no native review is approved for the candidate, Tier 2 dispatches the Codex review that the budget owes.
+8. The Tier 4 Codex diff review runs after the native review is approved, on the post-correction candidate (Q195). The orchestrator sends it with `host_codex_review` before the approved-review acknowledgement, which ends the approval that the tool reads; Tier 2 reads the verdict. When no native review is approved for the candidate, Tier 2 dispatches the Codex review that the budget owes.
 
 The master loads only `workflow-odd-secure`; implementation never goes to a Systematic implementer. A frontend design lane returns its design result to the orchestrator, which dispatches `frontend-apply` directly.
 
@@ -535,8 +535,8 @@ On the lean route, Tier 2 and Codex check the plan before the writer starts, no 
 | Small feature | Tier 2 and Codex check plan before writer starts | one mandatory `gentle-ai-verify-lean` pass on installed candidate | Tier 2 host suite, Tier 4 Codex diff review; `ce:review` additive when selected (never replaces `gentle-ai-verify-lean`). |
 | Substantial feature | Tier 2 and Codex check plan before writer starts | one mandatory `gentle-ai-verify-lean` pass on installed candidate | Tier 2 host suite, Tier 4 Codex diff review; `ce:review` additive when selected (never replaces `gentle-ai-verify-lean`). |
 | Bug investigation | Tier 2 and Codex check plan before writer starts | one mandatory `gentle-ai-verify-lean` pass on installed candidate | Tier 2 host suite, Tier 4 Codex diff review. |
-| Documentation | none for simple docs; otherwise Tier 2 and Codex check plan | zero `gentle-ai-verify-lean` Tasks for simple docs; otherwise one mandatory `gentle-ai-verify-lean` pass | Factual/structural readback for simple docs; otherwise Tier 2 host suite and Tier 4 Codex diff review. |
-| Global tooling change | Tier 2 and Codex check plan before writer starts | one mandatory `gentle-ai-verify-lean` pass on installed candidate | Tier 2 host suite, Tier 4 Codex diff review; native review on source when enabled. |
+| Documentation | none for simple docs; otherwise Tier 2 and Codex check plan | zero `gentle-ai-verify-lean` Tasks for simple docs; otherwise one mandatory `gentle-ai-verify-lean` pass | Factual/structural readback for simple docs; otherwise Tier 2 host suite, then Tier 4 Codex diff review. |
+| Global tooling change | Tier 2 and Codex check plan before writer starts | one mandatory `gentle-ai-verify-lean` pass on installed candidate | Tier 2 host suite; native review on source when enabled, then Tier 4 Codex diff review. |
 
 **Lean verifier (`gentle-ai-verify-lean`).** `gentle-ai-verify-lean` (`opencode-go/glm-5.3-flash`, `high`) runs on the read-only verifier surface, dispatchable only by `gentle-orchestrator` with `explore` as its only delegate. Since Q182 it is the mandatory verifier on the lean route outside the documented exceptions (standalone tiny fix, simple docs); `ce:review` is additive and never replaces it.
 

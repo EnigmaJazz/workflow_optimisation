@@ -1,4 +1,4 @@
-version: 1
+version: 2
 
 # Tier 5: OpenCode 2, phase implementation end to end
 
@@ -35,13 +35,17 @@ apply come from the task class in `WORKFLOW.md`, not from the brief.
 4. **Fix.** Fix the blockers the checks above report, then re-check only those blockers.
 5. **Send to Codex (Q195).** After the native review of the exact post-correction candidate is
    approved, call `host_codex_review` one time, when the budget owes a Codex diff review. Give the full
-   base and head commit ids, and the spec path and Run id from the brief. Tier 2 answers the prompt.
+   base and head commit ids, and the spec path and Run id from the brief. The commits are the exact
+   commit pair that the native review approved: for a staged candidate, the base and result commits of
+   its review clone; for committed work, the reviewed boundary and the new commit. Call it before the
+   approved-review acknowledgement, because the acknowledgement ends the approval that the tool reads.
+   After the receipt or a refusal, complete the acknowledgement. Tier 2 answers the prompt.
    The receipt is not a verdict: Codex sends its verdict to the Run and Tier 2 reads it. On any
    `codex_review_*` refusal, stop and report the code; do not retry the same candidate. Without an
    approved native review, a spec path or a Run id, do not call the tool; say so in the report. This
    call is not consent and not native review.
 6. **Hand back.** Report ONCE, at the terminal state: a completed candidate with its evidence per
-   `S#`, the assess result (`review_due`, `review_due_reason`), the Codex dispatch id or refusal code,
+   `S#`, the assess result (`review_due`, `review_due_reason`), the complete Codex receipt or the refusal code,
    and any open blocker. Then stop. Tier 2 sends any Codex finding back as a new fix brief.
 
 Tier 2 and Tier 4 examine the candidate. The next phase starts only when they confirm this one is

@@ -1,4 +1,4 @@
-version: 1
+version: 2
 
 # Tier 2: Claude Code, one session per repository
 
@@ -41,6 +41,9 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    comes to the Run inbox; read it there and decide the fix route.
    Dispatch Codex yourself (`scripts/dispatch-worker.sh --agent codex`) only for a specification, for work
    that Claude Code did directly, for an escalation, or when the tool refuses or no native review is approved.
+   A refusal or a lost reply does not prove that no Codex worker started (`codex_review_launch_failed`,
+   `codex_review_timed_out`). Before you dispatch, look for a Codex dispatch in that worktree with
+   `orca orchestration worker-list --run <run>`. If one exists, use its verdict; do not start a second review.
    Dispatch it Run-bound at the worktree holding the unapplied diff. On both routes Codex reviews and does not run tests.
 5. **Questions come to you.** Answer a Tier 5 or Tier 4 question from the spec and the queue; take the
    advisor when it is not clear (advice is evidence, not approval); hold for the owner only for a product,
