@@ -48,8 +48,13 @@ class RoleFiles(unittest.TestCase):
 
     def test_minimality_pending_owner_review(self):
         for t in TIERS:
+            if t == "tier-5":
+                continue
             with self.subTest(tier=t):
                 self.assertIn("pending owner review", section(read(t), "Minimality").lower())
+
+    def test_tier5_minimality_is_owner_approved(self):
+        self.assertNotIn("pending owner review", section(read("tier-5"), "Minimality").lower())
 
 
 class Tier1(unittest.TestCase):

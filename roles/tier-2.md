@@ -1,4 +1,4 @@
-version: 2
+version: 3
 
 # Tier 2: Claude Code, one session per repository
 
@@ -41,7 +41,7 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    comes to the Run inbox; read it there and decide the fix route.
    Dispatch Codex yourself (`scripts/dispatch-worker.sh --agent codex`) only for a specification, for work
    that Claude Code did directly, for an escalation, or when the tool refuses, no native review is approved,
-   or the head tree has no broker test record (`roles/tier-5.md` step 5).
+   or the head tree has no broker test record (`roles/tier-5.md` step 6).
    A refusal or a lost reply does not prove that no Codex worker started (`codex_review_launch_failed`,
    `codex_review_timed_out`). Before you dispatch, look for a Codex dispatch in that worktree with
    `orca orchestration worker-list --run <run>`, and read its brief with `worker-read --dispatch <ctx>`. If it is

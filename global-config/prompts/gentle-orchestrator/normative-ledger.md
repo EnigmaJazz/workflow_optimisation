@@ -2,9 +2,9 @@
 
 Scope: every sentence in the CURRENT prompt (`global-config/opencode.json` →
 `agent["gentle-orchestrator"].prompt`, sha256
-`87e1d30365d0bc5aba56d995830d14d1cf55537a3376eb1e8088c120fab612f0`, 454 lines)
+`852eece82e728a7d4234be625cc5e624ea789136e1b57255c771b0d8c8907060`, 555 lines)
 containing MUST, NEVER, ALWAYS (case-insensitive, word boundary) or "hard rule".
-84 candidate sentences: **56 kept, 1 split, 10 superseded-by-base, 17
+89 candidate sentences: **61 kept, 1 split, 10 superseded-by-base, 17
 removed-by-design; zero unclassified.**
 
 Rows 1-72 were extracted from the pre-T3a1 prompt (sha256
@@ -30,8 +30,12 @@ sentence contains no; its content survives in `overlay:user:ste-quiet`, so it is
 candidate because the cap sentence contains `never`; both survive in
 `overlay:user:verification-lifecycle`, so they are `kept`. Row 84 is a candidate because the
 Q108 consent sentence contains `never`; its content survives in
-`overlay:user:daily-review-consent`, so it is `kept`. The 84/56 counts are tallied
-from these rows, not predicted.
+`overlay:user:tier5-role-contract`, so it is `kept`. Q104 moved that sentence from the removed
+`user:daily-review-consent` block into the Tier 5 role contract, which the new block carries
+verbatim from `roles/tier-5.md`. Rows 85-89 classify the other contract sentences that contain
+`never`, and cite Q104 as their source; they survive in that block, so they are `kept`. The
+contract heading `## Must not` is a heading, not a sentence, so it has no row. The 89/61 counts
+are tallied from these rows, not predicted.
 
 Classification meanings:
 
@@ -129,7 +133,12 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 81 | Q185 | "Write owner text and agent-to-agent text in ASD-STE100 Simplified Technical English. This block overrides persona language and tone for reply text and for text between agents." | kept | overlay:user:ste-quiet |
 | 82 | Q182 | "Never dispatch an advice or planning seat for a unit." | kept | overlay:user:verification-lifecycle |
 | 83 | Q182 | "Any human override is recorded separately; metadata or a new task ID never silently resets the counter, and a revised plan never resets the cap." | kept | overlay:user:verification-lifecycle |
-| 84 | Q108 | "Never answer, grant or record consent, or acknowledge it; never re-arm automatically, switch labels to find budget, retry to evade a refusal, or toggle RDD." | kept | overlay:user:daily-review-consent |
+| 84 | Q108 | "Never answer, grant or record consent, or acknowledge it; never re-arm automatically, switch labels to find budget, retry to evade a refusal, or toggle RDD." | kept | overlay:user:tier5-role-contract |
+| 85 | Q104 | "The brief says what the phase is; this contract says how, and the brief never repeats it." | kept | overlay:user:tier5-role-contract |
+| 86 | Q104 | "If the patch does not apply cleanly, stop and report; never edit it." | kept | overlay:user:tier5-role-contract |
+| 87 | Q104 | "Minimal never removes tests, required validation or the Risk line." | kept | overlay:user:tier5-role-contract |
+| 88 | Q104 | "A phase on a staging chain stays staged and unapplied: never install it for a check." | kept | overlay:user:tier5-role-contract |
+| 89 | Q104 | "For a feature-branch work-unit commit, the master calls the ask-gated `host_git_commit` itself and never delegates it." | kept | overlay:user:tier5-role-contract |
 
 ## Structural coupling note
 
