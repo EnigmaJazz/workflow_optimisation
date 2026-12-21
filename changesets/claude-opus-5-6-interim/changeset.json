@@ -1,7 +1,7 @@
 {
   "schema": "workflow-changeset/v1",
   "id": "claude-opus-5-6-interim",
-  "description": "Q197 interim, while the 2x usage period lasts: Opus 5.6 as main agent, advisor and every subagent. The two env values override the model pins in ~/.claude/agents without editing them. Remove them for the final split (Sonnet 5.6 main, Opus 5.6 judge and advisor).",
+  "description": "Q197 interim, while the 2x usage period lasts: Opus 5.6 as main agent, advisor, implementer, review lenses and default subagent. The watcher and read-only agents (coordinator, Explore, search, grep, docs) keep their Haiku 5.5 pins. A gentle-ai sync can restore the review-* files.",
   "ops": [
     {
       "op": "json_set",
@@ -27,13 +27,55 @@
       "value": "claude-opus-5-6"
     },
     {
-      "op": "json_set",
-      "file": "~/.claude/settings.json",
-      "path": "/env/CLAUDE_CODE_SUBAGENT_MODEL_FORCE",
-      "expect_before": {
-        "$absent": true
-      },
-      "value": "1"
+      "op": "file_remove",
+      "file": "~/.claude/agents/implementer.md",
+      "expect_sha256": "f126e4d2dc52daa0d7d4e6bd907ad84b6d8864c83f99cdf082116d50da6c7b1d"
+    },
+    {
+      "op": "file_create",
+      "file": "~/.claude/agents/implementer.md",
+      "content_file": "implementer.md",
+      "mode": "0644"
+    },
+    {
+      "op": "block_replace",
+      "file": "~/.claude/agents/review-readability.md",
+      "begin": "description: R2 Readability reviewer — naming, complexity, intention, maintainability, review size, and context clarity.",
+      "end": "tools: []",
+      "expect_before": "model: sonnet\n",
+      "value": "model: opus\n"
+    },
+    {
+      "op": "block_replace",
+      "file": "~/.claude/agents/review-refuter.md",
+      "begin": "description: Detached read-only refuter for one transaction-wide batch of inferential severe findings.",
+      "end": "tools: []",
+      "expect_before": "model: sonnet\n",
+      "value": "model: opus\n"
+    },
+    {
+      "op": "block_replace",
+      "file": "~/.claude/agents/review-reliability.md",
+      "begin": "description: R3 Reliability reviewer — behavior-first tests, coverage value, edge cases, determinism, contracts, and regressions.",
+      "end": "tools: []",
+      "expect_before": "model: sonnet\n",
+      "value": "model: opus\n"
+    },
+    {
+      "op": "block_replace",
+      "file": "~/.claude/agents/review-resilience.md",
+      "begin": "description: R4 Resilience reviewer — fallbacks, retry/backoff, graceful degradation, observability, load, rollback, and SLO risks.",
+      "end": "tools: []",
+      "expect_before": "model: sonnet\n",
+      "value": "model: opus\n"
+    },
+    {
+      "op": "block_replace",
+      "file": "~/.claude/agents/review-risk.md",
+      "begin": "description: R1 Risk reviewer — security, privilege boundaries, data exposure, dependency risks, and merge-blocking vulnerabilities.",
+      "end": "tools: []",
+      "expect_before": "model: sonnet\n",
+      "value": "model: opus\n"
     }
   ]
 }

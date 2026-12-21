@@ -1209,10 +1209,11 @@ Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q1
 
 ### Q197. Claude 5.6 models in the Claude Code workflow (owner, 21/12/26)
 
-- **Status:** INTERIM APPLIED to `~/.claude` 21/12/26 by `changesets/claude-opus-5-6-interim` (4 ops, journal under `backups/changesets/`). Final split OPEN: the owner says when the 2x usage period ends.
+- **Status:** INTERIM APPLIED to `~/.claude` 21/12/26 by `changesets/claude-opus-5-6-interim` (10 ops, journal under `backups/changesets/`). Final split OPEN: the owner says when the 2x usage period ends.
 - **Source:** owner direction 21/12/26: Opus 5.6 for everything during the 2x usage period; the likely final workflow has Sonnet 5.6 as the main agent and Opus 5.6 as judge and adviser.
-- **Interim:** `model` and `advisorModel` = `claude-opus-5-6`. `CLAUDE_CODE_SUBAGENT_MODEL` with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` puts every subagent on Opus 5.6, so the Haiku and Sonnet pins in `~/.claude/agents` and the role text have no effect for now. Effort stays `medium`. This ends the Q133 Fable adviser trial.
-- **Final split (likely, not locked):** revert the two env values; `model` = `claude-sonnet-5-6`; `advisorModel` = `claude-opus-5-6`; `implementer` = `claude-sonnet-5-6`; plan judge and focused advice stay on the `opus` alias (resolves to 5.6 in Claude Code 2.1.354). Decide then: Haiku 5.5 for read-only agents, and the main agent effort (test `medium` and `high`).
+- **Interim:** `model`, `advisorModel`, `implementer` and the default subagent model (`CLAUDE_CODE_SUBAGENT_MODEL`) = `claude-opus-5-6`; the `review-*` agents use the `opus` alias. Effort stays `medium`. This ends the Q133 Fable adviser trial.
+- **Haiku (owner, 21/12/26):** the watcher and read-only agents (`coordinator`, `Explore`, `search`, `grep`, `docs`) stay on `claude-haiku-5-5`, now and in the final split.
+- **Final split (likely, not locked):** revert the interim set; `model` = `claude-sonnet-5-6`; `advisorModel` = `claude-opus-5-6`; `implementer` = `claude-sonnet-5-6`; plan judge and focused advice stay on the `opus` alias (resolves to 5.6 in Claude Code 2.1.354). Decide then: the main agent effort (test `medium` and `high`).
 - **Not changed:** Antigravity pins (`scripts/dispatch-worker.sh`, `scripts/antigravity-tier3-hook.py`, `roles/tier-2.md`) stay on 5.5, because `agy models` lists no 5.6 model. OpenCode and Codex seats are not in scope.
 
 ### Q196. Broker check of the candidate tree ID for daily review consent (Q108 R1-001, 21/12/26)
