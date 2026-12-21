@@ -1,7 +1,6 @@
-# Run the cache prune as soon as verify-workflow.sh issues a fresh health
-# approval (written by atomic rename; PathChanged= fires on that rename, checked
-# 2026-10-28), instead of waiting for the weekly timer, by which time a plugin
-# auto-update has usually invalidated the approval again.
+# Run the cache prune when verify-workflow.sh issues a health approval (written by
+# atomic rename; PathChanged= fires on that rename, checked 2026-10-28), in addition
+# to the weekly timer. The approval is only a start signal; the prune does not read it.
 #
 # Install (user units are not mirrored by the verifier):
 #   cp systemd/opencode-cache-prune.{service,timer,path} ~/.config/systemd/user/

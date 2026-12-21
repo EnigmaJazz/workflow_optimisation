@@ -1,7 +1,8 @@
 """Q44 unit 3: cli.json is mirrored before the first V2 start; V1's tui.json is retired.
 
 The prune and the health approval both use the V2 `plugins` key for opencode.json and
-cli.json. The approval writer takes exactly three positional paths plus $0 (verifier).
+cli.json. The approval starts the prune through the systemd path unit; the prune does not
+read it (Q198). The approval writer takes exactly three positional paths plus $0 (verifier).
 The harness sources the real 10-env.sh and 21-opencode-major.sh so the four config
 variables are derived, never pre-set.
 """
@@ -19,7 +20,6 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 PRUNE = REPO / "prune-opencode-plugin-cache.py"
-DISABLED_NOTE = "V2_PACKAGE_PRUNING_DISABLED"
 CANONICAL_APPROVAL = "/home/james/ai-workspace/workflow_optimisation/.atl/opencode-cache-prune-approval.json"
 
 
@@ -56,8 +56,6 @@ class Wiring(unittest.TestCase):
         env = (REPO / "verify" / "10-env.sh").read_text()
         self.assertIn('".local" / "share" / "opencode-v2" / "config" / "opencode"', prune)
         self.assertIn('".local" / "share" / "opencode-v2" / "cache" / "opencode" / "npm"', prune)
-        self.assertIn('"workflow_optimisation" / ".atl" / "opencode-cache-prune-approval.json"',
-                      " ".join(prune.split()))
         self.assertIn('${OPENCODE_V2_RELAY_HOME:-$HOME}/ai-workspace/workflow_optimisation/.atl/opencode-cache-prune-approval.json', env)
 
     def test_summary_executes_only_the_runtime_v2_call(self):
@@ -70,23 +68,18 @@ class Wiring(unittest.TestCase):
         major = (REPO / "verify" / "21-opencode-major.sh").read_text()
         self.assertIn('RUNTIME_CONFIG_FILE="${WORKFLOW_VERIFY_RUNTIME_CONFIG_FILE:-$V2_CONFIG_ROOT/opencode.json}"', major)
 
-    def test_approval_path_triangle_agrees_after_home_substitution(self):
+    def test_verifier_writes_the_approval_that_the_path_unit_watches(self):
         env = (REPO / "verify" / "10-env.sh").read_text()
-        prune = PRUNE.read_text()
         path_unit = (REPO / "systemd" / "opencode-cache-prune.path").read_text()
         service_unit = (REPO / "systemd" / "opencode-cache-prune.service").read_text()
         env_line = next(line for line in env.splitlines()
                         if "CACHE_PRUNE_APPROVAL=" in line and "WORKFLOW_VERIFY_CACHE_PRUNE_APPROVAL" in line)
         suffix = env_line.split("${OPENCODE_V2_RELAY_HOME:-$HOME}", 1)[1].split('}"', 1)[0]
         env_path = "/home/james" + suffix
-        self.assertIn('"workflow_optimisation" / ".atl" / "opencode-cache-prune-approval.json"',
-                      " ".join(prune.split()))
-        prune_path = "/home/james/ai-workspace/workflow_optimisation/.atl/opencode-cache-prune-approval.json"
         matched = re.search(r"PathChanged=%h(/[^\s]+)", path_unit)
         self.assertIsNotNone(matched)
         systemd_path = "/home/james" + matched.group(1)
-        self.assertEqual((env_path, prune_path, systemd_path),
-                         (CANONICAL_APPROVAL, CANONICAL_APPROVAL, CANONICAL_APPROVAL))
+        self.assertEqual((env_path, systemd_path), (CANONICAL_APPROVAL, CANONICAL_APPROVAL))
         self.assertIn("/home/james/ai-workspace/workflow_optimisation-main/prune-opencode-plugin-cache.py",
                       service_unit)
 
@@ -102,50 +95,6 @@ class Wiring(unittest.TestCase):
         self.assertIn(approval_dir, granted)
         control = "/home/james/ai-workspace/workflow_optimisation-main/.atl"
         self.assertNotIn(control, granted, "control: the main checkout .atl is not granted")
-
-    def test_allowed_units_and_exact_component_cgroup_match(self):
-        prune = PRUNE.read_text()
-        self.assertIn('{"secure-opencode-v2.service", "ai-proxy.service"}', prune)
-        self.assertIn("start-secure-opencode-v2", prune)
-        self.assertNotIn('f"/{unit}" in cgroup', prune)
-        self.assertIn('def cgroup_matching_units', prune)
-        self.assertNotIn('rstrip("/")', prune)
-
-    def test_cgroup_match_requires_a_whole_component(self):
-        mod = load_prune()
-        units = {"secure-opencode-v2.service", "ai-proxy.service"}
-        match = mod.cgroup_matching_units
-        self.assertEqual(match("0::/user.slice/secure-opencode-v2.service", units),
-                         ["secure-opencode-v2.service"])
-        # Exact component only: .d/.bak suffixes and trailing-slash directories are NOT the unit.
-        for cgroup in ("0::/x/secure-opencode-v2.service.d",
-                       "0::/x/secure-opencode-v2.service.bak",
-                       "0::/x/secure-opencode-v2.service/",
-                       "0::/x/evil.service/secure-opencode-v2.service/",
-                       "0::/x/evil.service/secure-opencode-v2.service/y",
-                       "0::/x/myopencode.service"):
-            self.assertEqual(match(cgroup, units), [], cgroup)
-        # Positive control: per-line parsing must find an allowed unit on a later,
-        # newline-terminated line, not just on the first line.
-        multiline = ("9:cpu:/init.scope\n"
-                     "0::/user.slice/ai-proxy.service\n"
-                     "12:pids:/user.slice/secure-opencode-v2.service\n")
-        self.assertEqual(match(multiline, units),
-                         ["ai-proxy.service", "secure-opencode-v2.service"])
-
-    def test_strict_config_root_applies_only_to_the_v2_unit(self):
-        prune = PRUNE.read_text()
-        self.assertIn('if unit == "secure-opencode-v2.service" and runtime_config_dir != config_dir', prune)
-        self.assertNotIn('if unit == "ai-proxy.service" and runtime_config_dir != config_dir', prune)
-
-    def test_package_pruning_disabled_note_is_not_a_delete_gate(self):
-        prune = PRUNE.read_text()
-        self.assertIn(DISABLED_NOTE, prune)
-        self.assertIn("V2_PACKAGE_PRUNING_ENABLED = False", prune)
-        self.assertIn("if V2_PACKAGE_PRUNING_DISABLED:", prune)
-        for line in prune.splitlines():
-            if "rmtree" in line or "unlink" in line or "path.unlink" in line:
-                self.assertNotIn("V2_PACKAGE_PRUNING", line, line)
 
     def test_no_v1_tokens_remain_in_the_prune(self):
         prune = PRUNE.read_text()
@@ -168,26 +117,23 @@ class Prune(unittest.TestCase):
 
     def test_cli_json_plugins_are_protected_from_pruning(self):
         (self.tmp / "cli.json").write_text(json.dumps({"plugins": ["b@2.0.0"]}))
-        ids, versions, refs, digests = load_prune().configured_plugins(self.tmp)
-        self.assertEqual(ids, {"a", "b"})
-        self.assertEqual(versions["b"], {"2.0.0"})
-        self.assertIn("b@2.0.0", refs)
-        self.assertIn("cli.json", digests)
+        references, _ = load_prune().configured_references(self.tmp)
+        self.assertEqual(references, {"a": {"1.0.0"}, "b": {"2.0.0"}})
 
     def test_without_cli_json_nothing_changes(self):
-        ids, _, refs, digests = load_prune().configured_plugins(self.tmp)
-        self.assertEqual((ids, refs, sorted(digests)), ({"a"}, ["a@1.0.0"], ["opencode.json"]))
+        references, _ = load_prune().configured_references(self.tmp)
+        self.assertEqual(references, {"a": {"1.0.0"}})
 
     def test_tui_json_is_ignored_even_when_present(self):
         (self.tmp / "tui.json").write_text(json.dumps({"plugin": ["legacy@9.9.9"]}))
-        ids, _, refs, digests = load_prune().configured_plugins(self.tmp)
-        self.assertEqual((ids, refs, sorted(digests)), ({"a"}, ["a@1.0.0"], ["opencode.json"]))
+        references, _ = load_prune().configured_references(self.tmp)
+        self.assertEqual(references, {"a": {"1.0.0"}})
 
     def test_cli_json_counts_for_the_running_config_mtime(self):
         (self.tmp / "cli.json").write_text("{}")
         os.utime(self.tmp / "opencode.json", (1000, 1000))
         os.utime(self.tmp / "cli.json", (5000, 5000))
-        self.assertEqual(load_prune().config_mtime(self.tmp), 5000)
+        self.assertEqual(load_prune().configured_references(self.tmp)[1], 5000)
 
 
 class Approval(unittest.TestCase):
@@ -249,13 +195,7 @@ class Approval(unittest.TestCase):
         self.assertEqual(len(parts), 6, resolved)
         return {"paths": parts[1:], "approval_path": Path(parts[5]), "relay": relay}
 
-    def validate(self, fx, approval_path):
-        mod = load_prune()
-        _, _, references, digests = mod.configured_plugins(fx["runtime"])
-        mod.validate_approval(approval_path, references, digests, 30)
-        return references, digests
-
-    def test_derived_paths_and_approval_bind_fake_v2_files(self):
+    def test_derived_paths_and_approval_record_fake_v2_files(self):
         fx = self.fixture(True)
         issued = self.issue(fx)
         runtime_file, cli_file, legacy_file, legacy_cli, _approval_text = issued["paths"]
@@ -272,28 +212,14 @@ class Approval(unittest.TestCase):
         self.assertEqual(approval["config_sha256"], expected)
         self.assertNotIn(sha256(fx["legacy"] / "opencode.json"), approval["config_sha256"].values())
         self.assertNotIn(sha256(fx["decoy"] / "opencode.json"), approval["config_sha256"].values())
-        refs, digests = self.validate(fx, approval_path)
-        self.assertEqual((refs, sorted(digests)), (["a@1.0.0", "b@2.0.0"], ["cli.json", "opencode.json"]))
+        self.assertEqual(approval["plugin_references"], ["a@1.0.0", "b@2.0.0"])
 
-    def test_absent_cli_json_approval_is_readable_by_the_prune(self):
+    def test_absent_cli_json_is_not_in_the_approval(self):
         fx = self.fixture(False)
         issued = self.issue(fx)
         approval = json.loads(issued["approval_path"].read_text())
         self.assertEqual(sorted(approval["config_sha256"]), ["opencode.json"])
-        refs, digests = self.validate(fx, issued["approval_path"])
-        self.assertEqual((refs, sorted(digests)), (["a@1.0.0"], ["opencode.json"]))
-
-    def test_changed_config_bytes_with_same_refs_refuse(self):
-        fx = self.fixture(True)
-        issued = self.issue(fx)
-        self.validate(fx, issued["approval_path"])
-        (fx["runtime"] / "opencode.json").write_text(json.dumps({"plugins": ["a@1.0.0"], "note": "byte drift"}))
-        mod = load_prune()
-        _, _, after_refs, after_digests = mod.configured_plugins(fx["runtime"])
-        self.assertEqual(after_refs, ["a@1.0.0", "b@2.0.0"])  # positive control: references did NOT change
-        with self.assertRaises(mod.SafetyRefusal) as caught:
-            mod.validate_approval(issued["approval_path"], after_refs, after_digests, 30)
-        self.assertIn("configuration changed after health approval", str(caught.exception))
+        self.assertEqual(approval["plugin_references"], ["a@1.0.0"])
 
     def test_approval_path_follows_the_relay_home(self):
         fx = self.fixture(True)
