@@ -2,9 +2,9 @@
 
 Scope: every sentence in the CURRENT prompt (`global-config/opencode.json` →
 `agent["gentle-orchestrator"].prompt`, sha256
-`b52331baee267dc20685966b85be27f5761208e6ace677af97d8f54186dd5d59`, 452 lines)
+`ff45ceb20c6dc1cd2e8dfd5dd82a64f4d0fe926af3d49de6dcbc715bac3d6a08`, 453 lines)
 containing MUST, NEVER, ALWAYS (case-insensitive, word boundary) or "hard rule".
-83 candidate sentences: **55 kept, 1 split, 10 superseded-by-base, 17
+84 candidate sentences: **56 kept, 1 split, 10 superseded-by-base, 17
 removed-by-design; zero unclassified.**
 
 Rows 1-72 were extracted from the pre-T3a1 prompt (sha256
@@ -28,7 +28,9 @@ quiet-reporting sentence contains only and no; its content survives in
 sentence contains no; its content survives in `overlay:user:ste-quiet`, so it is
 `kept`. Row 82 is a candidate because the lean-route sentence contains `never`; row 83 is a
 candidate because the cap sentence contains `never`; both survive in
-`overlay:user:verification-lifecycle`, so they are `kept`. The 83/55 counts are tallied
+`overlay:user:verification-lifecycle`, so they are `kept`. Row 84 is a candidate because the
+Q108 consent sentence contains `never`; its content survives in
+`overlay:user:daily-review-consent`, so it is `kept`. The 84/56 counts are tallied
 from these rows, not predicted.
 
 Classification meanings:
@@ -127,6 +129,7 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 81 | Q185 | "Write owner text and agent-to-agent text in ASD-STE100 Simplified Technical English. This block overrides persona language and tone for reply text and for text between agents." | kept | overlay:user:ste-quiet |
 | 82 | Q182 | "Never dispatch an advice or planning seat for a unit." | kept | overlay:user:verification-lifecycle |
 | 83 | Q182 | "Any human override is recorded separately; metadata or a new task ID never silently resets the counter, and a revised plan never resets the cap." | kept | overlay:user:verification-lifecycle |
+| 84 | Q108 | "Never answer, grant or record consent, or acknowledge it; never re-arm automatically, switch labels to find budget, retry to evade a refusal, or toggle RDD." | kept | overlay:user:daily-review-consent |
 
 ## Structural coupling note
 

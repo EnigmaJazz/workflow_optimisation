@@ -301,5 +301,81 @@ class ScopeDigestTests(unittest.TestCase):
         self.assertNotEqual(_scope_digest(mutated), _scope_digest(original))
 
 
+# Q108 R-codex-1 conflict detectors. The committed-only route and the staged
+# route are exclusive; a blanket pre-apply denial must not erase the staged
+# route, and a bare RDD-off fallback must not override the CONSENT_* gate.
+BLANKET_PRE_APPLY_DENIAL = "A pre-apply assessment is not required"
+STAGED_REVIEW_MARKERS = (
+    "exact staged candidate",
+    "review the exact staged tree before apply",
+)
+COMMITTED_ONLY_SELECTOR = "--committed-only"
+ROUTE_LABELS = ("Committed work route", "Staged work route")
+
+
+def staged_route_conflicts(text):
+    """Return conflicts where a blanket denial or a missing route pair mixes both routes."""
+    conflicts = []
+    markers = [marker for marker in STAGED_REVIEW_MARKERS if marker in text]
+    if BLANKET_PRE_APPLY_DENIAL in text and markers:
+        conflicts.append("blanket pre-apply denial with staged marker: " + ", ".join(markers))
+    if COMMITTED_ONLY_SELECTOR in text and markers:
+        missing = [label for label in ROUTE_LABELS if label not in text]
+        if missing:
+            conflicts.append("committed-only selector with staged marker lacks: " + ", ".join(missing))
+    return conflicts
+
+
+OLD_RDD_OFF_FALLBACK = (
+    "or when START or STATUS refuses, the parent follows the RDD off path instead"
+)
+CONSENT_RDD_EXCLUSION = "START or STATUS refuses with a non-`CONSENT_*` reason"
+CONSENT_GATE_STOP = (
+    "On any `CONSENT_*` refusal, stop and report to Tier 2; do not follow the RDD off path."
+)
+RDD_OFF_FALLBACK = "follows the RDD off path instead"
+
+
+def consent_rdd_conflicts(text):
+    """Return conflicts where an unqualified RDD-off fallback overrides the CONSENT_* gate."""
+    conflicts = []
+    if OLD_RDD_OFF_FALLBACK in text and "`CONSENT_*`" in text:
+        conflicts.append("unqualified START/STATUS refusal fallback with CONSENT_* rule")
+    if RDD_OFF_FALLBACK in text:
+        if CONSENT_RDD_EXCLUSION not in text:
+            conflicts.append("RDD-off fallback lacks the CONSENT_* exclusion")
+        if CONSENT_GATE_STOP not in text:
+            conflicts.append("RDD-off fallback lacks the CONSENT_* gate stop rule")
+    return conflicts
+
+
+class RouteSeparationConflictTests(unittest.TestCase):
+    def test_real_prompt_separates_committed_and_staged_routes(self):
+        self.assertEqual(staged_route_conflicts(_real_contents()["gentle-orchestrator"]), [])
+
+    def test_positive_control_blanket_denial_is_detected(self):
+        original = _real_contents()["gentle-orchestrator"]
+        text = original + "\n" + BLANKET_PRE_APPLY_DENIAL + "\n"
+        self.assertTrue(staged_route_conflicts(text))
+
+    def test_positive_control_missing_route_labels_is_detected(self):
+        original = _real_contents()["gentle-orchestrator"]
+        text = original
+        for label in ROUTE_LABELS:
+            text = text.replace(label, "")
+        self.assertTrue(ROUTE_LABELS[0] in original)
+        self.assertTrue(ROUTE_LABELS[1] in original)
+        self.assertTrue(staged_route_conflicts(text))
+
+    def test_real_prompt_excludes_consent_rdd_fallback_conflict(self):
+        self.assertEqual(consent_rdd_conflicts(_real_contents()["gentle-orchestrator"]), [])
+
+    def test_positive_control_unqualified_refusal_clause_is_detected(self):
+        original = _real_contents()["gentle-orchestrator"]
+        text = original.replace(CONSENT_RDD_EXCLUSION, "START or STATUS refuses")
+        self.assertTrue(CONSENT_RDD_EXCLUSION in original)
+        self.assertTrue(consent_rdd_conflicts(text))
+
+
 if __name__ == "__main__":
     unittest.main()
