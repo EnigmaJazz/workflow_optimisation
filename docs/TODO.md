@@ -1210,7 +1210,7 @@ Absorbs (triage 28/11/26; bodies in `docs/TODO-DONE.md`): Q05, Q09, Q11, Q16, Q1
 
 ### Q198. OpenCode V2 plugin cache prune (owner via Tech Support, seq 2189, 21/12/26)
 
-- **Status:** READY for owner merge and unit install. `37489ce8` on `fix/q198-v2-cache-prune` (base `45d4d545`). Codex round 4 PASS (ctx_bd36a0c235ef). Full suite 1621: the same 11 not OK as the base (Q195 fixes them). After the merge, Tier 2 merges `main` into `feat/q195-codex-review-route` (ROUTER-LOG.md conflict).
+- **Status:** DONE 21/12/26. Owner merged `37489ce8` into `main` and installed the units. The service ran at 22:12 GMT and removed 6 stale copies (343 MiB). Codex round 4 PASS (ctx_bd36a0c235ef).
 - **Outcome:** the weekly cleanup removes old plugin copies from the V2 cache without manual work. It keeps the active copy and one rollback copy.
 - **Cause:** the live service runs the V1 script with V1 paths; the `main` copy had the V2 package pass disabled; the config-bound health approval expired after each plugin update, so each weekly run skipped.
 - **Decision (Tier 2):** the prune does not need the health approval. It protects the active, in-use and rollback copies directly. The verifier still writes the approval, and the path unit uses it as a start signal only.
