@@ -1,0 +1,15 @@
+{
+  "schema": "workflow-changeset/v1",
+  "id": "claude-implementer-sonnet-5-6",
+  "description": "Q197, owner 21/12/26: the implementer subagent runs on Sonnet 5.6 to use the Claude quota more slowly. It replaces one line that claude-opus-5-6-interim set. Revert this set before that set.",
+  "ops": [
+    {
+      "op": "block_replace",
+      "file": "~/.claude/agents/implementer.md",
+      "begin": "the parent keeps those.",
+      "end": "---\n\nYou implement",
+      "expect_before": "\nmodel: claude-opus-5-6\n",
+      "value": "\nmodel: claude-sonnet-5-6\n"
+    }
+  ]
+}
