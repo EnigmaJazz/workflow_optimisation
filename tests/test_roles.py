@@ -125,5 +125,20 @@ class ClaudeMd(unittest.TestCase):
         self.assertNotIn("authoris", self.text.lower())
 
 
+class Tier5Flow(unittest.TestCase):
+    def assert_flow_steps(self, text):
+        flow = section(text, "Flow")
+        steps = [int(n) for n in re.findall(r"^(\d+)\. ", flow, re.M)]
+        self.assertEqual(steps, list(range(1, 8)))
+
+    def test_tier5_flow_steps_are_one_to_seven(self):
+        self.assert_flow_steps(read("tier-5"))
+
+    def test_flow_step_check_detects_a_gap(self):
+        gapped = "## Flow\n\n1. a\n2. b\n3. c\n5. e\n6. f\n7. g\n"
+        with self.assertRaises(AssertionError):
+            self.assert_flow_steps(gapped)
+
+
 if __name__ == "__main__":
     unittest.main()
