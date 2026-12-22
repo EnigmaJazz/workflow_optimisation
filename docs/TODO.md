@@ -29,7 +29,7 @@ unverified" means the evidence is ambiguous; the line says what would confirm it
 (`roles/tier-2.md`); until 03/01/27 12:00 Claude does the work directly (owner, 22/12/26).
 
 1. **Q90-D1** make the orchestrator prompt smaller: DONE 22/12/26 (live lean unit PASS, `d204ec43`).
-- **Q199** read grant for `WORKFLOW.md`: LIVE 22/12/26; live read FAILED 22/12/26 (the `read` tool opens the parent directory); fix spec `docs/briefs/q199-workflow-copy-spec.md`.
+- **Q199** read grant for `WORKFLOW.md`: LIVE 22/12/26; live read FAILED 22/12/26 (the `read` tool opens the parent directory); fix READY 22/12/26 (`fix/q199-workflow-copy`, Codex PASS, 1739 tests OK; spec `docs/briefs/q199-workflow-copy-spec.md`), waits for the owner deploy.
 2. **Q111** question channel: fix LIVE 22/12/26; live trial done. Open: a reply does not reach a master as text (it has no shell); send it as a terminal prompt.
 3. **Q197** final Sonnet and Opus split: approved; apply on 03/01/27 at 12:00, or earlier if the usage check warns.
 - **First live use, with the owner or a master:** Q108 (staged START), Q195 (`host_codex_review`), Q102 R1 (Tier 1 check), Q185 (one STE master report).
