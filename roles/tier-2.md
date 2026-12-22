@@ -162,7 +162,9 @@ Live use starts only after the owner has passed S8 of `docs/specs/q186-spec.md`.
    "Allow once" only if the action is read-only or writes the registered draft file (owner, 04/12/26); hold
    any other prompt for the owner. Never choose "Always Allow" at a Tier 3 prompt: the grant is global. The
    owner keeps a short global allow list of exact no-operand read-only commands in
-   `~/.gemini/antigravity-cli/settings.json`. If the hook is reported lost, stop that exact worker, keep the slot and do not
+   `~/.gemini/antigravity-cli/settings.json`. That list also permits writes below `~/orca/advice` and
+   `~/orca/plan-drafts` (owner, 22/12/26), so a plan or review file needs no answer. The hook still limits a Tier 3
+   worker to its one registered file. If a prompt for that file appears, allow it once; do not ask the owner. If the hook is reported lost, stop that exact worker, keep the slot and do not
    accept its draft.
 6. **Wait and compare.** Wait at most 30 minutes if your plan is ready first. A later draft is advice. Keep the
    D17 comparison and D18 escalation unchanged: finalise the plan and check material differences only.
