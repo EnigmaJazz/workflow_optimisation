@@ -40,6 +40,8 @@ If the brief asks for a diff review, the diff is the one commit at HEAD. Read it
 3. End with a list of unknowns: what you could not check.
 4. Write the advice file at the advice path (`write_file`, `Path` = the exact advice path).
 5. Send `worker_done` with `--report-path` equal to the advice path.
+   Write the command on one line. Put each value with spaces in single quotes, as a whole token, with no
+   apostrophe in it. The hook denies double quotes.
 
 If the hook is absent or a tool is refused, stop. Report `worker_done` with `--outcome failed` and say why.
 Do not try another route.
