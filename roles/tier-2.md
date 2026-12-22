@@ -70,7 +70,8 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
 
 10. **Carry the scheduled label.** Put the exact scheduled label from the day plan into every
     chain-creation brief; never rename or generalise it. Tell the master to give `chainCreate` only the part before the colon:
-    it refuses a colon (`CHAIN_LABEL_INVALID`), and the broker adds the tree ID itself at START. When one
+    it refuses a colon (`CHAIN_LABEL_INVALID`), and the broker adds the tree ID itself at START. The
+    master calls it with the tool `host_chain_create` (field `label`). When one
     item splits into several chains, each split chain keeps that item's chain label, and the owner records
     one full label for each candidate tree, with its own slots. Labels limit mistakes, not rogue
     agents: `chainCreate` is agent-authored, so the broker never proves that a scheduled item's

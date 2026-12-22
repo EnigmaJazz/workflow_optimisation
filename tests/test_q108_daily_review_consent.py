@@ -98,7 +98,7 @@ RULES = (
     Rule("t5-rewrite-tier5-grants", "tier-5", "forbid", "Tier 5 may grant or acknowledge consent"),
 )
 
-SCOPE_DIGEST = "a078b9795af79ef2f7d18b9aaedc352f2f4fdd95b0661b24d5ab429ef6cfc270"
+SCOPE_DIGEST = "8cafdec31abc53cd2ac5c54f6a143821ea041529fe73f98f8100a52fc11778bb"
 ACTIVE_OLD_PHRASES = (
     "with the owner present to grant consent",
     "Never start a native review",

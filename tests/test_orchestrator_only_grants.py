@@ -1,7 +1,8 @@
-"""Pin the grants of the read-only sandbox tools `host_git_read` and `host_service_logs`.
+"""Pin the grants of the host tools that only the orchestrator has.
 
-They return repository content and service logs, so only the orchestrator has them:
-`allow` for gentle-orchestrator, `deny` globally, and no grant in any other agent.
+`host_git_read` and `host_service_logs` return repository content and service logs.
+The `host_chain_*` tools change staging chain records in the broker (Q108).
+Each is `allow` for gentle-orchestrator, `deny` globally, and has no grant in any other agent.
 """
 
 import json
@@ -10,7 +11,13 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TOOLS = ("host_git_read", "host_service_logs")
+TOOLS = (
+    "host_git_read",
+    "host_service_logs",
+    "host_chain_create",
+    "host_chain_attach",
+    "host_chain_status",
+)
 ORCHESTRATOR = "gentle-orchestrator"
 
 
@@ -34,7 +41,7 @@ def grants(config, tool):
     return {name: value for name, value in decisions.items() if value != "deny"}
 
 
-class HostReadGrantTests(unittest.TestCase):
+class OrchestratorOnlyGrantTests(unittest.TestCase):
     def test_explicit_decisions(self):
         config = load_config()
         for tool in TOOLS:
