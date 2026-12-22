@@ -4,7 +4,7 @@ Scope: every sentence in the CURRENT prompt (`global-config/opencode.json` →
 `agent["gentle-orchestrator"].prompt`, sha256
 `5603e50fa4681fe48ef78a3c87f12cb2f23af0ae9fdad4800d4947555cbbf5ed`, 524 lines)
 containing MUST, NEVER, ALWAYS (case-insensitive, word boundary) or "hard rule".
-88 candidate sentences: **54 kept, 10 split, 5 moved, 3 superseded-by-base, 16
+88 candidate sentences: **52 kept, 11 split, 5 moved, 3 superseded-by-base, 17
 removed-by-design; zero unclassified.**
 
 Rows 1-72 were extracted from the pre-T3a1 prompt (sha256
@@ -52,7 +52,7 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | # | Source | Sentence (short) | Classification | Destination |
 |---|--------|------------------|----------------|-------------|
 | 1 | L11 | "SDD is explicit or accepted only; its optional research/verification never gate proposal/archive solely for missing artifacts; SDD never launches RDD." | removed-by-design | removed: gentle-ai v4 retires SDD; the assembled prompt carries no SDD branch (Q31) |
-| 2 | L15 | "Triggers only select direct delegation; they never select SDD or create SDD artifacts." | kept | overlay:user:always-delegate |
+| 2 | L15 | "Triggers only select direct delegation; they never select SDD or create SDD artifacts." | removed-by-design | removed: SDD is retired; the sentence was not in the prompt at 74434245 |
 | 3 | L19 | "Every repository-inspection Task brief must include the SEARCH CONTRACT ... A child needing evidence outside its registered project must stop and return EXTERNAL_CONTEXT_REQUIRED." | kept | overlay:user:workflow-routing |
 | 4 | L23 | "Never assume that a remembered summary or a skill registry substitutes for the current canonical recipe." | kept | overlay:user:workflow-routing |
 | 5 | L25 | "Read the active selected skill and follow its named specialist routing; never replace systematic-implementer or a selected reviewer with a generic worker." | kept | overlay:user:workflow-routing |
@@ -85,7 +85,7 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 32 | L134 | "Never summarize, reshape, reorder, merge, or omit any part." | removed-by-design | removed: SDD edit-authority consent relay retired with SDD (Q31) |
 | 33 | L134 | "The human decides: never answer on the human's behalf and never run the grant unprompted." | removed-by-design | removed: SDD edit-authority consent relay retired with SDD (Q31); the lossless consent contract in base retains human-decides |
 | 34 | L143 | "When delegating, forward this contract to the executor so persona voice never becomes the artifact or public-comment default." | kept | overlay:user:language-domain |
-| 35 | L147 | "Crossing a threshold selects delegated direct work; it never selects SDD, creates SDD state, or invokes an sdd-* phase." | kept | overlay:user:always-delegate |
+| 35 | L147 | "Crossing a threshold selects delegated direct work; it never selects SDD, creates SDD state, or invokes an sdd-* phase." | split | a threshold selects delegated work: overlay:user:always-delegate (the label "delegated direct" is removed by Q90-D1 U3b); never SDD: removed, SDD is retired |
 | 36 | L149 | "It MUST NOT mutate project state, run host or sandbox shell commands, run tests/builds/installers, or perform implementation inline." | kept | overlay:user:read-only-boundary |
 | 37 | L172 | "Execution rule: tests, builds, installs, shell commands, Git mutation, and other project execution are always delegated to an executor/worker." | kept | overlay:user:always-delegate |
 | 38 | L173 | "Select SDD only after an explicit request or accepted proposal; risk alone never forces SDD." | removed-by-design | removed: v4 retires SDD (Q31); no SDD selection surface remains |
@@ -180,7 +180,7 @@ One row for each merged, shortened or removed sentence group. These rows update 
 | U3-4 | 74434245 | ODD protocol: tracking threshold, test-first paragraph, boundary (2) | kept | overlay:user:secure-odd-protocol (shorter) |
 | U3-5 | 74434245 | Work-unit commit, receipt and delivery detail | moved | workflow-odd-secure/references/odd-and-review.md (already there) |
 | U3-6 | 74434245 | Mirror write, mirror readback and hash duties that wait for the deterministic host tool | split | overlay:user:secure-odd-protocol holds one suspension sentence; the future-tool restore duty is removed |
-| U3-7 | 74434245 | PM brief readback | kept | overlay:user:secure-odd-protocol (shorter); verifier anchors moved to literals of the new text |
+| U3-7 | 74434245 | PM brief readback | kept | overlay:user:secure-odd-protocol (shorter); verifier anchors moved to literals of the new text; the token test pins the new mirror literal, and its no-command-substitution control moved to the backtick row `authored_changed_lines` |
 | U3-8 | 74434245 | Finite verification budget and Order | kept | overlay:user:verification-lifecycle |
 | U3-9 | 74434245 | Secure Project Registration | kept | overlay:user:project-registration (shorter); the source, review and verified-mirror route for tool edits is in workflow-route/references/session-decisions.md |
 | U3-10 | 74434245 | Language Domain Contract | kept | overlay:user:language-domain; the clause about a target context that clearly calls for another tone or regional variant is removed |
