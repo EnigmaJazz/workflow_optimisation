@@ -1,7 +1,7 @@
 {
   "schema": "workflow-changeset/v1",
   "id": "claude-sonnet-5-6-final",
-  "description": "Q197 likely final split. Do not apply before the owner locks the split and the Claude-direct window ends (25/12/26 12:00 Europe/London). Sonnet 5.6 is the main agent and the review lens model; subagents without a pin inherit the main model. No change: advisorModel (Opus 5.6), implementer (Sonnet 5.6), the judge agents (opus alias), the watcher and read-only agents (Haiku 5.5), effortLevel (medium). Apply on top of claude-opus-5-6-interim and claude-implementer-sonnet-5-6; do not revert those sets first.",
+  "description": "Q197 final split, approved by the owner 22/12/26. Do not apply before 03/01/27 12:00 Europe/London, unless the owner moves the switchover forward. Sonnet 5.6 is the main agent and the review lens model; subagents without a pin inherit the main model, unless the main agent selects one (claude-subagent-models). No change: advisorModel (Opus 5.6), implementer (Sonnet 5.6), the judge agents (opus alias), the watcher and read-only agents (Haiku 5.5), effortLevel (medium). Apply on top of claude-opus-5-6-interim and claude-implementer-sonnet-5-6; do not revert those sets first.",
   "ops": [
     {
       "op": "json_set",

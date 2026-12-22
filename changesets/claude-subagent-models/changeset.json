@@ -1,0 +1,13 @@
+{
+  "schema": "workflow-changeset/v1",
+  "id": "claude-subagent-models",
+  "description": "Q197, owner 22/12/26: the main agent selects the model of each subagent that has no fixed model, by task. Works with the interim set and with claude-sonnet-5-6-final.",
+  "ops": [
+    {
+      "op": "file_create",
+      "file": "~/.claude/rules/subagent-models.md",
+      "content_file": "subagent-models.md",
+      "mode": "0644"
+    }
+  ]
+}

@@ -26,12 +26,12 @@ unverified" means the evidence is ambiguous; the line says what would confirm it
 ## Queue (in order)
 
 **Order (reviewed against git 21/12/26).** Closed items are in `docs/TODO-DONE.md`. Default route is lean
-(`roles/tier-2.md`); until 25/12/26 12:00 Claude does the work directly.
+(`roles/tier-2.md`); until 03/01/27 12:00 Claude does the work directly (owner, 22/12/26).
 
 1. **Q90-D1** make the orchestrator prompt smaller: LIVE 22/12/26; one live lean unit is open.
 - **Q199** read grant for `WORKFLOW.md`: LIVE 22/12/26; one live read by the orchestrator is open.
 2. **Q111** question channel: fix LIVE 22/12/26; the live question and the background probe are open.
-3. **Q197** final Sonnet and Opus split (owner, due 25/12/26).
+3. **Q197** final Sonnet and Opus split: approved; apply on 03/01/27 at 12:00, or earlier if the usage check warns.
 - **First live use, with the owner or a master:** Q108 (staged START), Q195 (`host_codex_review`), Q102 R1 (Tier 1 check), Q185 (one STE master report).
 - **Measure, then decide:** Q132 (Gemini lens).
 - **Small or not scheduled:** Q23, Q103 (owner model decisions).
@@ -326,15 +326,21 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q197. Claude 5.6 models in the Claude Code workflow (owner, 21/12/26)
 
-- **Status:** INTERIM APPLIED to `~/.claude` 21/12/26 by `changesets/claude-opus-5-6-interim` (10 ops, journal under `backups/changesets/`). Final split OPEN: the owner says when the 2x usage period ends.
+- **Status:** INTERIM APPLIED to `~/.claude` 21/12/26 by `changesets/claude-opus-5-6-interim` (10 ops, journal under `backups/changesets/`). Final split APPROVED 22/12/26, due 03/01/27 12:00.
 - **Source:** owner direction 21/12/26: Opus 5.6 for everything during the 2x usage period; the likely final workflow has Sonnet 5.6 as the main agent and Opus 5.6 as judge and adviser.
 - **Interim:** `model`, `advisorModel`, `implementer` and the default subagent model (`CLAUDE_CODE_SUBAGENT_MODEL`) = `claude-opus-5-6`; the `review-*` agents use the `opus` alias. Effort stays `medium`. This ends the Q133 Fable adviser trial.
-- **Sonnet implementer (owner, 21/12/26):** until 25/12/26, use the `implementer` subagent on `claude-sonnet-5-6` for well-specified units, because the Claude quota goes down too fast. Applied by `changesets/claude-implementer-sonnet-5-6`. Opus 5.6 keeps the plan, the spec, high-risk logic and the check of the diff. A session started with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` puts all subagents on Opus; restart it.
+- **Sonnet implementer (owner, 21/12/26):** until the switchover, use the `implementer` subagent on `claude-sonnet-5-6` for well-specified units, because the Claude quota goes down too fast. Applied by `changesets/claude-implementer-sonnet-5-6`. Opus 5.6 keeps the plan, the spec, high-risk logic and the check of the diff. A session started with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` puts all subagents on Opus; restart it.
 - **Haiku (owner, 21/12/26):** the watcher and read-only agents (`coordinator`, `Explore`, `search`, `grep`, `docs`) stay on `claude-haiku-5-5`, now and in the final split.
 - **Final split (likely, not locked):** revert the interim set; `model` = `claude-sonnet-5-6`; `advisorModel` = `claude-opus-5-6`; `implementer` = `claude-sonnet-5-6`; plan judge and focused advice stay on the `opus` alias (resolves to 5.6 in Claude Code 2.1.354). Decide then: the main agent effort (test `medium` and `high`).
+- **Owner decisions 22/12/26:** the final split is approved. The double usage continues until 03/01/27, so the switchover and the return to the OpenCode
+  route both wait until 03/01/27 12:00.
+- **Usage check:** from 25/12/26 12:00, `~/.claude/hooks/claude-direct-window.py` reads the weekly Claude quota from the usage ledger. If the average pace reaches 100%
+  before the weekly reset, it warns in each new session, and one time each day at a prompt with a desktop notification. Then ask the owner if the switchover must move forward.
+- **Subagent models:** `changesets/claude-subagent-models` APPLIED 22/12/26 (`~/.claude/rules/subagent-models.md`). The main agent selects the model by task
+  for a subagent that has no fixed model.
 - **Final split PREPARED 22/12/26, not applied:** `changesets/claude-sonnet-5-6-final` (7 ops, on top of the two applied sets). It sets `model` to Sonnet 5.6,
   removes `CLAUDE_CODE_SUBAGENT_MODEL` and puts the `review-*` agents back on `sonnet`. The other seats already have their final values. The live dry run is clean, and
-  apply and revert are exact on a copy. Apply it after the owner locks the split and the direct window ends (25/12/26 12:00):
+  apply and revert are exact on a copy. Apply it at the switchover:
   `python3 scripts/changeset.py apply --set changesets/claude-sonnet-5-6-final --journal-root backups/changesets`.
 - **Not changed:** Antigravity pins (`scripts/dispatch-worker.sh`, `scripts/antigravity-tier3-hook.py`, `roles/tier-2.md`) stay on 5.5, because `agy models` lists no 5.6 model. OpenCode and Codex seats are not in scope.
 
