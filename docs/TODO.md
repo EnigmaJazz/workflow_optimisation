@@ -29,7 +29,7 @@ unverified" means the evidence is ambiguous; the line says what would confirm it
 (`roles/tier-2.md`); until 25/12/26 12:00 Claude does the work directly.
 
 1. **Q90-D1** make the orchestrator prompt smaller: ready for the owner merge and deploy.
-- **Q199** read grant for `WORKFLOW.md`: approved by the owner 22/12/26, at Codex review.
+- **Q199** read grant for `WORKFLOW.md`: ready for the owner commit, install and restart.
 2. **Q111** question channel and the background probe.
 3. **Q197** final Sonnet and Opus split (owner, due 25/12/26).
 - **First live use, with the owner or a master:** Q108 (staged START), Q195 (`host_codex_review`), Q102 R1 (Tier 1 check), Q185 (one STE master report).
@@ -305,7 +305,9 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 ### Q199. The live OpenCode orchestrator cannot read `WORKFLOW.md` (22/12/26)
 
 - **Status:** IN PROGRESS. The owner approved the read-only grant 22/12/26. The change is staged in the sandbox worktree
-  `q199-workflow-read` (`fix/q199-workflow-read`); Codex reviews it, then the owner commits, installs and restarts V2.
+  `q199-workflow-read` (`fix/q199-workflow-read`). Codex: S1-S3 MET; S4 asked for the reviewer tests. Result at umask 0002 and
+  0022: 1,605 reviewer tests pass on port 4292; the other 117 files give 2,335 pass and 15 fail in the `/tmp` copy, and the
+  files with those 15 pass in the worktree. Open: owner commit, merge, install, restart.
 - **Limit:** the grant stops when a merge replaces the file, until V2 restarts (checked with a `nono run` probe).
 - **Facts:** the prompt orders a read of `~/ai-workspace/workflow_optimisation-main/WORKFLOW.md` on each request.
   `nono why --profile opencode-v2-secure` gives DENIED `path_not_granted`. The review found 20 of 20 such reads refused in the V2
