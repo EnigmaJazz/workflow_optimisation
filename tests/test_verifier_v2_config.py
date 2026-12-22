@@ -1,4 +1,5 @@
 """Verifier V2 mode (queue Q44): section 0 checks the V2 config root against a derive dry run instead of repairing V1 files."""
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -103,6 +104,31 @@ class Checker(unittest.TestCase):
         self.assertTrue(proc.stdout.startswith("error\t"), proc.stdout)
         self.assertIn("differ from global-config", proc.stdout)
         self.assertEqual(list(root.iterdir()), [])  # read-only: nothing was written
+
+    def test_a_changed_or_absent_workflow_copy_is_drift(self):
+        # Q199 S3: the derive dry run compares every staged file, so the WORKFLOW.md copy needs no second check.
+        sandbox = Path.home() / "agent-sandbox-integration"
+        if not sandbox.is_dir():
+            self.skipTest("the sandbox repository is not present")
+        root = Path(tempfile.mkdtemp()) / "v2root"
+        subprocess.run([sys.executable, str(REPO / "scripts" / "derive-v2-config.py"), "--source", str(REPO / "global-config"),
+                        "--sandbox-repo", str(sandbox), "--out", str(root), "--root-path", str(root)], check=True, capture_output=True)
+
+        def check():
+            return subprocess.run([sys.executable, str(CHECKER), str(REPO), str(sandbox), str(root)], capture_output=True, text=True).stdout
+
+        overlay = root.parent / "home" / ".config" / "opencode"  # --out does not publish the Systematic HOME overlay
+        overlay.mkdir(parents=True)
+        shutil.copy2(root / "systematic.jsonc", overlay)
+        copy = root / "WORKFLOW.md"
+        self.assertEqual(copy.read_bytes(), (REPO / "WORKFLOW.md").read_bytes())
+        self.assertTrue(check().startswith("clean\t"), check())  # positive control
+        for label, change in (("changed", lambda: copy.write_text("stale")), ("absent", copy.unlink)):
+            with self.subTest(label):
+                change()
+                out = check()
+                self.assertTrue(out.startswith("error\t1 V2 config file(s) differ"), out)
+                self.assertIn("WORKFLOW.md", out)
 
 
 class Wiring(unittest.TestCase):

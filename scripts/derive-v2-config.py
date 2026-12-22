@@ -761,6 +761,10 @@ def build(source_dir, sandbox_repo, staging, root_path, gentle_ai_skills_dir=Non
     # linked opencode.json inside it) cannot redirect any part of the projection, and a refusal leaves nothing half-built.
     _refuse_unsafe_root(staging)
     refuse_unsafe_destination(staging / "opencode.json")
+    # Q199: the orchestrator reads the route recipe from the V2 root, so a root without it is never built.
+    recipe = source_dir.resolve().parent / "WORKFLOW.md"
+    if _inspect(recipe) != "regular":
+        raise DeriveError(f"the route recipe WORKFLOW.md must be a regular file beside the source directory: {recipe}")
     gentle_ai_skills_dir = Path(GENTLE_AI_SKILLS_DIR if gentle_ai_skills_dir is None else gentle_ai_skills_dir)
     fork_source = Path(RATE_LIMIT_FORK_SOURCE if rate_limit_fork_source is None else rate_limit_fork_source)
     candidates = [gentle_ai_skills_dir, fork_source]
@@ -794,6 +798,7 @@ def build(source_dir, sandbox_repo, staging, root_path, gentle_ai_skills_dir=Non
     for name in COPY_FILES:
         if (source_dir / name).is_file():
             shutil.copy2(source_dir / name, staging / name)
+    shutil.copy2(recipe, staging / recipe.name)
     for name in COPY_DIRS:
         if (source_dir / name).is_dir():
             shutil.copytree(source_dir / name, staging / name, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.bak*", "__pycache__"))
