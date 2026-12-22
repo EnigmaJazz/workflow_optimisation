@@ -82,7 +82,7 @@ Removed by Q90-D1 U2: the bullets are in the skill `orchestrator-native-review`.
 <!-- SECURE:BEGIN id=user:verification-gate-consent kind=replace supersedes=#### Delegated Verification Gate (MANDATORY) sha256=1ee4ea1d1b1493bd76a64b8679607f50a896c5a916abf55bb7f36f4cd4b6d9a8 -->
 #### Delegated Verification Gate (MANDATORY)
 
-Two inputs decide the verification of a delegated writer's work: the RDD state (`gentle-ai review mode status`) and the native risk tier from `gentle-ai review assess`. A failed read is `unknown`; a failed assessment is `high`. Neither lowers a tier. Before you read them, load the skill `orchestrator-native-review` and follow it.
+Two inputs decide the verification of a delegated writer's work: the RDD state (`gentle-ai review mode status`) and the native risk tier from `gentle-ai review assess`. A failed read is `unknown`; a failed assessment is `high`. Neither lowers a tier. Before you apply them, load the skill `orchestrator-native-review` and follow it. Load it again after compaction. If it does not load, treat the risk as `high`, do not start the review, stop and report to Tier 2.
 
 - On any `CONSENT_*` refusal, stop and report to Tier 2; do not follow the RDD off path. The RDD off path applies when START or STATUS refuses with a non-`CONSENT_*` reason, when the human declines this candidate, or when RDD is off for the clone. An unknown outcome is treated as not closed, never as terminal.
 - The parent spot check — re-running one reported command before delivery — stays in every tier.

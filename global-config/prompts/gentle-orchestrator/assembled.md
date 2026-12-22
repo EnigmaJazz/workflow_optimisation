@@ -172,7 +172,7 @@ These are parent-orchestrator routing boundaries; do not pass them to child agen
 
 #### Delegated Verification Gate (MANDATORY)
 
-Two inputs decide the verification of a delegated writer's work: the RDD state (`gentle-ai review mode status`) and the native risk tier from `gentle-ai review assess`. A failed read is `unknown`; a failed assessment is `high`. Neither lowers a tier. Before you read them, load the skill `orchestrator-native-review` and follow it.
+Two inputs decide the verification of a delegated writer's work: the RDD state (`gentle-ai review mode status`) and the native risk tier from `gentle-ai review assess`. A failed read is `unknown`; a failed assessment is `high`. Neither lowers a tier. Before you apply them, load the skill `orchestrator-native-review` and follow it. Load it again after compaction. If it does not load, treat the risk as `high`, do not start the review, stop and report to Tier 2.
 
 - On any `CONSENT_*` refusal, stop and report to Tier 2; do not follow the RDD off path. The RDD off path applies when START or STATUS refuses with a non-`CONSENT_*` reason, when the human declines this candidate, or when RDD is off for the clone. An unknown outcome is treated as not closed, never as terminal.
 - The parent spot check — re-running one reported command before delivery — stays in every tier.

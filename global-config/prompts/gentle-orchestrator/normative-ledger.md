@@ -2,7 +2,7 @@
 
 Scope: every sentence in the CURRENT prompt (`global-config/opencode.json` →
 `agent["gentle-orchestrator"].prompt`, sha256
-`6b8ea9068e3d7d9a5fb3700690de92225381598644ca847ad62b171520e41468`, 524 lines)
+`25482baf263b0e45c1130fabe674506d1014ee90e95de5b7a9bb5d91f81069b7`, 524 lines)
 containing MUST, NEVER, ALWAYS (case-insensitive, word boundary) or "hard rule".
 88 candidate sentences: **51 kept, 10 split, 5 moved, 6 superseded-by-base, 16
 removed-by-design; zero unclassified.**
@@ -149,10 +149,10 @@ One row for each moved, changed or removed sentence group. These rows update the
 | U2-1 | 660ffaaf | Defect Handoff: heading and the three classification paragraphs (rows 25-26 text) | kept | overlay:user:defect-handoff-skill (verbatim) |
 | U2-2 | 660ffaaf | Defect Handoff: every bullet from "Ask the user first" to "Resume after an installed published fix" | moved | skill:orchestrator-defect-handoff (verbatim) |
 | U2-3 | 660ffaaf | Defect Handoff safe default: consent and privacy scan before GitHub, no synthesized decline, no RDD toggle | split | short form: overlay:user:defect-handoff-skill; full steps: skill:orchestrator-defect-handoff |
-| U2-4 | 660ffaaf | Gate: the two inputs, their commands and the failure values | split | short form: overlay:user:verification-gate-consent; verbatim paragraph: skill:orchestrator-native-review |
+| U2-4 | 660ffaaf | Gate: the two inputs, their commands and the failure values; the stub adds "Before you apply them", a reload rule and a safe default (risk `high`, no review start, stop and report to Tier 2) | split | short form with reload rule and safe default: overlay:user:verification-gate-consent; verbatim paragraph: skill:orchestrator-native-review |
 | U2-5 | 660ffaaf | Gate: the `on` branch paragraph, `CONSENT_*` refusal, non-`CONSENT_*` refusal, unknown outcome | split | changed short form: overlay:user:verification-gate-consent; verbatim paragraph: skill:orchestrator-native-review |
-| U2-6 | 660ffaaf | Gate: "RDD on" bullet; "A separate verifier stays on-demand only" now keeps the lean pass and says "An additional verifier" | split | writer foreground report: overlay:user:verification-gate-consent; bullet: skill:orchestrator-native-review |
-| U2-7 | 660ffaaf | Gate: "RDD off or unknown" tier table | moved | skill:orchestrator-native-review (verbatim) |
+| U2-6 | 660ffaaf | Gate: "RDD on" bullet; "A separate verifier stays on-demand only" now says "An additional verifier"; a new paragraph before the two bullets says that the task-type budget decides the lean pass | split | writer foreground report: overlay:user:verification-gate-consent; budget paragraph and bullet: skill:orchestrator-native-review |
+| U2-7 | 660ffaaf | Gate: "RDD off or unknown" tier table; "structural readback only" now means no verifier in addition to the task-type budget | moved | skill:orchestrator-native-review (bullet verbatim, after the budget paragraph) |
 | U2-8 | 660ffaaf | Gate: parent spot check, `## Verification` brief inputs, exploration delegation | kept | overlay:user:verification-gate-consent (verbatim) |
 | U2-9 | 660ffaaf | Checking contract: the two normalization bullets | split | short form: overlay:user:verification-gate-consent; verbatim: skill:orchestrator-native-review |
 | U2-10 | 660ffaaf | Checking contract: Native RAR owns applicability, risk, lens plan and receipt; never select lenses or author PASS | split | short form: overlay:user:review-boundary; verbatim: skill:orchestrator-native-review |

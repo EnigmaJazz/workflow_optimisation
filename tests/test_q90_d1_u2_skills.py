@@ -48,7 +48,9 @@ DEFECT_STUB = """Before you present the handoff envelope, load the skill `orches
 GATE_POINTER = ("Two inputs decide the verification of a delegated writer's work: the RDD state "
                 "(`gentle-ai review mode status`) and the native risk tier from `gentle-ai review assess`. "
                 "A failed read is `unknown`; a failed assessment is `high`. Neither lowers a tier. Before you "
-                "read them, load the skill `orchestrator-native-review` and follow it.")
+                "apply them, load the skill `orchestrator-native-review` and follow it. Load it again after "
+                "compaction. If it does not load, treat the risk as `high`, do not start the review, stop and "
+                "report to Tier 2.")
 GATE_CONSENT = ("- On any `CONSENT_*` refusal, stop and report to Tier 2; do not follow the RDD off path. The RDD "
                 "off path applies when START or STATUS refuses with a non-`CONSENT_*` reason, when the human "
                 "declines this candidate, or when RDD is off for the clone. An unknown outcome is treated as not "
@@ -67,7 +69,10 @@ REVIEW_TAIL = """- Invoke one foreground Task for each lens input, on the mapped
 - The native provider owns risk, lens selection and the receipt. Never select lenses or author PASS.
 - Systematic `ce:review` is advisory when selected. Its helper contract is in `workflow-odd-secure/references/odd-and-review.md`; read it before a helper runs. Launch the three baseline reviewers and the screened reviewers in one independent wave, and validate raw results before you persist them."""
 
-ADDITIONAL_VERIFIER = ("The `gentle-ai-verify-lean` pass of the Advisory Lifecycle still applies. An additional "
+BUDGET_PARAGRAPH = ("The task-type budget decides the `gentle-ai-verify-lean` pass, and the risk tier never removes "
+                    "it. \"Structural readback only\" below means that no verifier is necessary in addition to that "
+                    "budget.")
+ADDITIONAL_VERIFIER = ("An additional "
                        "verifier is on-demand only — the writer reported `partial` or `blocked`, an expensive or "
                        "external check the parent wants run on a cheaper profile, or a parent spot check.")
 CE_LAUNCH = ("When selected, launch the three baseline reviewers (correctness, testing, project standards) and any "
@@ -158,6 +163,8 @@ class SkillFiles(unittest.TestCase):
         order = [text.index(h) for h in ("## Verification gate detail", "## Checking contract", "## Routes and transport")]
         self.assertEqual(order, sorted(order))
         self.assertIn(ADDITIONAL_VERIFIER, text)
+        self.assertIn("\n\n%s\n\n- **RDD on**" % BUDGET_PARAGRAPH, text)
+        self.assertNotIn("pass of the Advisory Lifecycle still applies", text)
         self.assertNotIn("A separate verifier stays on-demand only", text)
         self.assertIn("A separate verifier stays on-demand only", old_sections())  # positive control
 
@@ -195,6 +202,24 @@ class PromptStubs(unittest.TestCase):
         failed = next(line for line in old if line.startswith("- A failed or unavailable assessment never lowers risk"))
         expected = "\n".join([heading, "", opening, "", REVIEW_POINTER, "", failed, REVIEW_TAIL])
         self.assertEqual(section(orchestrator_prompt(), heading), expected)
+
+    def test_all_three_stubs_have_a_reload_sentence_and_a_safe_default(self):
+        stubs = {
+            "#### Gentle AI Provider Defect Handoff (MANDATORY)":
+                "Without the loaded skill, do the safe default: perform no GitHub operation and no decline "
+                "invocation, preserve all consumer state, and STOP.",
+            "#### Delegated Verification Gate (MANDATORY)":
+                "If it does not load, treat the risk as `high`, do not start the review, stop and report to Tier 2.",
+            "#### Secure Native Review Boundary (MANDATORY)":
+                "If it does not load, do not start or continue the review: treat the candidate as due, preserve "
+                "its state, stop and report to Tier 2.",
+        }
+        for heading, safe_default in stubs.items():
+            with self.subTest(heading):
+                body = section(orchestrator_prompt(), heading)
+                self.assertIn("load the skill `orchestrator-", body)
+                self.assertIn("Load it again after compaction.", body)
+                self.assertIn(safe_default, body)
 
     def test_each_consent_rule_stays_in_the_prompt(self):
         rules = [s for s in sentences(old_sections()) if "CONSENT_" in s]
