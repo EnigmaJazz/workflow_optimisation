@@ -226,7 +226,12 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q111. One master OpenCode 2 orchestrator per repo; background delegation; questions go to the delegating Tier 2
 
-- **Status:** PARTIAL. Delivered: one master per repository, Run-bound dispatch, the report step (Q104) and background subagents in the prompt (`overlay.md:81`). Open: the question channel, and a probe that a second prompt gets an answer while a subagent runs. Reviewed 21/12/26 (git-checked).
+- **Status:** IN PROGRESS 22/12/26. Delivered: one master per repository, Run-bound dispatch, the report step (Q104) and background subagents in the prompt.
+  - **Question channel:** `host_orca_report` `ask` (Q171) is the channel. It broke with Orca CLI 1.4.273: a new question returns at once
+    with a new receipt, and the broker reports `unconfirmed` (live capture 22/12/26). The fix is staged in the sandbox worktree `q111-ask-receipt`
+    (`fix/q111-ask-receipt`), at Codex review (`docs/briefs/q111-ask-receipt-review.md`). Then: owner commit, merge, broker restart.
+  - **Live trial (22/12/26, after 10:00 UTC):** the master asks, Tier 2 answers with `orca orchestration reply`, and the answer reaches the master;
+    a second prompt gets an answer while a subagent runs.
 - **Earlier status:** PLANNED. **Prerequisites:** Q104 (role contracts wired). **Source:** owner, 2026-11-07.
 - **Description:**
   - **Topology.** Tier 2 delegates to ONE retained OpenCode 2 master (`gentle-orchestrator`) session per
