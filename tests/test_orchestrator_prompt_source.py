@@ -35,7 +35,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "edccb9d9d2f5f5b2b599bc4da21ed650e0b3ff65aef0e749ac313428f2deaa00"
+CURRENT_PROMPT_SHA256 = "5603e50fa4681fe48ef78a3c87f12cb2f23af0ae9fdad4800d4947555cbbf5ed"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -97,7 +97,7 @@ SIGNATURES = {
 
 ROLE_TIER5 = ROOT / "roles" / "tier-5.md"
 # Q90-D1 U2: the size of the prompt after two procedures moved to skills.
-PROMPT_CHARACTER_LIMIT = 55803
+PROMPT_CHARACTER_LIMIT = 49763
 
 FORBIDDEN_RESIDUE = (
     "mem_save",
@@ -563,14 +563,13 @@ class OrchestratorPromptSourceTests(unittest.TestCase):
         )
         self.assertEqual(scan_residue(result.stdout + "\nordinary clean text\n"), [])
 
-        self.assertEqual(
-            result.stdout.count("<!-- gentle-ai:opencode-desktop-delegation-progress -->"),
-            result.stdout.count("<!-- /gentle-ai:opencode-desktop-delegation-progress -->"),
-            "the desktop delegation-progress comment pair must stay balanced",
-        )
-        self.assertGreaterEqual(
-            result.stdout.count("<!-- gentle-ai:opencode-desktop-delegation-progress -->"), 1
-        )
+        # Q90-D1 U3 removes Delegation Visibility: the marker pair is in base.md and not in the output.
+        for marker in (
+            "<!-- gentle-ai:opencode-desktop-delegation-progress -->",
+            "<!-- /gentle-ai:opencode-desktop-delegation-progress -->",
+        ):
+            self.assertNotIn(marker, result.stdout)
+            self.assertIn(marker, BASE.read_text(encoding="utf-8"))
 
         for block_id, signature in SIGNATURES.items():
             self.assertIn(signature, result.stdout, "required overlay %s must land in the output" % block_id)

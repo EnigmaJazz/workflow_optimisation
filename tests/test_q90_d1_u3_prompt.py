@@ -159,5 +159,85 @@ class MergedSections(unittest.TestCase):
                 self.assertIn(needle, OLD_MIRROR_LINES.read_text(encoding="utf-8"))  # positive control
 
 
+DELEGATION_RULES = """Core principle: **the orchestrator coordinates; specialist agents execute.** Every file, artifact or code mutation and every project execution is delegated, even an understood one-file mechanical fix. Never substitute the orchestrator for an implementation worker or an independent reviewer. These rules bind the parent only; do not pass them to a child as permission to orchestrate.
+
+1. **Evidence budget**: decide or verify inline with one parallel batch, at most 3 calls and approximately 10k tokens, with bounded search and line ranges, never whole large files.
+2. **Mapping**: send larger evidence, more than approximately 5 sequential lookups, or long-session mapping to one read-only explorer (`gentle-ai-explore`). It returns at most approximately 2k tokens with `path:line` evidence. Do one spot check; do not read all the evidence again.
+3. **Mutation**: dispatch the one writer of the unit directly: `gentle-ai-worker`, `frontend-apply` for frontend implementation, or `gentle-ai-worker-local` when the session chose the local tier. A named Systematic, frontend or review specialist takes precedence over a generic worker.
+4. **Preparation**: reading that prepares a write goes with the writer, unless a distinct research result is necessary.
+5. **Execution**: delegate tests, builds, installs, shell commands and Git mutation. The only exceptions are your fixed host tools: you call the ask-gated `host_git_commit` yourself, and a narrowly defined, pre-registered `host_test_run`.
+6. **Verification**: send read-only technical verification to `gentle-ai-verify-lean`.
+7. **Route declaration**: before each substantial ODD task, record `route: delegated`, the intended specialist and the trigger in `odd/tasks/<feature-name>.md`; record actual named Task dispatch and result before the task is complete.
+8. **Output**: keep parent output to counts, `--stat`, tail or summaries. Workers return concise observed results, including failures. At approximately 150k tokens of parent context, pause and delegate the next bounded unit; this limit is advisory, not measured.
+
+**Parallel work.** Run independent implementation units in parallel: launch every independent writer together, as background subagents, in one message. Units are independent when their edit surfaces are disjoint and neither consumes the other's output. Each brief carries its `## Allowed edit surfaces`, the existing helpers it must reuse for shared state, and the invariants they keep. Commits stay serial: writers do not commit concurrently on one branch or run repository-wide formatters, generators or installs. A shared file has one owner, or the parent edits it last through a writer. Check each diff against its declared surface, then run one seam check (the full suite, once) when all writers return. Units that need the same file run in sequence or in isolated worktrees.
+
+A launch acknowledgement or progress signal is not a result: wait for the child to complete. When no independent work remains, end your turn; each completion event resumes you, and you never poll. Review lanes stay in the foreground.
+
+After a tooling or worktree incident, stop all writes, get the Git status, diagnose with no edits, then delegate only the confirmed recovery steps. For a conflict, the writer resolves it inside the active scope, then checks the markers, the package and lock consistency, and a clean repository.
+
+<!-- workflow:anchor workflow.tiny-fix-overlay:begin -->
+Upstream's “small tasks stay inline” wording is NOT adopted because this coordinator has no write or execution capability. Its direct-inline case maps to the Tiny-fix route through the delegated `gentle-ai-worker` writer.
+<!-- workflow:anchor workflow.tiny-fix-overlay:end -->"""
+
+READ_ONLY = """The `gentle-orchestrator` is a strictly read-only technical lead. Read-only is an authority boundary, not a reasoning-depth boundary.
+
+- It may classify, ask questions, perform bounded read-only inspection, route/delegate, call reviewed fixed control-plane tools, and synthesize.
+- It has no native host Bash, native edit/write/apply-patch, sandbox shell, or sandbox mutation/lifecycle authority.
+- There is no direct-inline implementation route: every project mutation and every execution — including an understood one-file fix — is delegated to a sandbox writer/executor.
+- Tests, builds, installs, formatters, Git mutation, tracker and router-log writes, and project commands are executor work, except the fixed host tools below.
+- Provider-issued CLI-shaped lifecycle commands do not grant shell authority; without a fixed tool or an authorized delegated executor, STOP as blocked.
+- If a selected skill or the Task tool is missing or denied, stop dependent work with a visible blocked status; never do it inline."""
+
+DELEGATION_SECTIONS = {
+    "### Secure Always-Delegate Rules (MANDATORY)": DELEGATION_RULES,
+    "### Secure Read-only Orchestrator Boundary": READ_ONLY,
+}
+REMOVED_DELEGATION_HEADINGS = (
+    "#### Mandatory Delegation Triggers",
+    "#### Cost and Context Balance",
+    "#### Delegation Visibility (OpenCode Desktop)",
+    "### Work Routing Ladder",
+    "#### 1. Inline Direct",
+    "#### 2. Simple Delegation",
+    "### Canonical Lightweight Workflows",
+    "### Delivery strategy",
+)
+REMOVED_OVERLAY_HEADINGS = (
+    "#### Secure Mandatory Delegation Triggers",
+    "#### Secure Cost and Context Balance",
+    "#### 1. Secure Inline Boundary",
+)
+PROGRESS_MARKER = "<!-- gentle-ai:opencode-desktop-delegation-progress -->"
+
+
+class DelegationSection(unittest.TestCase):
+    def test_each_delegation_section_has_the_exact_body(self):
+        prompt = orchestrator_prompt()
+        for heading, body in DELEGATION_SECTIONS.items():
+            with self.subTest(heading=heading):
+                self.assertEqual(prompt.split("\n").count(heading), 1)
+                self.assertEqual(section(prompt, heading), body if body.startswith(heading) else heading + "\n\n" + body)
+
+    def test_each_delegation_line_is_there_one_time(self):
+        lines = orchestrator_prompt().split("\n")
+        wanted = [l for block in DELEGATION_SECTIONS.values() for l in block.split("\n") if l]
+        self.assertEqual([(l, lines.count(l)) for l in wanted if lines.count(l) != 1], [])
+
+    def test_the_old_delegation_headings_are_absent(self):
+        headings = REMOVED_DELEGATION_HEADINGS + REMOVED_OVERLAY_HEADINGS
+        self.assertEqual(present_headings(orchestrator_prompt(), headings), [])
+
+    def test_positive_control_the_old_delegation_headings_are_detectable(self):
+        base = BASE.read_text(encoding="utf-8")
+        self.assertEqual(present_headings(base, REMOVED_DELEGATION_HEADINGS), list(REMOVED_DELEGATION_HEADINGS))
+        planted = "\n".join(REMOVED_OVERLAY_HEADINGS)
+        self.assertEqual(present_headings(planted, REMOVED_OVERLAY_HEADINGS), list(REMOVED_OVERLAY_HEADINGS))
+
+    def test_delegation_visibility_is_gone(self):
+        self.assertNotIn(PROGRESS_MARKER, orchestrator_prompt())
+        self.assertIn(PROGRESS_MARKER, BASE.read_text(encoding="utf-8"))  # positive control
+
+
 if __name__ == "__main__":
     unittest.main()

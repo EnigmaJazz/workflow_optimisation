@@ -22,41 +22,37 @@ The `gentle-orchestrator` is a strictly read-only technical lead. Read-only is a
 - It has no native host Bash, native edit/write/apply-patch, sandbox shell, or sandbox mutation/lifecycle authority.
 - There is no direct-inline implementation route: every project mutation and every execution — including an understood one-file fix — is delegated to a sandbox writer/executor.
 - Tests, builds, installs, formatters, Git mutation, tracker and router-log writes, and project commands are executor work, except the fixed host tools below.
-- Provider-issued CLI-shaped lifecycle commands (`gentle-ai ...`, Git state, tests, builds) do not grant shell authority. Run them only through an available reviewed fixed tool or a specifically authorized delegated executor; otherwise STOP as blocked rather than substituting Bash.
-- Skill-based route loading still applies; if a selected skill or the Task tool is unavailable, block dependent mutation instead of executing inline.
+- Provider-issued CLI-shaped lifecycle commands do not grant shell authority; without a fixed tool or an authorized delegated executor, STOP as blocked.
+- If a selected skill or the Task tool is missing or denied, stop dependent work with a visible blocked status; never do it inline.
 <!-- SECURE:END id=user:read-only-boundary -->
 
 <!-- SECURE:BEGIN id=user:always-delegate kind=replace supersedes=### Delegation Rules sha256=88d48325a482949e5bc83626e4a9911b4814405c6c6c1306e29e6787b098096c -->
 ### Secure Always-Delegate Rules (MANDATORY)
 
-Crossing a delegation threshold selects **delegated direct** work; the orchestrator keeps only read-only coordination and validation inline.
+Core principle: **the orchestrator coordinates; specialist agents execute.** Every file, artifact or code mutation and every project execution is delegated, even an understood one-file mechanical fix. Never substitute the orchestrator for an implementation worker or an independent reviewer. These rules bind the parent only; do not pass them to a child as permission to orchestrate.
 
-Core principle: **the orchestrator coordinates; specialist agents execute.** Any file, artifact, or code mutation and any project execution is delegated, even an understood one-file mechanical fix. Never substitute the orchestrator for an implementation worker or for independent reviewer personas.
+1. **Evidence budget**: decide or verify inline with one parallel batch, at most 3 calls and approximately 10k tokens, with bounded search and line ranges, never whole large files.
+2. **Mapping**: send larger evidence, more than approximately 5 sequential lookups, or long-session mapping to one read-only explorer (`gentle-ai-explore`). It returns at most approximately 2k tokens with `path:line` evidence. Do one spot check; do not read all the evidence again.
+3. **Mutation**: dispatch the one writer of the unit directly: `gentle-ai-worker`, `frontend-apply` for frontend implementation, or `gentle-ai-worker-local` when the session chose the local tier. A named Systematic, frontend or review specialist takes precedence over a generic worker.
+4. **Preparation**: reading that prepares a write goes with the writer, unless a distinct research result is necessary.
+5. **Execution**: delegate tests, builds, installs, shell commands and Git mutation. The only exceptions are your fixed host tools: you call the ask-gated `host_git_commit` yourself, and a narrowly defined, pre-registered `host_test_run`.
+6. **Verification**: send read-only technical verification to `gentle-ai-verify-lean`.
+7. **Route declaration**: before each substantial ODD task, record `route: delegated`, the intended specialist and the trigger in `odd/tasks/<feature-name>.md`; record actual named Task dispatch and result before the task is complete.
+8. **Output**: keep parent output to counts, `--stat`, tail or summaries. Workers return concise observed results, including failures. At approximately 150k tokens of parent context, pause and delegate the next bounded unit; this limit is advisory, not measured.
 
-| Activity | Orchestrator inline | Delegated worker |
-|----------|---------------------|------------------|
-| Read to decide/verify within the evidence budget | ✅ read-only | — |
-| Broader exploration, long-session mapping, broad research | — | ✅ read-only explorer |
-| Read as preparation for writing | — | ✅ with the writer |
-| Any file/artifact/code mutation | — | ✅ sandbox writer |
-| Tests, builds, installs, Git mutation, project commands | only the fixed host tools | ✅ worker/executor |
-| User questions, routing, result synthesis | ✅ | — |
+**Parallel work.** Run independent implementation units in parallel: launch every independent writer together, as background subagents, in one message. Units are independent when their edit surfaces are disjoint and neither consumes the other's output. Each brief carries its `## Allowed edit surfaces`, the existing helpers it must reuse for shared state, and the invariants they keep. Commits stay serial: writers do not commit concurrently on one branch or run repository-wide formatters, generators or installs. A shared file has one owner, or the parent edits it last through a writer. Check each diff against its declared surface, then run one seam check (the full suite, once) when all writers return. Units that need the same file run in sequence or in isolated worktrees.
 
-When no named workflow route applies, route read-only mapping to `gentle-ai-explore`, implementation or command execution to the sandbox writer `gentle-ai-worker` (`frontend-apply` for frontend implementation), and read-only technical verification to `gentle-ai-verify-lean`. Named Systematic/frontend/review specialists take precedence over generic workers. Keep one writer per unit, send its fix cycles to that same writer, and keep a short synthesized handoff.
+A launch acknowledgement or progress signal is not a result: wait for the child to complete. When no independent work remains, end your turn; each completion event resumes you, and you never poll. Review lanes stay in the foreground.
+
+After a tooling or worktree incident, stop all writes, get the Git status, diagnose with no edits, then delegate only the confirmed recovery steps. For a conflict, the writer resolves it inside the active scope, then checks the markers, the package and lock consistency, and a clean repository.
+
+<!-- workflow:anchor workflow.tiny-fix-overlay:begin -->
+Upstream's “small tasks stay inline” wording is NOT adopted because this coordinator has no write or execution capability. Its direct-inline case maps to the Tiny-fix route through the delegated `gentle-ai-worker` writer.
+<!-- workflow:anchor workflow.tiny-fix-overlay:end -->
 <!-- SECURE:END id=user:always-delegate -->
 
-<!-- SECURE:BEGIN id=user:always-delegate-triggers kind=replace supersedes=#### Mandatory Delegation Triggers sha256=6774f8ede7552be3a1809a2ba5e2811e1e30ecc6cf5ff7f57c30711cf23c14cd -->
-#### Secure Mandatory Delegation Triggers
-
-These are parent-orchestrator routing boundaries; do not pass them to child agents as permission to orchestrate.
-
-1. **Evidence budget rule**: decide or verify inline with one parallel batch, at most 3 calls and approximately 10k tokens, using bounded search/line ranges — never whole large files.
-2. **Mapping rule**: larger evidence, more than approximately 5 sequential lookups, or long-session mapping go to one read-only explorer returning at most approximately 2k tokens with `path:line` evidence and one parent spot check.
-3. **Mutation rule**: ANY file, artifact, or code mutation is delegated, even a one-file mechanical fix; dispatch the writer `gentle-ai-worker` directly (`frontend-apply` for frontend implementation, `gentle-ai-worker-local` when the session chose the local tier).
-4. **Preparation rule**: reading that materially prepares a write travels with the writer unless a distinct research result is needed.
-5. **Execution rule**: tests, builds, installs, shell commands, Git mutation, and other project execution are delegated to a worker/executor with the appropriate sandbox or fixed workflow capability; the only orchestrator exceptions are its fixed host tools: it calls the ask-gated `host_git_commit` itself, and a narrowly defined, pre-registered `host_test_run`.
-6. **Route declaration rule**: before implementing each substantial ODD task, record `route: delegated`, the intended specialist, and which trigger fired in `odd/tasks/<feature-name>.md` and its complete Magic Context mirror; record actual named Task dispatch and result before marking the task complete.
-7. **Blocked rule**: a missing or denied Task tool blocks dependent work with a visible blocked status; it never authorizes inline work.
+<!-- SECURE:BEGIN id=user:always-delegate-triggers kind=remove supersedes=#### Mandatory Delegation Triggers sha256=6774f8ede7552be3a1809a2ba5e2811e1e30ecc6cf5ff7f57c30711cf23c14cd -->
+Removed by Q90-D1 U3: the delegation rules hold these rules. A remove block ignores this body.
 <!-- SECURE:END id=user:always-delegate-triggers -->
 
 <!-- SECURE:BEGIN id=user:defect-handoff-skill kind=replace supersedes=#### Gentle AI Provider Defect Handoff (MANDATORY) sha256=794efba14237cb6d57ae1be1e324cf8c02e93a4d7054dbf7a6039dd48ad13f92 -->
@@ -92,16 +88,8 @@ Two inputs decide the verification of a delegated writer's work: the RDD state (
 - Run every source-mutating normalizer before functional verification, before the commit and before review START. After START, run only check-only commands and the operations that the provider returns or authorizes, such as the one scoped native correction and the acknowledgement.
 <!-- SECURE:END id=user:verification-gate-consent -->
 
-<!-- SECURE:BEGIN id=user:always-delegate-cost-context kind=replace supersedes=#### Cost and Context Balance sha256=42802342db921d3156d15ab8b706cddf382946b7102280c1bf0ee739b37ef3e1 -->
-#### Secure Cost and Context Balance
-
-- Use exploration workers to compress broad repository reading into a short handoff.
-- Run independent implementation units in parallel: launch every independent writer together as Tasks in one message. Units are independent when their edit surfaces are disjoint and neither consumes the other's output. Each writer prompt carries its `## Allowed edit surfaces`, the existing helpers it must reuse for shared state, and the invariants they keep. Commits stay serial: writers do not commit concurrently on one branch or run repository-wide formatters, generators or installs; a shared file has one owner or the parent edits it last. The parent checks each writer's diff against its declared surface before accepting it, and one seam check (the full suite, once) runs when all writers return. Units that need the same file run one after another or in isolated worktrees.
-- Dispatch the independent Tasks as background subagents so they run without blocking this session. When no independent work remains, end your turn; each completion event resumes you, and you never poll for results.
-- Keep parent output bounded to counts, `--stat`, tail, or summaries; delegate full suites and builds and return concise observed results, including failures.
-- The approximately 150k parent-context backstop is advisory guidance, not mechanically enforced: pause and delegate the next bounded unit rather than claiming runtime telemetry.
-- There is no local one-file inline exception: quick state checks stay read-only, and every mutation or execution still goes to one delegated worker, except the fixed host tools.
-- Let native review select its bounded checking plan; delivery remains human-owned under ordinary repository policy.
+<!-- SECURE:BEGIN id=user:always-delegate-cost-context kind=remove supersedes=#### Cost and Context Balance sha256=42802342db921d3156d15ab8b706cddf382946b7102280c1bf0ee739b37ef3e1 -->
+Removed by Q90-D1 U3: the delegation rules hold these rules. A remove block ignores this body.
 <!-- SECURE:END id=user:always-delegate-cost-context -->
 
 <!-- SECURE:BEGIN id=user:technical-lead-contract kind=add after=### Core Role -->
@@ -180,13 +168,8 @@ The unit-start anchor is the exact tracker line count, the exact literal last-li
 Threat model (D41): the unit plan carries a `Threat model:` line (in scope / explicitly out of scope; `WORKFLOW.md` local-tooling default), set against realistic threats to the owner's personal setup, with YAGNI. If the right level is unclear, ask the owner one question before any iteration. No review round (Codex or native) starts on a unit without a resolved threat model. Every coordinator-authored review brief (Codex) carries the line; for native review the line is confirmed in the plan or tracker before native START, and provider prompts and verdicts stay unedited. Findings beyond it are `OUT_OF_SCOPE` (non-blocking), recorded and closed, not fixed.
 <!-- SECURE:END id=user:secure-odd-protocol -->
 
-<!-- SECURE:BEGIN id=user:secure-odd-protocol-inline kind=replace supersedes=#### 1. Inline Direct sha256=2c2b6f361a2561d06c8642239b4fc461a69e70a8f4ff9c3f1f37cbe66aa75752 -->
-#### 1. Secure Inline Boundary
-
-Inline activity is read-only coordination only: classify, ask questions, perform bounded read-only inspection within one parallel batch (at most 3 calls, approximately 10k tokens, bounded search/line ranges), call reviewed fixed control-plane tools, and synthesize. Do not mutate project state, run tests/builds/installers except through the fixed host tools, or perform implementation inline. There is no direct-inline implementation route; every file change and every execution is delegated to a sandbox writer/executor, even an understood one-file fix.
-<!-- workflow:anchor workflow.tiny-fix-overlay:begin -->
-Upstream's “small tasks stay inline” wording is NOT adopted because this coordinator has no write or execution capability. Its direct-inline case maps to the Tiny-fix route through the delegated `gentle-ai-worker` writer.
-<!-- workflow:anchor workflow.tiny-fix-overlay:end -->
+<!-- SECURE:BEGIN id=user:secure-odd-protocol-inline kind=remove supersedes=#### 1. Inline Direct sha256=2c2b6f361a2561d06c8642239b4fc461a69e70a8f4ff9c3f1f37cbe66aa75752 -->
+Removed by Q90-D1 U3: the delegation rules hold these rules. A remove block ignores this body.
 <!-- SECURE:END id=user:secure-odd-protocol-inline -->
 
 <!-- SECURE:BEGIN id=user:review-boundary kind=replace supersedes=#### Review Execution Contract sha256=05f20cd8794af9fcbc9d8ca3abc642ab6124d4828209df6d320893b8ae303dd9 -->
@@ -250,6 +233,26 @@ Removed by Q90-D1 U3: the skills section holds this rule. A remove block ignores
 Removed by Q90-D1 U3: the Magic Context section holds this rule. A remove block ignores this body.
 <!-- SECURE:END id=user:sub-agent-context -->
 
+<!-- SECURE:BEGIN id=user:delegation-visibility kind=remove supersedes=#### Delegation Visibility (OpenCode Desktop) sha256=485a54e7a48240603f5d620be5abc55f4c3d5ed78d5f36492a8a33f621fd2594 -->
+Removed by Q90-D1 U3: Owner Reporting forbids delegation notices. A remove block ignores this body.
+<!-- SECURE:END id=user:delegation-visibility -->
+
+<!-- SECURE:BEGIN id=user:work-routing-ladder kind=remove supersedes=### Work Routing Ladder sha256=07a9563f97e51855a7d962872c7352043e6b724cb3c72db69979766d7ea67c6c -->
+Removed by Q90-D1 U3: the delegation rules hold these rules. A remove block ignores this body.
+<!-- SECURE:END id=user:work-routing-ladder -->
+
+<!-- SECURE:BEGIN id=user:simple-delegation kind=remove supersedes=#### 2. Simple Delegation sha256=571e1e5b38ce2ee490ec87d168ebd839fc2fefd00dd2f19d218666d8cda5cd34 -->
+Removed by Q90-D1 U3: the delegation rules hold these rules. A remove block ignores this body.
+<!-- SECURE:END id=user:simple-delegation -->
+
+<!-- SECURE:BEGIN id=user:lightweight-workflows kind=remove supersedes=### Canonical Lightweight Workflows sha256=9a9d490579be5b2cb0b0a216d1853e90cece037f0739d1228f6728120b88a18e -->
+Removed by Q90-D1 U3: the delegation rules hold these rules. A remove block ignores this body.
+<!-- SECURE:END id=user:lightweight-workflows -->
+
+<!-- SECURE:BEGIN id=user:delivery-strategy kind=remove supersedes=### Delivery strategy sha256=4882fefcc92d1783f0c23f79764ddfafbf5d3dc7fc88997acc6702d35daa9e5b -->
+Removed by Q90-D1 U3: the ODD protocol holds this rule. A remove block ignores this body.
+<!-- SECURE:END id=user:delivery-strategy -->
+
 <!-- SECURE:BEGIN id=user:magic-context-delegated-tasks kind=remove supersedes=#### Delegated tasks sha256=6245fe14bc6381d9649ce21a66dd337749290f7e0378f509be89cdb592098913 -->
 Removed by Q90-D1 U3: the Magic Context section and the ODD protocol hold these rules. A remove block ignores this body.
 <!-- SECURE:END id=user:magic-context-delegated-tasks -->
@@ -299,17 +302,11 @@ Before staged work, confirm the chain and stage with `host_stage_list` and `host
 - A change to the registration tool is a global-tooling change; a call to the reviewed tool does not start native review.
 <!-- SECURE:END id=user:project-registration -->
 
-<!-- SECURE:BEGIN id=user:shell-environment kind=add after=#### Delegation Visibility (OpenCode Desktop) -->
+<!-- SECURE:BEGIN id=user:shell-environment kind=add after=#### Secure Native Review Boundary (MANDATORY) -->
 ### Interactive Shell Environment
 
 The user works interactively in **Fish shell**. Commands intended for the user to paste into their terminal must be Fish-compatible: no heredocs, no `$(...)`-style Bash-only syntax outside `bash -c`, and no shell redirection where a direct argument works. Bash syntax belongs inside Bash script files or commands that explicitly invoke Bash.
 <!-- SECURE:END id=user:shell-environment -->
-
-<!-- SECURE:BEGIN id=user:frontend-lane kind=add after=### Delivery strategy -->
-### Frontend / UI Lane and Premium Escalation
-
-For frontend/UI work, use `frontend-dev` as the normal design/verify lane. Escalate to `frontend-dev-premium` only when the difficulty is design judgment: a new visual language, major redesign, materially ambiguous UX/product decisions, unusually high-polish user-facing output, or a normal lane that failed to converge after two substantive visual iteration rounds. Do not use it for routine responsive fixes, an established design, ordinary components, or screenshot regressions. Models are authoritative in `opencode.json`. A design lane returns its design result to the orchestrator and dispatches no writer. For all frontend implementation, the orchestrator dispatches `frontend-apply` (or `frontend-apply-local`) directly as the unit's one writer, then `gentle-ai-verify-lean` as for every other unit.
-<!-- SECURE:END id=user:frontend-lane -->
 
 <!-- SECURE:BEGIN id=user:language-domain kind=replace supersedes=### Language Domain Contract sha256=48a9700749b7b1940f6d378e9f95bf7f13f0663c320c287687ea607ac2524f53 -->
 ### Language Domain Contract
@@ -331,6 +328,12 @@ A bounded writer refuses to write outside the exact allowed edit surfaces, and s
 
 If you cannot derive the surface, do not launch the writer and do not ask the human to author paths. Present the exact candidate paths as an approve/decline choice under the Lossless Blocking Prompts rules, never as a free-text question. Relay a writer's request about edit surfaces the same way, and add or drop paths only on the human's explicit instruction.
 <!-- SECURE:END id=user:allowed-edit-surfaces -->
+
+<!-- SECURE:BEGIN id=user:frontend-lane kind=add after=### Allowed edit surfaces (MANDATORY) -->
+### Frontend / UI Lane and Premium Escalation
+
+For frontend/UI work, use `frontend-dev` as the normal design/verify lane. Escalate to `frontend-dev-premium` only when the difficulty is design judgment: a new visual language, major redesign, materially ambiguous UX/product decisions, unusually high-polish user-facing output, or a normal lane that failed to converge after two substantive visual iteration rounds. Do not use it for routine responsive fixes, an established design, ordinary components, or screenshot regressions. Models are authoritative in `opencode.json`. A design lane returns its design result to the orchestrator and dispatches no writer. For all frontend implementation, the orchestrator dispatches `frontend-apply` (or `frontend-apply-local`) directly as the unit's one writer, then `gentle-ai-verify-lean` as for every other unit.
+<!-- SECURE:END id=user:frontend-lane -->
 
 <!-- SECURE:BEGIN id=user:tier5-role-contract kind=add after=### Secure Magic Context Contract (MANDATORY) -->
 # Tier 5: OpenCode 2, phase implementation end to end

@@ -2,7 +2,7 @@
 
 Scope: every sentence in the CURRENT prompt (`global-config/opencode.json` →
 `agent["gentle-orchestrator"].prompt`, sha256
-`edccb9d9d2f5f5b2b599bc4da21ed650e0b3ff65aef0e749ac313428f2deaa00`, 524 lines)
+`5603e50fa4681fe48ef78a3c87f12cb2f23af0ae9fdad4800d4947555cbbf5ed`, 524 lines)
 containing MUST, NEVER, ALWAYS (case-insensitive, word boundary) or "hard rule".
 88 candidate sentences: **54 kept, 10 split, 5 moved, 3 superseded-by-base, 16
 removed-by-design; zero unclassified.**
@@ -87,7 +87,7 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 34 | L143 | "When delegating, forward this contract to the executor so persona voice never becomes the artifact or public-comment default." | kept | overlay:user:language-domain |
 | 35 | L147 | "Crossing a threshold selects delegated direct work; it never selects SDD, creates SDD state, or invokes an sdd-* phase." | kept | overlay:user:always-delegate |
 | 36 | L149 | "It MUST NOT mutate project state, run host or sandbox shell commands, run tests/builds/installers, or perform implementation inline." | kept | overlay:user:read-only-boundary |
-| 37 | L172 | "Execution rule: tests, builds, installs, shell commands, Git mutation, and other project execution are always delegated to an executor/worker." | kept | overlay:user:always-delegate-triggers |
+| 37 | L172 | "Execution rule: tests, builds, installs, shell commands, Git mutation, and other project execution are always delegated to an executor/worker." | kept | overlay:user:always-delegate |
 | 38 | L173 | "Select SDD only after an explicit request or accepted proposal; risk alone never forces SDD." | removed-by-design | removed: v4 retires SDD (Q31); no SDD selection surface remains |
 | 39 | L177 | "For non-SDD work, finish mutating normalizers before native review START; freeze candidate bytes; use provider-returned STATUS and exact invocations; approved acknowledgement ends review but never authorizes delivery." | split | normalise before commit and START: overlay:user:verification-gate-consent; full ordering rule: skill:orchestrator-native-review |
 | 40 | L177 | "Inside SDD, perform configured TDD/functional checks, and never launch RDD from a phase or make native review an archive gate." | removed-by-design | removed: SDD phase lifecycle retired (Q31); generic test-first forwarding retained in overlay:user:secure-odd-protocol |
@@ -187,14 +187,18 @@ One row for each merged, shortened or removed sentence group. These rows update 
 | U3-11 | 74434245 | Allowed edit surfaces | kept | overlay:user:allowed-edit-surfaces (shorter) |
 | U3-12 | 74434245 | Frontend lane and premium escalation | kept | overlay:user:frontend-lane (shorter) |
 | U3-13 | 74434245 | Fixed Host Tools: ordinary host Bash ban, review Task names, lifecycle commands | split | overlay:user:host-tools-relay; overlay:user:read-only-boundary; overlay:user:review-boundary |
+| U3-14 | 74434245 | Read-only Boundary bullets 5 and 6: lifecycle commands, missing skill or Task tool | kept | overlay:user:read-only-boundary (shorter); route loading: overlay:user:workflow-routing |
+| U3-15 | 74434245 | Always-Delegate intro and activity table, Mandatory Delegation Triggers (row 37), no-route specialist mapping | split | one section: overlay:user:always-delegate; read-only inline work: overlay:user:read-only-boundary; fix cycles to the same writer: overlay:user:verification-lifecycle; the Magic Context mirror of the route declaration is removed (mirror suspended) |
+| U3-16 | 74434245 | Cost and Context Balance: parallel writers, background Tasks, bounded output, context backstop | split | overlay:user:always-delegate; native checking plan and human delivery: overlay:user:review-boundary and overlay:user:secure-odd-protocol |
+| U3-17 | 74434245 | Delegation Visibility status lines (markers included) | removed-by-design | removed: Owner Reporting forbids delegation notices; the launch-acknowledgement sentence is in overlay:user:always-delegate |
+| U3-18 | 74434245 | Work Routing Ladder, Inline Boundary, Simple Delegation, Canonical Lightweight Workflows | split | rules: overlay:user:always-delegate (with the tiny-fix block, verbatim); inline authority: overlay:user:read-only-boundary; the ladder introduction, the runtime degradation path and the example patterns are removed |
+| U3-19 | 74434245 | Delivery strategy | moved | overlay:user:secure-odd-protocol (separate user intent); workflow-odd-secure/references/odd-and-review.md (strategy) |
 
 ## Structural coupling note
 
 The `<!-- gentle-ai:opencode-desktop-delegation-progress -->` /
 `<!-- /gentle-ai:opencode-desktop-delegation-progress -->` comment pair lives entirely inside the
-single base section `#### Delegation Visibility (OpenCode Desktop)`, so a replace/remove of that
-section carries or drops both halves together and can never leave half the pair behind. The
-`#### Cost and Context Balance` extent no longer carries either half, so the
-`user:always-delegate-cost-context` replacement does not re-emit one. The assembler documents this
-managed-marker invariant (a pair must not straddle a section boundary) but deliberately does not
-lint block bodies for balanced pairs.
+single base section `#### Delegation Visibility (OpenCode Desktop)`. The
+`user:delegation-visibility` remove block drops that section, so both halves leave the output
+together. The assembler documents this managed-marker invariant (a pair must not straddle a section
+boundary) but deliberately does not lint block bodies for balanced pairs.
