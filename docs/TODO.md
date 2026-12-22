@@ -29,7 +29,7 @@ unverified" means the evidence is ambiguous; the line says what would confirm it
 (`roles/tier-2.md`); until 03/01/27 12:00 Claude does the work directly (owner, 22/12/26).
 
 1. **Q90-D1** make the orchestrator prompt smaller: DONE 22/12/26 (live lean unit PASS, `d204ec43`).
-- **Q200** Gemini (Neon) on Antigravity does diff reviews (owner 22/12/26), to save Codex quota. Low and medium: Gemini only. High: Gemini, then one Codex round. Rule: `roles/tier-2.md` "Reviews on Antigravity Gemini (Q200)". First use: the chain attach fix. Open: Codex check (low effort) of the one-line hook model allowlist.
+- **Q200** Gemini (Neon) on Antigravity does diff reviews (owner 22/12/26), to save Codex quota. Low and medium: Gemini only. High: Gemini, then one Codex round. Rule: `roles/tier-2.md` "Reviews on Antigravity Gemini (Q200)". First use: the chain attach fix (PASS). The Codex check of the hook model allowlist: PASS (message 2303). DONE 22/12/26.
 - **Q199** `WORKFLOW.md` for the orchestrator: DONE 22/12/26. Workflow `main` `c96a6121` puts a copy in the V2 config root; a live master read it (message 2258). The unused canonical-file grant is removed (sandbox `c7efd05a`, installed).
 2. **Q111** question channel: fix LIVE 22/12/26; live trial done. A reply does not reach a master as text (it has no shell); `roles/tier-2.md` step 5 now tells Tier 2 to answer in the terminal. Open: `host_orca_report` type `read_reply` (sandbox `feat/q111-read-reply`, spec `docs/specs/q111-read-reply-spec.md`), in progress. Also open: the tool accepts outcome `blocked`, but Orca refuses it (message 2266).
 3. **Q197** final Sonnet and Opus split: approved; apply on 03/01/27 at 12:00, or earlier if the usage check warns.
