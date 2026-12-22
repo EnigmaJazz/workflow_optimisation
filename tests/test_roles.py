@@ -139,6 +139,18 @@ class Tier5Flow(unittest.TestCase):
         with self.assertRaises(AssertionError):
             self.assert_flow_steps(gapped)
 
+    def assert_step_references_exist(self, text):
+        flow = section(text, "Flow")
+        steps = {int(n) for n in re.findall(r"^(\d+)\. ", flow, re.M)}
+        for ref in re.findall(r"\bstep\s+(\d+)\b", text, re.I):
+            self.assertIn(int(ref), steps)
+
+    def test_tier5_step_references_name_existing_flow_steps(self):
+        self.assert_step_references_exist(read("tier-5"))
+        missing = "Step 9 applies.\n\n## Flow\n\n1. a\n2. b\n3. c\n"
+        with self.assertRaises(AssertionError):
+            self.assert_step_references_exist(missing)
+
 
 if __name__ == "__main__":
     unittest.main()
