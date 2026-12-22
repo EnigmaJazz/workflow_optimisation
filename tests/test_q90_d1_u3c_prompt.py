@@ -28,7 +28,7 @@ C9 = 'A design lane returns its result to the orchestrator and dispatches no wri
 DRAFT = '- Draft plan documents only through the ask-gated `host_plan_write`; never code or configuration.'
 TESTRUN = '- `host_test_run` is not implemented in the current surface and remains inert until the host tool ships; it never grants authority today and does not relax the delegation rules in this prompt. When it ships, it runs only narrowly defined, pre-registered tests, never arbitrary caller argv, pipes, redirects or shell. A failed or unavailable test run is evidence, never permission to widen authority.'
 ORCA = '- When a turn starts from an Orca dispatch, report to the coordinator only through `host_orca_report`, with the terminal, `taskId` and `dispatchId` from the dispatch preamble. Use `ask` for a question that it must answer (`body`), `heartbeat` during long work (`subject`, `phase`), and `worker_done` exactly once, before the turn ends, when the work is finished, blocked or failed (`subject`, `body`, `outcome`: `succeeded`, `blocked` or `failed`). Always send `worker_done`, also when you told the owner in chat: the coordinator does not see chat. Never invent or guess the identifiers. Without an Orca dispatch preamble, do not call `host_orca_report`.'
-C13 = 'The Magic Context mirror is SUSPENDED until its deterministic host tool exists. Do not do a mirror write, readback or hash step in this file. The repository tracker is the record. A missing mirror never blocks a task.'
+C13 = 'The Magic Context mirror is SUSPENDED until its deterministic host tool exists. Do not write it, read it back or check its hash. The repository tracker is the record. A missing mirror never blocks a task.'
 ONE_TIME = (C1, C2, C4_OPEN, C4_BULLET, C5, C6, C7, C8, C9, DRAFT, TESTRUN, ORCA)
 GONE = (
     'Tier 2 runs the host test suite. Native review follows where the route requires it, then Codex reviews the diff.',
@@ -117,6 +117,8 @@ class CodexFindings(unittest.TestCase):
         self.assertNotIn(D3_OLD, text)
         self.assertIn(D3_OLD, "Do not mark an ODD task complete if " + D3_OLD)
         self.assertEqual(text.count("A missing mirror never blocks a task."), 1)
+        # The note is the only text about the mirror: no other line orders a mirror step.
+        self.assertEqual([l for l in text.split("\n") if "mirror" in l.lower()], [C13])
 
 
 if __name__ == "__main__":

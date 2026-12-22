@@ -212,15 +212,15 @@ One row for each changed or removed sentence group. These rows update the destin
 | U3c-10 | a1dc72b5 | Fixed Host Tools: plan write and test run bullets; "allow-gated"; "fixed control-plane exceptions" | split | overlay:user:host-tools-relay (shorter); authority: overlay:user:read-only-boundary; the two quoted terms are removed |
 | U3c-11 | a1dc72b5 | Fixed Host Tools: the host_orca_report bullet | kept | overlay:user:host-tools-relay (shorter) |
 | U3c-12 | a1dc72b5 | Fixed Host Tools: "Run a provider-issued lifecycle command only through the exact provider-returned fixed tool or the specifically authorized delegated executor, never through a shell substitute." | kept | overlay:user:read-only-boundary ("Run one only through the exact fixed tool that the provider returns or the specifically authorized delegated executor, never through a different tool or a shell substitute; otherwise STOP as blocked.") |
-| U3c-13 | a1dc72b5 | ODD reference: the mirror steps below its title | kept | workflow-odd-secure/references/odd-and-review.md states that the mirror is suspended |
+| U3c-13 | a1dc72b5 | ODD reference: the note below its title | added | workflow-odd-secure/references/odd-and-review.md states that the mirror is suspended |
 
 ## Q90-D1 U3 fix: the Codex findings
 
 | # | Source | Sentence group | Classification | Destination |
 |---|--------|----------------|----------------|-------------|
 | U3f-1 | a0ed376e | Read-only Boundary: the provider-issued lifecycle bullet gets the exact fixed tool again | kept | overlay:user:read-only-boundary; verify/checkers/check-runtime-agents.cjs pins it |
-| U3f-2 | a0ed376e | Normalization ordering rule: the exception for the one scoped native correction | kept | skill:orchestrator-native-review (one sentence added) |
-| U3f-3 | a0ed376e | ODD reference: a missing mirror never blocks a task; the completion rule names the commit only | split | workflow-odd-secure/references/odd-and-review.md; the verified-mirror condition is removed while the mirror is suspended |
+| U3f-2 | a0ed376e | Normalization ordering rule: a new exception (two sentences): the one scoped native correction that the provider authorizes does not start a new review by itself | added | skill:orchestrator-native-review; the rule for all other changes after START is kept |
+| U3f-3 | a0ed376e | ODD reference: each instruction to write, verify or read back the mirror, and the verified-mirror condition for completion | removed-by-design | removed: the mirror is suspended (overlay:user:secure-odd-protocol); the tracker write and readback, and the commit condition, are kept in the same lines; the note says that a missing mirror never blocks a task; the anchor token in verify/58 is now "The repository file is the durable task list" |
 
 ## Structural coupling note
 
