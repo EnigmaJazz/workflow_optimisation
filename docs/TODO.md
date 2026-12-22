@@ -30,9 +30,9 @@ unverified" means the evidence is ambiguous; the line says what would confirm it
 
 1. **Q90-D1** make the orchestrator prompt smaller: DONE 22/12/26 (live lean unit PASS, `d204ec43`).
 - **Q199** `WORKFLOW.md` for the orchestrator: DONE 22/12/26. Workflow `main` `c96a6121` puts a copy in the V2 config root; a live master read it (message 2258). The unused canonical-file grant is removed (sandbox `c7efd05a`, installed).
-2. **Q111** question channel: fix LIVE 22/12/26; live trial done. A reply does not reach a master as text (it has no shell); `roles/tier-2.md` step 5 now tells Tier 2 to answer in the terminal. Open: the broker reads a reply (sandbox, not scheduled).
+2. **Q111** question channel: fix LIVE 22/12/26; live trial done. A reply does not reach a master as text (it has no shell); `roles/tier-2.md` step 5 now tells Tier 2 to answer in the terminal. Open: `host_orca_report` type `read_reply` (sandbox `feat/q111-read-reply`, spec `docs/specs/q111-read-reply-spec.md`), in progress. Also open: the tool accepts outcome `blocked`, but Orca refuses it (message 2266).
 3. **Q197** final Sonnet and Opus split: approved; apply on 03/01/27 at 12:00, or earlier if the usage check warns.
-- **First live use, NOW (owner 22/12/26: do not wait until 03/01/27):** Q108 (staged START), Q195 (`host_codex_review`), Q102 R1 (Tier 1 check), Q185 (one STE master report). One real unit covers them: Q23, staged, `docs/briefs/q23-staged-trial.md`.
+- **First live use, NOW (owner 22/12/26: do not wait until 03/01/27):** Q195 (`host_codex_review`) and Q185 (one STE master report) run with Q23 on the lean route, `docs/briefs/q23-lean-trial.md`. Q108 (staged START) and Q102 R1 (Tier 1 check) are BLOCKED: no model tool creates a staging chain or attaches a worker to it (message 2266); the owner decides.
 - **Measure, then decide:** Q132 (Gemini lens).
 - **Small or not scheduled:** Q23.
 - **Other repository or upstream:** Q118 (sandbox), Q194 (gentle-ai).
