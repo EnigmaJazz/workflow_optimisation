@@ -20,6 +20,8 @@ A quoted text is exact. Base sections change only through sha-bound blocks.
 | C11 | Fixed Host Tools, bullets 2 and 3 | See the text below. |
 | C12 | Fixed Host Tools, `host_orca_report` bullet | See the text below. |
 | C13 | `workflow-odd-secure/references/odd-and-review.md`, below the title | Add: "The Magic Context mirror is SUSPENDED until its deterministic host tool exists. Do not do a mirror write, readback or hash step in this file. The repository tracker is the record." Change no other line. |
+| C14 | Lean route paragraph | Remove "Tier 2 runs the host test suite. Native review follows where the route requires it, then Codex reviews the diff." The Order bullet of the Advisory Lifecycle has the full order. |
+| C15 | Fixed Host Tools, bullet "Run a provider-issued lifecycle command only through …" | Remove the bullet. The Read-only Boundary bullet "Provider-issued CLI-shaped lifecycle commands …" has the rule. |
 
 C11:
 
@@ -36,3 +38,10 @@ Acceptance:
   48,000, commit nothing and report the size.
 - S2: each changed or removed sentence has a ledger row. Pins move to the new text in the same commit; no pin is dropped.
 - S3: `assembled.md`, the health-check digest and the manifest agree. The affected test modules pass. A derive dry run passes.
+
+Decisions after the first run (48,142 characters):
+
+- C14 and C15 are new.
+- C5: split `CANONICAL_COORDINATOR_RULE`. `WORKFLOW.md` keeps the old sentence; the prompt surfaces pin the new one. Both keep
+  "no coordinator seat sits between the orchestrator and the writer, whatever the user asks".
+- C4: the pin moves to the new bullet. Also pin the core principle in the Always-Delegate section, which keeps the delegation rule.
