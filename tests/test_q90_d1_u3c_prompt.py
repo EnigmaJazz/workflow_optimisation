@@ -1,4 +1,4 @@
-"""Q90-D1 U3c: the last trims, to 48,000 characters.
+"""Q90-D1 U3c: the last trims, and the three Codex findings on U3.
 
 Run: python3 -m unittest tests.test_q90_d1_u3c_prompt
 """
@@ -28,7 +28,7 @@ C9 = 'A design lane returns its result to the orchestrator and dispatches no wri
 DRAFT = '- Draft plan documents only through the ask-gated `host_plan_write`; never code or configuration.'
 TESTRUN = '- `host_test_run` is not implemented in the current surface and remains inert until the host tool ships; it never grants authority today and does not relax the delegation rules in this prompt. When it ships, it runs only narrowly defined, pre-registered tests, never arbitrary caller argv, pipes, redirects or shell. A failed or unavailable test run is evidence, never permission to widen authority.'
 ORCA = '- When a turn starts from an Orca dispatch, report to the coordinator only through `host_orca_report`, with the terminal, `taskId` and `dispatchId` from the dispatch preamble. Use `ask` for a question that it must answer (`body`), `heartbeat` during long work (`subject`, `phase`), and `worker_done` exactly once, before the turn ends, when the work is finished, blocked or failed (`subject`, `body`, `outcome`: `succeeded`, `blocked` or `failed`). Always send `worker_done`, also when you told the owner in chat: the coordinator does not see chat. Never invent or guess the identifiers. Without an Orca dispatch preamble, do not call `host_orca_report`.'
-C13 = 'The Magic Context mirror is SUSPENDED until its deterministic host tool exists. Do not do a mirror write, readback or hash step in this file. The repository tracker is the record.'
+C13 = 'The Magic Context mirror is SUSPENDED until its deterministic host tool exists. Do not do a mirror write, readback or hash step in this file. The repository tracker is the record. A missing mirror never blocks a task.'
 ONE_TIME = (C1, C2, C4_OPEN, C4_BULLET, C5, C6, C7, C8, C9, DRAFT, TESTRUN, ORCA)
 GONE = (
     'Tier 2 runs the host test suite. Native review follows where the route requires it, then Codex reviews the diff.',
@@ -87,8 +87,36 @@ class LastTrims(unittest.TestCase):
                 self.assertIn('!orchPrompt.includes("%s")' % needle, checker)
                 self.assertEqual(orchestrator_prompt().count(needle), 1)
 
-    def test_prompt_is_within_the_limit(self):
-        self.assertLessEqual(len(orchestrator_prompt()), 48_000)
+
+D1 = ("- Provider-issued CLI-shaped lifecycle commands do not grant shell authority. Run one only through the "
+      "exact fixed tool that the provider returns or the specifically authorized delegated executor, never "
+      "through a different tool or a shell substitute; otherwise STOP as blocked.")
+D2 = ("The exception is the one scoped native correction that the provider authorizes: apply it, then continue "
+      "only through the operations that the provider returns, with the targeted validator. It does not start a "
+      "new review by itself.")
+D3_NEW = "Do not mark an ODD task complete if the commit is unavailable"
+D3_OLD = "commit or verified mirror is unavailable"
+NATIVE_SKILL = ROOT / "global-config" / "skills" / "orchestrator-native-review" / "SKILL.md"
+
+
+class CodexFindings(unittest.TestCase):
+    def test_d1_the_exact_fixed_tool_rule_is_in_the_prompt_and_the_checker(self):
+        self.assertEqual(orchestrator_prompt().split("\n").count(D1), 1)
+        checker = (ROOT / "verify" / "checkers" / "check-runtime-agents.cjs").read_text(encoding="utf-8")
+        self.assertIn('!orchPrompt.includes("%s")' % D1[2:], checker)
+
+    def test_d2_the_normalization_rule_ends_with_the_native_correction_exception(self):
+        rules = [l for l in NATIVE_SKILL.read_text(encoding="utf-8").split("\n")
+                 if l.startswith("- **Normalization ordering rule**")]
+        self.assertEqual(len(rules), 1)
+        self.assertTrue(rules[0].endswith("never formatter-only tolerance. " + D2), rules[0][-200:])
+
+    def test_d3_the_reference_does_not_block_on_the_suspended_mirror(self):
+        text = REFERENCE.read_text(encoding="utf-8")
+        self.assertEqual(text.count(D3_NEW + "; preserve the pending task"), 1)
+        self.assertNotIn(D3_OLD, text)
+        self.assertIn(D3_OLD, "Do not mark an ODD task complete if " + D3_OLD)
+        self.assertEqual(text.count("A missing mirror never blocks a task."), 1)
 
 
 if __name__ == "__main__":

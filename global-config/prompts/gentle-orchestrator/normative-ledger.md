@@ -2,7 +2,7 @@
 
 Scope: every sentence in the CURRENT prompt (`global-config/opencode.json` →
 `agent["gentle-orchestrator"].prompt`, sha256
-`ca7d0c44992da6713526a94bbe9bbfd90969ee40d3bf15a19d59871cab63369c`, 524 lines)
+`bf42e1453156f31980b504a9ef53abf86b9adaf52b3f9b57627d544c8f777402`, 380 lines)
 containing MUST, NEVER, ALWAYS (case-insensitive, word boundary) or "hard rule".
 88 candidate sentences: **51 kept, 12 split, 5 moved, 3 superseded-by-base, 17
 removed-by-design; zero unclassified.**
@@ -211,8 +211,16 @@ One row for each changed or removed sentence group. These rows update the destin
 | U3c-9 | a1dc72b5 | Magic Context Engram bullet: the orchestrator passes the useful facts in sub-agent briefs | kept | overlay:user:magic-context (sub-agent bullet) |
 | U3c-10 | a1dc72b5 | Fixed Host Tools: plan write and test run bullets; "allow-gated"; "fixed control-plane exceptions" | split | overlay:user:host-tools-relay (shorter); authority: overlay:user:read-only-boundary; the two quoted terms are removed |
 | U3c-11 | a1dc72b5 | Fixed Host Tools: the host_orca_report bullet | kept | overlay:user:host-tools-relay (shorter) |
-| U3c-12 | a1dc72b5 | Fixed Host Tools: "Run a provider-issued lifecycle command only through the exact provider-returned fixed tool or the specifically authorized delegated executor, never through a shell substitute." | split | fixed tool or authorized executor, no shell authority: overlay:user:read-only-boundary; provider-returned operations: overlay:user:verification-gate-consent and workflow-odd-secure/references/odd-and-review.md |
+| U3c-12 | a1dc72b5 | Fixed Host Tools: "Run a provider-issued lifecycle command only through the exact provider-returned fixed tool or the specifically authorized delegated executor, never through a shell substitute." | kept | overlay:user:read-only-boundary ("Run one only through the exact fixed tool that the provider returns or the specifically authorized delegated executor, never through a different tool or a shell substitute; otherwise STOP as blocked.") |
 | U3c-13 | a1dc72b5 | ODD reference: the mirror steps below its title | kept | workflow-odd-secure/references/odd-and-review.md states that the mirror is suspended |
+
+## Q90-D1 U3 fix: the Codex findings
+
+| # | Source | Sentence group | Classification | Destination |
+|---|--------|----------------|----------------|-------------|
+| U3f-1 | a0ed376e | Read-only Boundary: the provider-issued lifecycle bullet gets the exact fixed tool again | kept | overlay:user:read-only-boundary; verify/checkers/check-runtime-agents.cjs pins it |
+| U3f-2 | a0ed376e | Normalization ordering rule: the exception for the one scoped native correction | kept | skill:orchestrator-native-review (one sentence added) |
+| U3f-3 | a0ed376e | ODD reference: a missing mirror never blocks a task; the completion rule names the commit only | split | workflow-odd-secure/references/odd-and-review.md; the verified-mirror condition is removed while the mirror is suspended |
 
 ## Structural coupling note
 

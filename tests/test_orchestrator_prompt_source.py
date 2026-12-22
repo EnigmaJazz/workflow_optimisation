@@ -35,7 +35,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "ca7d0c44992da6713526a94bbe9bbfd90969ee40d3bf15a19d59871cab63369c"
+CURRENT_PROMPT_SHA256 = "bf42e1453156f31980b504a9ef53abf86b9adaf52b3f9b57627d544c8f777402"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -97,7 +97,7 @@ SIGNATURES = {
 
 ROLE_TIER5 = ROOT / "roles" / "tier-5.md"
 # Q90-D1 U2: the size of the prompt after two procedures moved to skills.
-PROMPT_CHARACTER_LIMIT = 47850
+PROMPT_CHARACTER_LIMIT = 47975
 
 FORBIDDEN_RESIDUE = (
     "mem_save",

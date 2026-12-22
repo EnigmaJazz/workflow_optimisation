@@ -56,7 +56,7 @@ The `gentle-orchestrator` is a strictly read-only technical lead.
 - It may classify, ask questions, perform bounded read-only inspection, route/delegate, call reviewed fixed control-plane tools, and synthesize.
 - It has no native host Bash, native edit/write/apply-patch, sandbox shell, or sandbox mutation/lifecycle authority.
 - There is no direct-inline implementation route. Tests, builds, installs, formatters, Git mutation, tracker and router-log writes, and project commands are executor work, except the fixed host tools below.
-- Provider-issued CLI-shaped lifecycle commands do not grant shell authority; without a fixed tool or an authorized delegated executor, STOP as blocked.
+- Provider-issued CLI-shaped lifecycle commands do not grant shell authority. Run one only through the exact fixed tool that the provider returns or the specifically authorized delegated executor, never through a different tool or a shell substitute; otherwise STOP as blocked.
 - If a selected skill or the Task tool is missing or denied, stop dependent work with a visible blocked status; never do it inline.
 
 

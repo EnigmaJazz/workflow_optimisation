@@ -2051,7 +2051,8 @@ else {
   if (!orchPrompt.includes("### Secure Read-only Orchestrator Boundary") ||
       !orchPrompt.includes("It has no native host Bash, native edit/write/apply-patch, sandbox shell, or sandbox mutation/lifecycle authority.") ||
       !orchPrompt.includes("project commands are executor work, except the fixed host tools below") ||
-      !orchPrompt.includes("Every file, artifact or code mutation and every project execution is delegated")) {
+      !orchPrompt.includes("Every file, artifact or code mutation and every project execution is delegated") ||
+      !orchPrompt.includes("Provider-issued CLI-shaped lifecycle commands do not grant shell authority. Run one only through the exact fixed tool that the provider returns or the specifically authorized delegated executor, never through a different tool or a shell substitute; otherwise STOP as blocked.")) {
     fail("ORCHESTRATOR_PROMPT_BOUNDARY_MISSING: dedicated prompt no longer encodes strict read-only/delegated execution")
   }
   const technicalLeadContractRequired=[
