@@ -1,5 +1,7 @@
 # Existing secure ODD and native review contract
 
+The Magic Context mirror is SUSPENDED until its deterministic host tool exists. Do not do a mirror write, readback or hash step in this file. The repository tracker is the record.
+
 <!-- workflow:anchor workflow.odd-and-review.odd-delegation:begin -->
 ### Mandatory ODD delegation (SECURE)
 

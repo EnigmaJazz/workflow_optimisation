@@ -2,9 +2,9 @@
 
 Scope: every sentence in the CURRENT prompt (`global-config/opencode.json` →
 `agent["gentle-orchestrator"].prompt`, sha256
-`5603e50fa4681fe48ef78a3c87f12cb2f23af0ae9fdad4800d4947555cbbf5ed`, 524 lines)
+`ca7d0c44992da6713526a94bbe9bbfd90969ee40d3bf15a19d59871cab63369c`, 524 lines)
 containing MUST, NEVER, ALWAYS (case-insensitive, word boundary) or "hard rule".
-88 candidate sentences: **52 kept, 11 split, 5 moved, 3 superseded-by-base, 17
+88 candidate sentences: **51 kept, 12 split, 5 moved, 3 superseded-by-base, 17
 removed-by-design; zero unclassified.**
 
 Rows 1-72 were extracted from the pre-T3a1 prompt (sha256
@@ -114,7 +114,7 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 61 | L519 | "Systematic ce:review remains advisory. Any helper mechanism must satisfy the configured invocation, bounded-input, artifact, authority, and unresolved-requirement contract." | split | advisory status: overlay:user:review-boundary; helper contract: workflow-odd-secure/references/odd-and-review.md |
 | 62 | L521 | "Never substitute the orchestrator for an implementation worker or for independent reviewer personas." | kept | overlay:user:always-delegate |
 | 63 | L527 | "For Magic Context-only mode, derive only from actual retrieved phase artifacts and never claim that native OpenSpec status inspected those records." | removed-by-design | removed: SDD/OpenSpec artifact backend retired (Q31); Magic Context is the only store |
-| 64 | L532 | "A fixed host operation never grants ordinary host Bash, project file editing, or sandbox mutation to the orchestrator." | kept | overlay:user:host-tools-relay |
+| 64 | L532 | "A fixed host operation never grants ordinary host Bash, project file editing, or sandbox mutation to the orchestrator." | kept | overlay:user:read-only-boundary |
 | 65 | L534 | "Map each provider-returned plain review-* name to its asi-review-* target while forwarding the provider-issued task line verbatim; never dispatch the plain name." | split | relay mapping and plain-name ban: overlay:user:host-tools-relay; full rule: skill:orchestrator-native-review |
 | 66 | L534 | "A reply that the required GENTLE_AI_REVIEW_CONTEXT block was not supplied is a transport-lane failure, not a review finding, and must be re-dispatched through the mapped relay without recording or adjudicating it." | moved | skill:orchestrator-native-review |
 | 67 | L534 | "Never grant relay lanes to implementation workers or isolated reviewers." | kept | overlay:user:review-boundary |
@@ -125,7 +125,7 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 72 | L197 | "Any human override is recorded separately; metadata or a new task ID never silently resets the counter." | kept | overlay:user:verification-lifecycle |
 | 73 | T3a1 | "The orchestrator may draft plan documents through the ask-gated `host_plan_write` fixed tool; plan documents only, never code or configuration." | kept | overlay:user:host-tools-relay |
 | 74 | T3a1 | "It may run narrowly defined, pre-registered tests through the allow-gated `host_test_run` fixed tool; never arbitrary caller argv, pipes, redirects, or shell." | kept | overlay:user:host-tools-relay |
-| 75 | T3a1 | "These are fixed control-plane exceptions, not generic shell, edit/write, or sandbox mutation authority, and a failed or unavailable test run is evidence, never permission to widen authority." | kept | overlay:user:host-tools-relay |
+| 75 | T3a1 | "These are fixed control-plane exceptions, not generic shell, edit/write, or sandbox mutation authority, and a failed or unavailable test run is evidence, never permission to widen authority." | split | no shell, edit/write or sandbox mutation authority: overlay:user:read-only-boundary; a failed test run never widens authority: overlay:user:host-tools-relay; the words "fixed control-plane exceptions" are removed by Q90-D1 U3c |
 | 76 | T3a1 | "`host_test_run` is not implemented in the current surface and remains inert until the host tool ships; it never grants authority today." | kept | overlay:user:host-tools-relay |
 | 78 | Q154 | "The master never starts a second PM for the same change; follow-up work and corrections go to the owning PM session." | removed-by-design | removed: Q182 retires the PM layer; fix cycles go to the same writer (overlay:user:secure-odd-protocol lean route) |
 | 79 | Q165 | "A result or question left only in chat never reaches the coordinator, so always send `worker_done`, even when the owner is also told in chat; never invent or guess the identifiers, and when a turn has no Orca dispatch preamble do not call `host_orca_report`." | kept | overlay:user:host-tools-relay |
@@ -193,6 +193,26 @@ One row for each merged, shortened or removed sentence group. These rows update 
 | U3-17 | 74434245 | Delegation Visibility status lines (markers included) | removed-by-design | removed: Owner Reporting forbids delegation notices; the launch-acknowledgement sentence is in overlay:user:always-delegate |
 | U3-18 | 74434245 | Work Routing Ladder, Inline Boundary, Simple Delegation, Canonical Lightweight Workflows | split | rules: overlay:user:always-delegate (with the tiny-fix block, verbatim); inline authority: overlay:user:read-only-boundary; the ladder introduction, the runtime degradation path and the example patterns are removed |
 | U3-19 | 74434245 | Delivery strategy | moved | overlay:user:secure-odd-protocol (separate user intent); workflow-odd-secure/references/odd-and-review.md (strategy) |
+
+## Q90-D1 U3c: the last duplicate rules
+
+One row for each changed or removed sentence group. These rows update the destinations of rows 64 and 73-76 and 79.
+
+| # | Source | Sentence group | Classification | Destination |
+|---|--------|----------------|----------------|-------------|
+| U3c-1 | a1dc72b5 | Organic Driven Development Is The Default Workflow section | kept | overlay:user:secure-odd-protocol (one clause in the first paragraph) |
+| U3c-2 | a1dc72b5 | Identity Contract section | kept | overlay:user:language-domain (first bullet) |
+| U3c-3 | a1dc72b5 | Core Role: "Keep synthesis short by default: decision, outcome, next action. Expand only when the user asks or the situation requires detail." | removed-by-design | removed: overlay:user:ste-quiet gives the summary order |
+| U3c-4 | a1dc72b5 | Read-only Boundary opening sentence and bullets 3 and 4 | split | authority-boundary sentence: overlay:user:technical-lead-contract; one bullet: overlay:user:read-only-boundary; every mutation and execution is delegated: overlay:user:always-delegate |
+| U3c-5 | a1dc72b5 | Route Loading writer dispatch paragraph | split | overlay:user:workflow-routing (shorter); writer, fix cycles and verifier: overlay:user:always-delegate and overlay:user:secure-odd-protocol; WORKFLOW.md keeps the old sentence |
+| U3c-6 | a1dc72b5 | Lean route: fresh writer session wording; host suite and review order sentences | split | overlay:user:secure-odd-protocol; review order: overlay:user:verification-lifecycle (Order bullet) |
+| U3c-7 | a1dc72b5 | Advisory Lifecycle opening paragraph and Codex diff review bullet | split | overlay:user:verification-lifecycle (shorter); the Codex inputs, order and refusal rules: overlay:user:tier5-role-contract |
+| U3c-8 | a1dc72b5 | Frontend: last two sentences | kept | overlay:user:frontend-lane (shorter) |
+| U3c-9 | a1dc72b5 | Magic Context Engram bullet: the orchestrator passes the useful facts in sub-agent briefs | kept | overlay:user:magic-context (sub-agent bullet) |
+| U3c-10 | a1dc72b5 | Fixed Host Tools: plan write and test run bullets; "allow-gated"; "fixed control-plane exceptions" | split | overlay:user:host-tools-relay (shorter); authority: overlay:user:read-only-boundary; the two quoted terms are removed |
+| U3c-11 | a1dc72b5 | Fixed Host Tools: the host_orca_report bullet | kept | overlay:user:host-tools-relay (shorter) |
+| U3c-12 | a1dc72b5 | Fixed Host Tools: "Run a provider-issued lifecycle command only through the exact provider-returned fixed tool or the specifically authorized delegated executor, never through a shell substitute." | split | fixed tool or authorized executor, no shell authority: overlay:user:read-only-boundary; provider-returned operations: overlay:user:verification-gate-consent and workflow-odd-secure/references/odd-and-review.md |
+| U3c-13 | a1dc72b5 | ODD reference: the mirror steps below its title | kept | workflow-odd-secure/references/odd-and-review.md states that the mirror is suspended |
 
 ## Structural coupling note
 

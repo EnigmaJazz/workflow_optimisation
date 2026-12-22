@@ -1190,11 +1190,11 @@ function hostPlanWriteGrantSweepFailures(agents,allowedAgents) {
 }
 function hostToolPromptFailures(prompt) {
   const required=[
-    "may draft plan documents through the ask-gated `host_plan_write` fixed tool",
-    "plan documents only, never code or configuration",
-    "narrowly defined, pre-registered tests through the allow-gated `host_test_run` fixed tool",
-    "never arbitrary caller argv, pipes, redirects, or shell",
-    "a failed or unavailable test run is evidence, never permission to widen authority",
+    "Draft plan documents only through the ask-gated `host_plan_write`",
+    "`host_plan_write`; never code or configuration.",
+    "When it ships, it runs only narrowly defined, pre-registered tests",
+    "never arbitrary caller argv, pipes, redirects or shell",
+    "A failed or unavailable test run is evidence, never permission to widen authority",
     "`host_test_run` is not implemented in the current surface and remains inert until the host tool ships",
   ]
   return required.filter((fragment)=>!prompt.includes(fragment)).map((fragment)=>`HOST_TOOL_PROMPT_CLAUSE_MISSING: ${JSON.stringify(fragment)}`)
@@ -2050,7 +2050,8 @@ else {
   }
   if (!orchPrompt.includes("### Secure Read-only Orchestrator Boundary") ||
       !orchPrompt.includes("It has no native host Bash, native edit/write/apply-patch, sandbox shell, or sandbox mutation/lifecycle authority.") ||
-      !orchPrompt.includes("delegated to a sandbox writer/executor")) {
+      !orchPrompt.includes("project commands are executor work, except the fixed host tools below") ||
+      !orchPrompt.includes("Every file, artifact or code mutation and every project execution is delegated")) {
     fail("ORCHESTRATOR_PROMPT_BOUNDARY_MISSING: dedicated prompt no longer encodes strict read-only/delegated execution")
   }
   const technicalLeadContractRequired=[
@@ -2105,11 +2106,11 @@ else {
     "### Secure Always-Delegate Rules (MANDATORY)",
     "the orchestrator coordinates; specialist agents execute",
     "PR creation, push, and merge require separate user intent",
-    "may draft plan documents through the ask-gated `host_plan_write` fixed tool",
-    "plan documents only, never code or configuration",
-    "narrowly defined, pre-registered tests through the allow-gated `host_test_run` fixed tool",
-    "never arbitrary caller argv, pipes, redirects, or shell",
-    "a failed or unavailable test run is evidence, never permission to widen authority",
+    "Draft plan documents only through the ask-gated `host_plan_write`",
+    "`host_plan_write`; never code or configuration.",
+    "When it ships, it runs only narrowly defined, pre-registered tests",
+    "never arbitrary caller argv, pipes, redirects or shell",
+    "A failed or unavailable test run is evidence, never permission to widen authority",
     "`host_test_run` is not implemented in the current surface and remains inert until the host tool ships"
   ]
   for (const fragment of v3Required) if (!orchPrompt.includes(fragment)) fail(`GENTLE_AI_V3_ORCHESTRATOR_CONTRACT_MISSING: ${JSON.stringify(fragment)}`)

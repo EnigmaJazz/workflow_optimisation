@@ -60,11 +60,11 @@ LEAF_DISPATCH_AGENTS = [
 HOST_TEST_RUN = "host_test_run"
 HOST_PLAN_WRITE = "host_plan_write"
 HOST_TOOL_PROMPT_FRAGMENTS = (
-    "may draft plan documents through the ask-gated `host_plan_write` fixed tool",
-    "plan documents only, never code or configuration",
-    "narrowly defined, pre-registered tests through the allow-gated `host_test_run` fixed tool",
-    "never arbitrary caller argv, pipes, redirects, or shell",
-    "a failed or unavailable test run is evidence, never permission to widen authority",
+    "Draft plan documents only through the ask-gated `host_plan_write`",
+    "`host_plan_write`; never code or configuration.",
+    "When it ships, it runs only narrowly defined, pre-registered tests",
+    "never arbitrary caller argv, pipes, redirects or shell",
+    "A failed or unavailable test run is evidence, never permission to widen authority",
     "`host_test_run` is not implemented in the current surface and remains inert until the host tool ships",
 )
 HOST_TOOL_FUNCTION_NAMES = (

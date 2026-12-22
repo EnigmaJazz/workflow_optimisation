@@ -35,7 +35,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "5603e50fa4681fe48ef78a3c87f12cb2f23af0ae9fdad4800d4947555cbbf5ed"
+CURRENT_PROMPT_SHA256 = "ca7d0c44992da6713526a94bbe9bbfd90969ee40d3bf15a19d59871cab63369c"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -97,7 +97,7 @@ SIGNATURES = {
 
 ROLE_TIER5 = ROOT / "roles" / "tier-5.md"
 # Q90-D1 U2: the size of the prompt after two procedures moved to skills.
-PROMPT_CHARACTER_LIMIT = 49763
+PROMPT_CHARACTER_LIMIT = 47850
 
 FORBIDDEN_RESIDUE = (
     "mem_save",
@@ -127,9 +127,9 @@ ADVISORY_BUDGET_TERMS = (
     "zero `gentle-ai-verify-lean` Tasks",
     "one mandatory `gentle-ai-verify-lean` pass on the installed candidate",
     "never replaces `gentle-ai-verify-lean`",
-    "fresh Task session of that same writer role on the installed base",
+    "that same writer role in a fresh Task session on the installed base",
     "Tier 2 host suite",
-    "Tier 4 Codex",
+    "one `host_codex_review` call",
     "Generated inherits source",
     "never an extra cycle",
     "same-candidate",
@@ -173,11 +173,11 @@ ADVISORY_BUDGET_TERMS = (
     "Never dispatch an advice or planning seat for a unit.",
 )
 HOST_TOOL_PROMPT_FRAGMENTS = (
-    "may draft plan documents through the ask-gated `host_plan_write` fixed tool",
-    "plan documents only, never code or configuration",
-    "narrowly defined, pre-registered tests through the allow-gated `host_test_run` fixed tool",
-    "never arbitrary caller argv, pipes, redirects, or shell",
-    "a failed or unavailable test run is evidence, never permission to widen authority",
+    "Draft plan documents only through the ask-gated `host_plan_write`",
+    "`host_plan_write`; never code or configuration.",
+    "When it ships, it runs only narrowly defined, pre-registered tests",
+    "never arbitrary caller argv, pipes, redirects or shell",
+    "A failed or unavailable test run is evidence, never permission to widen authority",
     "`host_test_run` is not implemented in the current surface and remains inert until the host tool ships",
 )
 
@@ -191,6 +191,15 @@ CANONICAL_COORDINATOR_RULE = (
     "to that same writer, then dispatch `gentle-ai-verify-lean`; tiny fixes use the same writer, "
     "read-only requests start no writer, and no coordinator seat sits between the orchestrator "
     "and the writer, whatever the user asks."
+)
+# Q90-D1 U3c: the prompt surfaces carry a shorter rule; WORKFLOW.md keeps the sentence above.
+PROMPT_COORDINATOR_RULE = (
+    "Writer dispatch is direct: no coordinator seat sits between the orchestrator and the writer, "
+    "whatever the user asks. A tiny fix uses the same writer route, and a read-only request starts "
+    "no writer."
+)
+COORDINATOR_KEPT_CLAUSE = (
+    "no coordinator seat sits between the orchestrator and the writer, whatever the user asks"
 )
 # Q182: the retired Q98 PM-selection rule must stay absent from every surface.
 RETIRED_COORDINATOR_RULE_PREFIX = "Coordinator selection is automatic: dispatch substantial ODD units to `pm-odd`"
@@ -374,9 +383,13 @@ def host_tool_prompt_errors(text):
     ]
 
 
+def coordinator_rule(surface):
+    return CANONICAL_COORDINATOR_RULE if surface == "WORKFLOW.md" else PROMPT_COORDINATOR_RULE
+
+
 def coordinator_rule_errors(text, surface):
     """One shared exact-full-sentence checker; count 1 passes, 0 and 2+ fail."""
-    count = text.count(CANONICAL_COORDINATOR_RULE)
+    count = text.count(coordinator_rule(surface))
     if count == 1:
         return []
     if count == 0:
@@ -1068,8 +1081,8 @@ class Tier5RoleContractTests(unittest.TestCase):
         "delegation exceptions": ("project commands are executor work, except the fixed host tools below",
                                   "except the narrow"),
         "staged verification": ("On a staged phase, the verifier checks the unapplied stage result", None),
-        "review order": ("Native review follows where the route requires it, then Codex reviews the diff",
-                         "Codex reviews the diff. Native review follows"),
+        "review order": ("then the native review when it is due, then the Codex diff review",
+                         "then the Codex diff review, then the native review"),
         "D40 writer": ("If the brief carries a host-authored patch for a rejected stage, go to step 4 and start no other writer", None),
         "report without a dispatch": ("Without a dispatch preamble, the final message is the result report", None),
     }
@@ -1152,6 +1165,10 @@ class BackgroundDispatchRuleTests(unittest.TestCase):
 class CoordinatorSelectionRuleTests(unittest.TestCase):
     """Q98: the canonical coordinator-selection rule on all four surfaces."""
 
+    def test_both_rules_keep_the_no_coordinator_seat_clause(self):
+        self.assertIn(COORDINATOR_KEPT_CLAUSE, CANONICAL_COORDINATOR_RULE)
+        self.assertIn(COORDINATOR_KEPT_CLAUSE, PROMPT_COORDINATOR_RULE)
+
     def test_canonical_rule_appears_exactly_once_on_all_four_surfaces(self):
         for surface, text in coordinator_rule_surfaces().items():
             with self.subTest(surface=surface):
@@ -1162,23 +1179,22 @@ class CoordinatorSelectionRuleTests(unittest.TestCase):
             if surface not in ("WORKFLOW.md", "overlay.md"):
                 continue
             with self.subTest(surface=surface):
-                matching = [line for line in text.split("\n") if CANONICAL_COORDINATOR_RULE in line]
+                rule = coordinator_rule(surface)
+                matching = [line for line in text.split("\n") if rule in line]
                 self.assertEqual(len(matching), 1, "rule must sit on exactly one physical line")
-                self.assertEqual(matching[0], CANONICAL_COORDINATOR_RULE,
+                self.assertEqual(matching[0], rule,
                                  "rule must be a standalone, unbulleted physical line")
 
     def test_missing_and_duplicate_rule_are_rejected_on_every_surface(self):
         for surface, text in coordinator_rule_surfaces().items():
             with self.subTest(surface=surface, mutation="missing"):
-                missing = text.replace(CANONICAL_COORDINATOR_RULE, "")
+                missing = text.replace(coordinator_rule(surface), "")
                 self.assertNotEqual(missing, text, "missing-rule mutation must change the input")
                 self.assertIn("missing coordinator-selection rule in " + surface,
                               coordinator_rule_errors(missing, surface))
             with self.subTest(surface=surface, mutation="duplicate"):
-                duplicate = text.replace(
-                    CANONICAL_COORDINATOR_RULE,
-                    CANONICAL_COORDINATOR_RULE + "\n" + CANONICAL_COORDINATOR_RULE,
-                )
+                rule = coordinator_rule(surface)
+                duplicate = text.replace(rule, rule + "\n" + rule)
                 self.assertNotEqual(duplicate, text, "duplicate-rule mutation must change the input")
                 errors = coordinator_rule_errors(duplicate, surface)
                 self.assertTrue(
@@ -1187,9 +1203,13 @@ class CoordinatorSelectionRuleTests(unittest.TestCase):
                 )
 
     def test_full_sentence_check_rejects_clause_corruption(self):
-        corrupted_phrase = "send every fix cycle to that same writer"
-        mutated_phrase = "send every fix cycle to a new writer"
         for surface, text in coordinator_rule_surfaces().items():
+            if surface == "WORKFLOW.md":
+                corrupted_phrase = "send every fix cycle to that same writer"
+                mutated_phrase = "send every fix cycle to a new writer"
+            else:
+                corrupted_phrase = "A tiny fix uses the same writer route"
+                mutated_phrase = "A tiny fix needs no writer"
             with self.subTest(surface=surface):
                 corrupted = text.replace(corrupted_phrase, mutated_phrase)
                 self.assertNotEqual(corrupted, text, "clause mutation must change the input")
@@ -1199,10 +1219,10 @@ class CoordinatorSelectionRuleTests(unittest.TestCase):
     def test_mutated_overlay_source_propagates_through_the_real_assembler(self):
         overlay_text = OVERLAY.read_text(encoding="utf-8")
         for label, mutated in (
-            ("missing", overlay_text.replace(CANONICAL_COORDINATOR_RULE, "")),
+            ("missing", overlay_text.replace(PROMPT_COORDINATOR_RULE, "")),
             ("duplicate", overlay_text.replace(
-                CANONICAL_COORDINATOR_RULE,
-                CANONICAL_COORDINATOR_RULE + "\n" + CANONICAL_COORDINATOR_RULE,
+                PROMPT_COORDINATOR_RULE,
+                PROMPT_COORDINATOR_RULE + "\n" + PROMPT_COORDINATOR_RULE,
             )),
         ):
             with self.subTest(mutation=label):
@@ -1349,8 +1369,8 @@ class OrcaReportPromptSurfaces(unittest.TestCase):
     NEEDLES = (
         "host_orca_report",
         "`worker_done` exactly once",
-        "never invent or guess the identifiers",
-        "no Orca dispatch preamble",
+        "Never invent or guess the identifiers",
+        "Without an Orca dispatch preamble",
     )
     BULLET_START = "- When a turn starts from an Orca dispatch, report to the coordinator only through `host_orca_report`"
 
@@ -1395,7 +1415,7 @@ READONLY_ENGRAM_RULE_NEEDLES = (
     "engram_mem_search",
     "engram_mem_get_observation",
     "engram_mem_context",
-    "passes the useful facts in sub-agent briefs",
+    "Pass the useful facts and artifact references in the brief",
 )
 
 

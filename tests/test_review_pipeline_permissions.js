@@ -178,11 +178,11 @@ for (const name of ["general", "frontend-apply", "gentle-ai-worker", "review-ris
 }
 assert.deepEqual(checks.hostToolPromptFailures(orchestrator.prompt), []);
 for (const fragment of [
-  "may draft plan documents through the ask-gated `host_plan_write` fixed tool",
-  "plan documents only, never code or configuration",
-  "narrowly defined, pre-registered tests through the allow-gated `host_test_run` fixed tool",
-  "never arbitrary caller argv, pipes, redirects, or shell",
-  "a failed or unavailable test run is evidence, never permission to widen authority",
+  "Draft plan documents only through the ask-gated `host_plan_write`",
+  "`host_plan_write`; never code or configuration.",
+  "When it ships, it runs only narrowly defined, pre-registered tests",
+  "never arbitrary caller argv, pipes, redirects or shell",
+  "A failed or unavailable test run is evidence, never permission to widen authority",
   "`host_test_run` is not implemented in the current surface and remains inert until the host tool ships",
 ]) {
   const mutated = orchestrator.prompt.replace(fragment, "removed");

@@ -24,10 +24,12 @@ FALLBACK = ROOT / "global-config" / "rate-limit-fallback.json"
 
 # Verbatim sentences each reader needs to follow the route without the others.
 ORDER = "The Tier 4 Codex diff review runs after the native review is approved, on the post-correction candidate"
+# Q90-D1 U3c: the prompt states the same order in its shorter Codex bullet.
+PROMPT_ORDER = "one `host_codex_review` call after the native review approves the post-correction candidate"
 CLAUSES = {
     "prompt": (
-        ORDER,
-        "calls `host_codex_review` one time",
+        PROMPT_ORDER,
+        "Follow the Tier 5 contract, step \"Send to Codex\"",
         "The receipt is not a verdict",
         "before the approved-review acknowledgement",
         "the exact commit pair that the native review approved",

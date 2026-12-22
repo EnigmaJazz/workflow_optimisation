@@ -27,6 +27,19 @@ SKILLS = ROOT / "global-config" / "skills"
 SOURCE = ROOT / "global-config" / "prompts" / "gentle-orchestrator"
 CHECKERS = ROOT / "verify" / "checkers"
 FIXTURES = ROOT / "tests" / "fixtures"
+# Q90-D1 U3c rewrote the host-tool clauses: old v3Required fragment to new fragment.
+REWORDED_V3 = {
+    'may draft plan documents through the ask-gated `host_plan_write` fixed tool':
+        'Draft plan documents only through the ask-gated `host_plan_write`',
+    'plan documents only, never code or configuration':
+        '`host_plan_write`; never code or configuration.',
+    'narrowly defined, pre-registered tests through the allow-gated `host_test_run` fixed tool':
+        'When it ships, it runs only narrowly defined, pre-registered tests',
+    'never arbitrary caller argv, pipes, redirects, or shell':
+        'never arbitrary caller argv, pipes, redirects or shell',
+    'a failed or unavailable test run is evidence, never permission to widen authority':
+        'A failed or unavailable test run is evidence, never permission to widen authority',
+}
 REFERENCE = SKILLS / "workflow-odd-secure" / "references" / "odd-and-review.md"
 V2_SKILLS_CHECK = CHECKERS / "check-orchestrator-skills-v2.py"
 
@@ -326,6 +339,8 @@ class RuntimeAgentsSkillCheck(unittest.TestCase):
 
     def test_no_fragment_is_dropped_and_each_is_where_the_list_says(self):
         old = json.loads(read(FIXTURES / "q90-d1-u2-old-v3-required.json"))
+        self.assertLessEqual(set(REWORDED_V3), set(old))
+        old = [REWORDED_V3.get(fragment, fragment) for fragment in old]
         kept, moved = self.v3_required(), self.required()
         self.assertEqual(sorted(kept + [f for fragments in moved.values() for f in fragments]), sorted(old))
         prompt = orchestrator_prompt()

@@ -114,7 +114,7 @@ VERIFY_MODULES=(
   "checkers/check-parallel-dispatch.py d970c748791710131a667b6cc1cd08ea280494c021d9b2bde520b1620208447e"
   "checkers/check-prompt-references.py 42171a0e2859e216c85e3efdb30c3e8553838bf75074cad8ae9421d34f13dce1"
   "checkers/check-q182-v2.cjs 4ea1e98f2b2ee03570366665dcca27f749c8064de3c03487e8e93cddae45b07a"
-  "checkers/check-runtime-agents.cjs 83cdd415b00d69f8dce9c6e58f799880f4bcc84ff5a8b027c31abb205d207b7e"
+  "checkers/check-runtime-agents.cjs b8edcd44267f3587c512104f44d983ed4349c28bf7abe22820ac28d2200fcc4e"
   "checkers/check-stage-review-v2.cjs b02baa701b3d7498d2d816cadf79f6b999c397422ac67b3c5a4a737f2e2a56a7"
   "checkers/check-systematic-resolution.cjs ec8997e05b9b5cc390529abc62bb7608e11cf8885155ef7ea0606ac47bd16499"
   "checkers/oc-probe.sh e5b2ba64cad39b90ef5702dfb00c527bd67a275799b9f5542c5c9f25af117301"
