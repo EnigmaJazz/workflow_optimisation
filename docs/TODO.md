@@ -28,8 +28,8 @@ unverified" means the evidence is ambiguous; the line says what would confirm it
 **Order (reviewed against git 21/12/26).** Closed items are in `docs/TODO-DONE.md`. Default route is lean
 (`roles/tier-2.md`); until 25/12/26 12:00 Claude does the work directly.
 
-1. **Q90-D1** make the orchestrator prompt smaller: ready for the owner merge and deploy.
-- **Q199** read grant for `WORKFLOW.md`: ready for the owner commit, install and restart.
+1. **Q90-D1** make the orchestrator prompt smaller: LIVE 22/12/26; one live lean unit is open.
+- **Q199** read grant for `WORKFLOW.md`: LIVE 22/12/26; one live read by the orchestrator is open.
 2. **Q111** question channel and the background probe.
 3. **Q197** final Sonnet and Opus split (owner, due 25/12/26).
 - **First live use, with the owner or a master:** Q108 (staged START), Q195 (`host_codex_review`), Q102 R1 (Tier 1 check), Q185 (one STE master report).
@@ -107,7 +107,7 @@ Release facts that drive the group:
 
 - **Status:** IN PROGRESS: only D1 (prompt reduction) is open. The landed slices are in the history; the remaining Planner and PM slices (T3b-T6) are obsolete after Q182 (lean route). D1 branch `feat/q90-d1` (U1a `3d77ff5`) is unmerged and predates Q182; re-plan before you port it. Prompt size 77,124 characters, target 45,000. Reviewed 21/12/26 (git-checked).
 - **History:** the full item body is in `docs/TODO-DONE.md` "Q90 history".
-- **Q90-D1 status 22/12/26:** READY for the owner merge. `feat/q90-d1-lean` `68ec6d03`, prompt 77,124 to 47,975 characters (limit 48,000; the 45,000 target was not reached without a rule loss). Codex PASS (seq 2224). Full suite 1,728 OK. Probe on V2 2.5.1: the include resolves exactly; an empty or missing file still gives an empty prompt with exit 0, so the derive and verifier guards are necessary. Open: merge, `derive --apply`, restart, live verifier, one live unit. Plan: `docs/briefs/q90-d1-lean-plan.md`.
+- **Q90-D1 status 22/12/26:** LIVE (`main` `11348aef`, V2 restarted 06:14:56 UTC; the prompt that V2 resolves equals the source, both skills equal the source, Q182 and Engram checks OK). Open: one live lean unit. `feat/q90-d1-lean` `68ec6d03`, prompt 77,124 to 47,975 characters (limit 48,000; the 45,000 target was not reached without a rule loss). Codex PASS (seq 2224). Full suite 1,728 OK. Probe on V2 2.5.1: the include resolves exactly; an empty or missing file still gives an empty prompt with exit 0, so the derive and verifier guards are necessary. The self-healing `verify-workflow.sh` was not run; its V2 checkers were run one at a time. Plan: `docs/briefs/q90-d1-lean-plan.md`.
 - **Q90-D1 prompt reduction (STARTED 2026-11-22, owner):** spec `docs/specs/q90-d1-prompt-reduction.md` (Codex msg_8f148bbbc6a4 on plan + Opus check `c064aa4`, LOCK WITH AMENDMENTS A1-A14; Tier 2 accepts the Codex A3 correction: the nonprompt digest deletes the prompt field (`tests/test_orchestrator_prompt_source.py:1058`), so U1b keeps that pin). Units in order: U0 V2 `{file:}` probe (no source) → U1a readers accept inline or include → U1b generated `assembled.md` + fail-closed include (last owner native-review exception) → U2 review procedure to skill → U3 defect handoff to skill → U4 trim pass (hard target ≤45K chars) → T live trial. Prerequisite: PM layer live (2026-10-25). Worktree `~/ai-workspace/worktrees/workflow_optimisation/q90-d1`. Owner, verbatim "Yes" (2026-11-22): U0 probe authorized on a throwaway V2 derived root (no live config mutation, no credential reuse); V1 retired for the orchestrator prompt (V2-only; no V1 mirror branch). **U0 PASS (2026-11-22)** with findings (`specs-staging/q90-d1-u0-evidence.md`): V2 resolves `{file:}` exactly except a trimmed final newline (U1b pins the resolved sha or compares to `assembler.rstrip()`); a missing target silently gives an EMPTY prompt, exit 0, no warning (A4/A5 fail-closed checks required); budget: inline 2.94× over the per-file cap, multi-line ≈1 KB per rule. Master sandbox could not run the runtime half (msg_d4fcf8b8ef21); Tier 2 ran it on host under the owner's one-off `--standalone` authorization.  **U1a size exception (2026-11-22):** frozen result `901bc2ec` realizes 804 authored lines (PM: 815); owner, verbatim "Option 1": review-size exception for U1a only, ceiling 850; then post-code advice and Gate 2, uncommitted. **U1a cumulative exception raised (2026-11-22):** Codex Tier 4 FLAWS_FOUND (F1-F4) fix cycle 1 (frozen `f1ff2dcec`, +414) brings U1a to 1218; owner approved option 1 (msg_e0d1708d66a7): ceiling 1250 for U1a; PM re-runs Gate 2, uncommitted. **U1a DONE (2026-11-22):** Gate 2 re-run PASS 1218/1250; Codex re-review APPROVE (msg_0c68619a36f8); owner commit `3d77ff5` on feat/q90-d1; native review APPROVED, zero findings (msg_63554b4947d3). Next: U1b.
 
 ## OpenCode V2 upgrade (LIVE since 2026-10-31; V1 kept as rollback)
@@ -307,7 +307,8 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Status:** IN PROGRESS. The owner approved the read-only grant 22/12/26. The change is staged in the sandbox worktree
   `q199-workflow-read` (`fix/q199-workflow-read`). Codex: S1-S3 MET; S4 asked for the reviewer tests. Result at umask 0002 and
   0022: 1,605 reviewer tests pass on port 4292; the other 117 files give 2,335 pass and 15 fail in the `/tmp` copy, and the
-  files with those 15 pass in the worktree. Open: owner commit, merge, install, restart.
+  files with those 15 pass in the worktree. LIVE: sandbox `4aa53053`, V2 restarted 22/12/26 06:14:56 UTC; `nono why` gives read ALLOWED, write and
+  `README.md` DENIED. Open: one live read by the orchestrator.
 - **Limit:** the grant stops when a merge replaces the file, until V2 restarts (checked with a `nono run` probe).
 - **Facts:** the prompt orders a read of `~/ai-workspace/workflow_optimisation-main/WORKFLOW.md` on each request.
   `nono why --profile opencode-v2-secure` gives DENIED `path_not_granted`. The review found 20 of 20 such reads refused in the V2
