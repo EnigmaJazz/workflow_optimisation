@@ -32,7 +32,7 @@ unverified" means the evidence is ambiguous; the line says what would confirm it
 - **Q199** `WORKFLOW.md` for the orchestrator: DONE 22/12/26. Workflow `main` `c96a6121` puts a copy in the V2 config root; a live master read it (message 2258). The unused canonical-file grant is removed (sandbox `c7efd05a`, installed).
 2. **Q111** question channel: fix LIVE 22/12/26; live trial done. A reply does not reach a master as text (it has no shell); `roles/tier-2.md` step 5 now tells Tier 2 to answer in the terminal. Open: the broker reads a reply (sandbox, not scheduled).
 3. **Q197** final Sonnet and Opus split: approved; apply on 03/01/27 at 12:00, or earlier if the usage check warns.
-- **First live use, with the owner or a master:** Q108 (staged START), Q195 (`host_codex_review`), Q102 R1 (Tier 1 check), Q185 (one STE master report).
+- **First live use, NOW (owner 22/12/26: do not wait until 03/01/27):** Q108 (staged START), Q195 (`host_codex_review`), Q102 R1 (Tier 1 check), Q185 (one STE master report). One real unit covers them: Q23, staged, `docs/briefs/q23-staged-trial.md`.
 - **Measure, then decide:** Q132 (Gemini lens).
 - **Small or not scheduled:** Q23.
 - **Other repository or upstream:** Q118 (sandbox), Q194 (gentle-ai).
@@ -42,7 +42,7 @@ Every source change needs the deploy step: `derive --apply`, then restart (`docs
 
 ### Q23. Magic Context mirror flattens tracker newlines
 
-- **Status:** PLANNED. No commit names it. Reviewed 21/12/26 (git-checked).
+- **Status:** IN PROGRESS 22/12/26 (branch `docs/q23-mirror-text`, spec `61ad6a01`, dispatch `ctx_d1fb9c32abf6`). Finding: the mirror is already suspended, and Magic Context keeps a memory as one line (0 of 455 memories hold a line break). The fault left is text that still orders agents to write and read the mirror. The unit removes that text.
 - **Earlier status:** PLANNED.
 - **Prerequisites:** none.
 - **Source:** `odd/tasks/routing-guard-keys.md` Debt.
