@@ -423,29 +423,27 @@ async function mintWorkflowKey(
 
 /**
  * Link a running child to its parent, so the child inherits the parent's workflow key from its first
- * tool call. The task-result hook writes the same link, but only after the child has finished. As in
- * that hook, a key the child minted before the link is removed: a child cannot authorize itself.
+ * tool call. The task-result hook writes the same link, but only after the child has finished.
+ * walkWorkflowKeys ignores the direct keys of a linked session, so a child cannot authorize itself.
  */
 async function linkSessionToParent(sessionID: string, parentSessionID: string): Promise<void> {
   const directory = routingKeySessionDirectory(sessionID)
   if (!directory || parentSessionID === sessionID || !routingKeySessionDirectory(parentSessionID)) return
-  if (!existsSync(join(directory, ".parent")) || !existsSync(join(directory, "inherited.key"))) {
-    await mkdir(directory, { recursive: true })
-    const mintedAt = Date.now()
-    await writeFile(join(directory, ".parent"), parentSessionID, "utf8")
-    await writeFile(
-      join(directory, "inherited.key"),
-      JSON.stringify({ inherited_from: parentSessionID, minted_at: mintedAt, last_active: mintedAt }),
-      "utf8",
-    )
-  }
-  const ownKeys = (await readdir(directory)).filter((file) => /^workflow-[a-zA-Z0-9_-]+\.key$/.test(file))
-  await Promise.all(ownKeys.map((file) => rm(join(directory, file), { force: true })))
+  if (existsSync(join(directory, ".parent")) && existsSync(join(directory, "inherited.key"))) return
+  await mkdir(directory, { recursive: true })
+  const mintedAt = Date.now()
+  await writeFile(join(directory, ".parent"), parentSessionID, "utf8")
+  await writeFile(
+    join(directory, "inherited.key"),
+    JSON.stringify({ inherited_from: parentSessionID, minted_at: mintedAt, last_active: mintedAt }),
+    "utf8",
+  )
 }
 
 /**
  * Walk the session and up to three inherited ancestors (visited set; a cycle stops the walk).
  * The first session holding a valid key wins; its valid key files are returned for refresh.
+ * A linked session's direct keys never count: only its ancestors can authorize it.
  */
 async function walkWorkflowKeys(
   sessionID: string,
@@ -468,6 +466,7 @@ async function walkWorkflowKeys(
       }
       const valid: Array<{ path: string; key: Record<string, unknown> }> = []
       let inheritedFrom: string | null = null
+      let expiredHere = false
       for (const file of files) {
         if (file === "inherited.key") {
           try {
@@ -489,12 +488,15 @@ async function walkWorkflowKeys(
           if (typeof key.minted_at !== "number") continue
           const lastActive = typeof key.last_active === "number" ? key.last_active : key.minted_at
           if (Date.now() - lastActive <= ACTIVE_TTL_MS) valid.push({ path, key })
-          else foundExpired = true
+          else expiredHere = true
         } catch {
           // Ignore unreadable or malformed key files.
         }
       }
-      if (valid.length > 0) return { status: "valid", valid }
+      if (!inheritedFrom) {
+        if (valid.length > 0) return { status: "valid", valid }
+        foundExpired ||= expiredHere
+      }
       current = inheritedFrom
     }
   } catch {

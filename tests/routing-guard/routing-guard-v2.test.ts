@@ -224,25 +224,28 @@ describe("a running child inherits its parent's workflow key", () => {
     expect(logCount("ses_sync_child")).toBe(1)
   })
 
-  test("a key that a child minted before the link is removed by the link", async () => {
+  test("a key that a child minted before the link does not count after the link", async () => {
     // The first lookup fails, so the child's skill load mints its own key.
     await before("skill", "ses_early_child", { id: ODD })
     await after("skill", "ses_early_child", { id: ODD }, { content: [{ type: "text", text: "route" }] })
     expect(hasFile("ses_early_child", `${ODD}.key`)).toBe(true)
     child("ses_early_child", "ses_early_parent")
     await before("sandbox_bash", "ses_early_child", { argv: ["true"] })
-    expect(hasFile("ses_early_child", `${ODD}.key`)).toBe(false)
     expect(logCount("workflow key status: missing")).toBe(1)
   })
 
-  test("a child that is already linked also loses a key of its own", async () => {
-    child("ses_both_child", "ses_both_parent")
-    seedKey("ses_both_child", ODD)
-    writeFileSync(join(sessionDir("ses_both_child"), ".parent"), "ses_both_parent")
-    writeFileSync(join(sessionDir("ses_both_child"), "inherited.key"), JSON.stringify({ inherited_from: "ses_both_parent" }))
-    await before("sandbox_bash", "ses_both_child", { argv: ["true"] })
-    expect(hasFile("ses_both_child", `${ODD}.key`)).toBe(false)
+  test("a direct key written after the link does not count: only the parent's key does", async () => {
+    child("ses_late_child", "ses_late_parent")
+    await before("read", "ses_late_child", {})
+    expect(hasFile("ses_late_child", "inherited.key")).toBe(true)
+    seedKey("ses_late_child", ODD) // a skill load that overlapped the link finishes its write here
+    await before("sandbox_bash", "ses_late_child", { argv: ["true"] })
     expect(logCount("workflow key status: missing")).toBe(1)
+    // Positive control: the same child is valid when its parent has the key.
+    seedKey("ses_late_parent", ODD)
+    await before("sandbox_bash", "ses_late_child", { argv: ["true"] })
+    expect(logCount("workflow key status: missing")).toBe(1)
+    expect(logText()).toContain("workflow key status=valid (session: ses_late_child)")
   })
 
   test("a hung session lookup delays the session once and never blocks it", async () => {
