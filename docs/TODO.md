@@ -34,36 +34,11 @@ unverified" means the evidence is ambiguous; the line says what would confirm it
 3. **Q197** final Sonnet and Opus split: approved; apply on 03/01/27 at 12:00, or earlier if the usage check warns.
 - **First live use, with the owner or a master:** Q108 (staged START), Q195 (`host_codex_review`), Q102 R1 (Tier 1 check), Q185 (one STE master report).
 - **Measure, then decide:** Q132 (Gemini lens).
-- **Small or not scheduled:** Q23, Q103 (owner model decisions).
-- **Other repository or upstream:** Q13, Q118 (sandbox), Q194 (gentle-ai).
+- **Small or not scheduled:** Q23.
+- **Other repository or upstream:** Q118 (sandbox), Q194 (gentle-ai).
 - **Parked:** Q112, Q119. Q101 (one-week usage ledger and a role umbrella) closes with Q119.
 
 Every source change needs the deploy step: `derive --apply`, then restart (`docs/upgrades/opencode-v2-operations.md`).
-
-### Q13. Cross-project items (old item 8) — agent-sandbox-integration
-
-- **Status:** OPEN. Checked 22/12/26 in the sandbox `docs/TODO.md`: the install-vs-commit gap is complete (Tier 2 item 11). Three items are PLANNED there and wait for a design
-  from this repository: router-ledger append (item 7), claim-retractions append (item 8), project-scoped signal (item 12).
-- **Design check 22/12/26: recommendation CLOSE all three; the owner decides.** Evidence:
-  - Item 7: `WORKFLOW.md` "Visible Evidence in Target Repos" already puts rows in the repository where the work is done, and the sandbox repository has its own
-    `ROUTER-LOG.md` (32 rows). A writer in the workflow repository adds its row in its own commit. The sandbox design also names an old path
-    (`workflow_optimisation/`, not `workflow_optimisation-main/`) and a row schema that is different from the actual 8 columns. A host append would leave
-    uncommitted changes in the checkout that V2 is derived from.
-  - Item 8: the workflow ledger had its last commit on 13/11/26, and the sandbox design has a different schema. There is no current demand.
-  - Item 12: its only consumer is the routing guard stage check, which only warns. The live guard log has 13,852 gate warnings in December (17 MB in total). Since
-    08/12, 88% of them come from child sessions (`gentle-ai-worker`, `general`, `gentle-ai-verify-lean`), which have no workflow key. The warnings do not
-    show faults, so a more exact signal has no value until that is corrected.
-- **Earlier status:** BLOCKED (external project).
-- **Prerequisites:** delivery of these entries in agent-sandbox-integration's TODO, by name:
-  Tier 2 items 7–8 (ledger appends); the allowlisted append operation; the ledger move out of
-  git; the project-scoped signal channel; the install-vs-commit gap. Confirm each is delivered
-  and installed here.
-- **Source:** B0 fix 5 in `docs/advisor/handoff-workflow-optimisation.md`; `docs/TODO-HISTORY.md`
-  item 8 and "Review state" (ledgers are shared git-tracked files).
-- **File-mode defect: FIXED and verified (2026-10-01).** `sandbox_edit` now preserves the
-  executable bit; `git diff` shows no mode change (`docs/TODO-HISTORY.md` "2026-10-01 — mode-preservation defect fixed and verified"). Drop it from the handoff's request list.
-- **Note:** the host commit tool also rejects multi-line messages (`routing-guard-keys.md` Debt);
-  the `ROUTED:` trailer sits on the subject line until that is fixed in the host tooling.
 
 ### Q23. Magic Context mirror flattens tracker newlines
 
@@ -207,22 +182,6 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   - **R3 (DONE 07/12/26: deployed, live check passed — `gentle-orchestrator` read via `engram_mem_search`, no write tool in surface; workflow `main` 275a54f, sandbox `master` f6ddd743):** OpenCode agents must read the memories that the other agents (Claude Code, Codex, Antigravity) store in Engram. Steps: OPEN-11 probe of Engram read reachability from `opencode-v2-secure` (sandbox repo `nono/profile`), then OPEN-4 read-only Engram for OpenCode (workflow repo; `WORKFLOW.md` Engram line, `check-runtime-agents.cjs` Engram check). Writes stay with Tier 2 (D23). The Paperclip attach probe stays with Q119 (parked). **OPEN-11 probe (06/12/26, Tier 2):** current `opencode-v2-secure` gives no Engram read path. `nono why --path ~/.engram/engram.db` = DENIED `path_not_granted`; Engram HTTP `127.0.0.1:7437` is not in `network.open_port` (4097, 13000, 8788). A `nono run` connect probe is inconclusive: the positive control (8788) also failed outside the live unit. Read access needs a profile change (owner decision): (a) `open_port` 7437 exposes the full HTTP API, writes included; (b) `engram mcp` stdio with a read-only tool set plus a `~/.engram` grant (SQLite WAL needs write to `-shm`); (c) host-side read-only bridge (broker, S17 path).
 - **Threat model (D41):** in scope: the orchestrator installs or reports a staged result in the wrong state, or treats a missing verdict as approval. Out of scope: a hostile same-user process, compromised credentials.
 
-### Q103. Full OpenCode model assignment review
-
-- **Status:** REVIEWED 22/12/26: recommendation CLOSE with no model change; the owner decides.
-- **Evidence 22/12/26 (V2 session database, last 21 days):** no session outside native review used Sol or Astra, so D7 is met in practice. The writers use
-  `hy4-flash` (140 sessions), the verifier `glm-5.3-flash` (46) and the orchestrator `deepseek-v4.1-flash` (38): three different families. The
-  frontier seats outside review (`frontend-dev-premium`, its Astra variant, `jd-fix-agent`) had no use and cost nothing while idle.
-- **Fault found and fixed, not deployed:** the proxy had no price for `hy4`, `minimax-m4` and `muse-ember-1.1`, and its Go limits were from October, because the Go docs
-  page has no price tables now (`glm-5.3`: stored 15 USD, actual 200 USD). Fix: proxy branch `feat/meter-review-models` `50723f5`, 340 tests pass.
-- **Earlier status:** PLANNED.
-- **Prerequisites:** the usage baseline from Q101 for the final numbers. The review can start from
-  `docs/brainstorms/model-allocation-review-2026-10-28.md`.
-- **Source:** owner, 2026-11-04 (spec D15, OPEN-8).
-- **Description:** Review every OpenCode model assignment (`global-config/opencode.json`,
-  `systematic.jsonc`, `rate-limit-fallback.json`) to keep frontier models for native review only
-  (spec D7). Moving the Planner off Sol is one outcome. Keep vendor-independence rules and the
-  digest pin in mind when the config changes.
 ### Q108. Daily pre-approved review flow for staged work (D37 as amended 2026-11-21)
 
 - **Port reviewed (21/12/26, git-checked):** branch `feat/q108-w1-port` at `890e0f3e` (4 commits on `45d4d545`; fast-forward to `main` is possible). Native reviews approved and acknowledged; Codex r2 APPROVE (seq 2176) closed all four r1 findings; 73 focused tests OK. NOT merged: the live broker refuses `:` in labels (`CHAIN_LABEL_INVALID`), so the merge and deploy wait for sandbox Q196. Before the merge: full suite once. Replaces `40e832f` for `main`. Optional: `tests/test_q108_daily_review_consent.py:316-325` does not check which route holds `--committed-only`.

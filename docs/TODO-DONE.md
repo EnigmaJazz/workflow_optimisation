@@ -6,6 +6,50 @@ Q-numbers are stable; `scripts/tracker_drift.py` reads this file too. Dated reas
 
 ## Done
 
+### Closed on 22/12/26
+
+### Q13. Cross-project items (old item 8) — agent-sandbox-integration
+
+- **Status:** CLOSED 22/12/26 (owner approved): not necessary. The sandbox queue closes items 7, 8 and 12. Before: OPEN. Checked 22/12/26 in the sandbox `docs/TODO.md`: the install-vs-commit gap is complete (Tier 2 item 11). Three items are PLANNED there and wait for a design
+  from this repository: router-ledger append (item 7), claim-retractions append (item 8), project-scoped signal (item 12).
+- **Design check 22/12/26: recommendation CLOSE all three; the owner decides.** Evidence:
+  - Item 7: `WORKFLOW.md` "Visible Evidence in Target Repos" already puts rows in the repository where the work is done, and the sandbox repository has its own
+    `ROUTER-LOG.md` (32 rows). A writer in the workflow repository adds its row in its own commit. The sandbox design also names an old path
+    (`workflow_optimisation/`, not `workflow_optimisation-main/`) and a row schema that is different from the actual 8 columns. A host append would leave
+    uncommitted changes in the checkout that V2 is derived from.
+  - Item 8: the workflow ledger had its last commit on 13/11/26, and the sandbox design has a different schema. There is no current demand.
+  - Item 12: its only consumer is the routing guard stage check, which only warns. The live guard log has 13,852 gate warnings in December (17 MB in total). Since
+    08/12, 88% of them come from child sessions (`gentle-ai-worker`, `general`, `gentle-ai-verify-lean`), which have no workflow key. The warnings do not
+    show faults, so a more exact signal has no value until that is corrected.
+- **Earlier status:** BLOCKED (external project).
+- **Prerequisites:** delivery of these entries in agent-sandbox-integration's TODO, by name:
+  Tier 2 items 7–8 (ledger appends); the allowlisted append operation; the ledger move out of
+  git; the project-scoped signal channel; the install-vs-commit gap. Confirm each is delivered
+  and installed here.
+- **Source:** B0 fix 5 in `docs/advisor/handoff-workflow-optimisation.md`; `docs/TODO-HISTORY.md`
+  item 8 and "Review state" (ledgers are shared git-tracked files).
+- **File-mode defect: FIXED and verified (2026-10-01).** `sandbox_edit` now preserves the
+  executable bit; `git diff` shows no mode change (`docs/TODO-HISTORY.md` "2026-10-01 — mode-preservation defect fixed and verified"). Drop it from the handoff's request list.
+- **Note:** the host commit tool also rejects multi-line messages (`routing-guard-keys.md` Debt);
+  the `ROUTED:` trailer sits on the subject line until that is fixed in the host tooling.
+
+### Q103. Full OpenCode model assignment review
+
+- **Status:** CLOSED 22/12/26 (owner approved): no model change.
+- **Evidence 22/12/26 (V2 session database, last 21 days):** no session outside native review used Sol or Astra, so D7 is met in practice. The writers use
+  `hy4-flash` (140 sessions), the verifier `glm-5.3-flash` (46) and the orchestrator `deepseek-v4.1-flash` (38): three different families. The
+  frontier seats outside review (`frontend-dev-premium`, its Astra variant, `jd-fix-agent`) had no use and cost nothing while idle.
+- **Faults found:** the proxy Go limits were from October; a different session fixed this (proxy PR 48, live 22/12/26 07:38 UTC). The proxy also
+  has no price for `hy4`, `minimax-m4` and `muse-ember-1.1`. Fix ready: proxy branch `feat/register-review-models`.
+- **Earlier status:** PLANNED.
+- **Prerequisites:** the usage baseline from Q101 for the final numbers. The review can start from
+  `docs/brainstorms/model-allocation-review-2026-10-28.md`.
+- **Source:** owner, 2026-11-04 (spec D15, OPEN-8).
+- **Description:** Review every OpenCode model assignment (`global-config/opencode.json`,
+  `systematic.jsonc`, `rate-limit-fallback.json`) to keep frontier models for native review only
+  (spec D7). Moving the Planner off Sol is one outcome. Keep vendor-independence rules and the
+  digest pin in mind when the config changes.
+
 ### Closed in the 21/12/26 review
 
 Item bodies kept verbatim below the status line.
