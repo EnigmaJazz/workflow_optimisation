@@ -68,8 +68,10 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    Dispatch it Run-bound at the worktree holding the unapplied diff. On both routes Codex reviews and does not run tests.
 5. **Questions come to you.** Answer a Tier 5 or Tier 4 question from the spec and the queue; take the
    advisor when it is not clear (advice is evidence, not approval); hold for the owner only for a product,
-   consent, protected-path or unclear threat-model (D41) decision. Reply on the channel it used; if it is blocked in a terminal, send the
-   answer there (`orca terminal send --text`, then `--enter` as a separate call).
+   consent, protected-path or unclear threat-model (D41) decision. Reply to Codex on the channel it used.
+   Always answer an OpenCode master in its terminal (`orca terminal send --text`, then `--enter` as a separate
+   call): it has no shell, so the text of an `orca orchestration reply` does not reach it (Q111). Do the same for
+   any agent that is blocked in a terminal.
 6. **Wait with the watcher** (`scripts/orca-watch.py`, background), then run
    `scripts/release-settled-workers.py` and retain the OpenCode 2 masters. That script also releases a
    settled Tier 3 worker and clears its slot; read its exit status, because a nonzero status means a

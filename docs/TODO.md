@@ -30,7 +30,7 @@ unverified" means the evidence is ambiguous; the line says what would confirm it
 
 1. **Q90-D1** make the orchestrator prompt smaller: DONE 22/12/26 (live lean unit PASS, `d204ec43`).
 - **Q199** `WORKFLOW.md` for the orchestrator: DONE 22/12/26. Workflow `main` `c96a6121` puts a copy in the V2 config root; a live master read it (message 2258). Clean-up open: remove the unused canonical-file grant (sandbox `chore/q199-drop-workflow-grant`, in Codex review).
-2. **Q111** question channel: fix LIVE 22/12/26; live trial done. Open: a reply does not reach a master as text (it has no shell); send it as a terminal prompt.
+2. **Q111** question channel: fix LIVE 22/12/26; live trial done. A reply does not reach a master as text (it has no shell); `roles/tier-2.md` step 5 now tells Tier 2 to answer in the terminal. Open: the broker reads a reply (sandbox, not scheduled).
 3. **Q197** final Sonnet and Opus split: approved; apply on 03/01/27 at 12:00, or earlier if the usage check warns.
 - **First live use, with the owner or a master:** Q108 (staged START), Q195 (`host_codex_review`), Q102 R1 (Tier 1 check), Q185 (one STE master report).
 - **Measure, then decide:** Q132 (Gemini lens).
