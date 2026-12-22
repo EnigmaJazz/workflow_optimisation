@@ -29,7 +29,7 @@ unverified" means the evidence is ambiguous; the line says what would confirm it
 (`roles/tier-2.md`); until 03/01/27 12:00 Claude does the work directly (owner, 22/12/26).
 
 1. **Q90-D1** make the orchestrator prompt smaller: DONE 22/12/26 (live lean unit PASS, `d204ec43`).
-- **Q199** `WORKFLOW.md` for the orchestrator: DONE 22/12/26. Workflow `main` `c96a6121` puts a copy in the V2 config root; a live master read it (message 2258). Clean-up open: remove the unused canonical-file grant (sandbox `chore/q199-drop-workflow-grant`, Codex PASS, waits for the owner).
+- **Q199** `WORKFLOW.md` for the orchestrator: DONE 22/12/26. Workflow `main` `c96a6121` puts a copy in the V2 config root; a live master read it (message 2258). The unused canonical-file grant is removed (sandbox `c7efd05a`, installed).
 2. **Q111** question channel: fix LIVE 22/12/26; live trial done. A reply does not reach a master as text (it has no shell); `roles/tier-2.md` step 5 now tells Tier 2 to answer in the terminal. Open: the broker reads a reply (sandbox, not scheduled).
 3. **Q197** final Sonnet and Opus split: approved; apply on 03/01/27 at 12:00, or earlier if the usage check warns.
 - **First live use, with the owner or a master:** Q108 (staged START), Q195 (`host_codex_review`), Q102 R1 (Tier 1 check), Q185 (one STE master report).
@@ -284,7 +284,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q199. The live OpenCode orchestrator cannot read `WORKFLOW.md` (22/12/26)
 
-- **Status:** DONE 22/12/26: deployed copy in the V2 config root, live read passed (message 2258). The unused grant is in removal.
+- **Status:** DONE 22/12/26: deployed copy in the V2 config root, live read passed (message 2258). The unused grant is removed (sandbox `c7efd05a`).
 - **History:** the owner approved the read-only grant 22/12/26. The change is staged in the sandbox worktree
   `q199-workflow-read` (`fix/q199-workflow-read`). Codex: S1-S3 MET; S4 asked for the reviewer tests. Result at umask 0002 and
   0022: 1,605 reviewer tests pass on port 4292; the other 117 files give 2,335 pass and 15 fail in the `/tmp` copy, and the
