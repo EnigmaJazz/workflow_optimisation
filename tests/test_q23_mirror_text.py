@@ -112,6 +112,11 @@ class Q23MirrorText(unittest.TestCase):
         text = (REPO / "WORKFLOW.md").read_text(encoding="utf-8")
         self.assertEqual(text.count(SUSPENDED_STATEMENT), 1)
 
+    def test_route_declaration_keeps_the_tracker_readback(self):
+        text = (REPO / "WORKFLOW.md").read_text(encoding="utf-8")
+        line = next(line for line in text.splitlines() if line.startswith("- **Route declaration:**"))
+        self.assertIn("read the tracker back before marking the task complete", line)
+
     def test_routing_block_matches_canonical(self):
         begin = "<!-- user:workflow-routing -->"
         end = "<!-- /user:workflow-routing -->"
