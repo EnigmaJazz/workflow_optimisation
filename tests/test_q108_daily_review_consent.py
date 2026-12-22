@@ -1,7 +1,7 @@
 """Contract validator for the Q108 W1 daily-review-consent rules.
 
 Four independent consumers carry the deployed consent contract: the generated
-gentle-orchestrator prompt in global-config/opencode.json and the three role
+gentle-orchestrator prompt that global-config/opencode.json includes and the three role
 contracts tier-1, tier-2 and tier-5. The retired pm-odd and pm-systematic agents
 do not exist on this lean base, so no PM prompt is a consumer.
 
@@ -22,6 +22,10 @@ import json
 import unittest
 from collections import namedtuple
 from pathlib import Path
+try:
+    from tests.orchestrator_prompt import load_resolved_config
+except ImportError:  # run as a script from tests/
+    from orchestrator_prompt import load_resolved_config
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "global-config" / "opencode.json"
@@ -111,7 +115,7 @@ class ValidationError(ValueError):
 
 
 def _load_config():
-    return json.loads(CONFIG.read_text(encoding="utf-8"))
+    return load_resolved_config(CONFIG)
 
 
 def _real_contents():

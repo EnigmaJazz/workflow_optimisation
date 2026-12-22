@@ -1,10 +1,13 @@
 """The orchestrator prompt says when to read Engram, not only that it may."""
-import json
 import pathlib
 import unittest
+try:
+    from tests.orchestrator_prompt import orchestrator_prompt
+except ImportError:  # run as a script from tests/
+    from orchestrator_prompt import orchestrator_prompt
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-PROMPT = json.loads((ROOT / "global-config" / "opencode.json").read_text(encoding="utf-8"))["agent"]["gentle-orchestrator"]["prompt"]
+PROMPT = orchestrator_prompt()
 
 TRIGGERS = (
     "- When to read Engram:",

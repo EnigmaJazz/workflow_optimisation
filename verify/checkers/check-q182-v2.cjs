@@ -69,10 +69,18 @@ function readDebug(name) {
   return parsed
 }
 
+// Q90-D1: the orchestrator prompt is an include, so the sweep also reads its file.
+const surfaces={config:JSON.stringify(config),fallback:fallbackText}
+const include=String(config.agent["gentle-orchestrator"]?.prompt).match(/^\{file:(\.\/[^}]+)\}$/)
+if (include) {
+  try { surfaces.prompt=fs.readFileSync(path.join(path.dirname(configPath),include[1]),"utf8") } catch (error) { invalid(`orchestrator prompt include unreadable: ${error.message}`) }
+  if (!surfaces.prompt.trim()) invalid(`orchestrator prompt include is empty: ${include[1]}`)
+}
+
 const failures=[
   ...policy.writerDispatcherFailures(config.agent),
   ...policy.primaryReviewFamilyFailures(config.agent,readDebug),
-  ...policy.retiredAgentPresentFailures(policy.RETIRED_AGENT_NAMES,{config:JSON.stringify(config),fallback:fallbackText}),
+  ...policy.retiredAgentPresentFailures(policy.RETIRED_AGENT_NAMES,surfaces),
 ]
 for (const failure of failures) console.error(`   !! ${failure}`)
 if (failures.length) process.exit(1)

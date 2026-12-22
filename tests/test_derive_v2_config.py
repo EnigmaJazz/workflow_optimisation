@@ -338,6 +338,23 @@ class CopiedNoteAllowlist(unittest.TestCase):
         self.assertEqual(copied_note_offences("[derive-v2] note: usage-total dropped"), [])
 
 
+class EmptyFileReference(unittest.TestCase):
+    """Q90-D1: V2 gives an empty prompt with no warning for an unusable include."""
+
+    def test_an_empty_include_is_refused_and_a_non_empty_one_passes(self):
+        derive = load()
+        source = Path(tempfile.mkdtemp())
+        (source / "prompts").mkdir()
+        target = source / "prompts/p.md"
+        config = '{"prompt": "{file:./prompts/p.md}"}'
+        for content in ("", "\n \n"):
+            target.write_text(content)
+            with self.assertRaisesRegex(derive.DeriveError, "is empty"):
+                derive.resolve_file_refs(config, source, source)
+        target.write_text("text\n")
+        self.assertEqual(derive.resolve_file_refs(config, source, source), [])
+
+
 class McpPaths(unittest.TestCase):
     def setUp(self):
         self.m = load()

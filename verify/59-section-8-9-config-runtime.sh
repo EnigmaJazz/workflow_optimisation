@@ -170,6 +170,13 @@ else
         else
           sed 's/^/   info: /' "$TMP_DIR/v2-runtime-config-notes"
         fi
+        # Q90-D1: the prompt V2 resolved from the include is the assembled text.
+        if python3 "$VERIFY_MODULE_DIR/checkers/check-orchestrator-prompt-v2.py" "$DEBUG_AGENT_DIR/gentle-orchestrator.json" \
+        "$WORKSPACE/global-config/prompts/gentle-orchestrator/assembled.md"; then
+          :
+        else
+          fail "ORCHESTRATOR_PROMPT_V2_CHECK_FAILED"
+        fi
         # Q182 U1b: the writer-dispatcher allowlist, family pairs and retired-agent
         # sweep run on V2 from the shared checker functions.
         if "${JS_RUNTIME:-node}" "$VERIFY_MODULE_DIR/checkers/check-q182-v2.cjs" "$RUNTIME_CONFIG_FILE" \

@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.orchestrator_prompt import orchestrator_prompt
 from tests.test_engram_verifier import make_debug_agent
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -74,7 +75,7 @@ def texts():
         "skill": "global-config/skills/workflow-odd-secure/SKILL.md",
     }
     found = {name: (ROOT / path).read_text(encoding="utf-8") for name, path in paths.items()}
-    found["prompt"] = load_config()["agent"][ORCHESTRATOR]["prompt"]
+    found["prompt"] = orchestrator_prompt()
     return {name: " ".join(text.split()) for name, text in found.items()}
 
 

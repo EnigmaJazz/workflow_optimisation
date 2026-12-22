@@ -11,6 +11,10 @@ try:
     from tests.verifier_source import verifier_text
 except ImportError:  # run as a script from tests/
     from verifier_source import verifier_text
+try:
+    from tests.orchestrator_prompt import load_resolved_config
+except ImportError:  # run as a script from tests/
+    from orchestrator_prompt import load_resolved_config
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -485,7 +489,7 @@ def permission_failures(agents):
 class ReviewPipelinePermissionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        cls.config = load_resolved_config(CONFIG_PATH)
         cls.agents = cls.config["agent"]
         cls.verifier = verifier_text()
 
@@ -713,7 +717,7 @@ class HostFixedToolPermissionTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        cls.config = load_resolved_config(CONFIG_PATH)
         cls.agents = cls.config["agent"]
         cls.verifier = verifier_text()
         cls.prompt = cls.agents["gentle-orchestrator"]["prompt"]
@@ -910,7 +914,7 @@ class ReviewDispatchPermissionTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        cls.config = load_resolved_config(CONFIG_PATH)
         cls.agents = cls.config["agent"]
         cls.verifier = verifier_text()
 
@@ -1159,7 +1163,7 @@ class ReviewCaptureAllowPermissionTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        cls.config = load_resolved_config(CONFIG_PATH)
         cls.agents = cls.config["agent"]
         cls.global_permission = cls.config["permission"]
         cls.verifier = verifier_text()

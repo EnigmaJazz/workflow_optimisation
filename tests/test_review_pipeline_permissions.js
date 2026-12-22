@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const config = JSON.parse(readFileSync(new URL("../global-config/opencode.json", import.meta.url), "utf8"));
+// Q90-D1: the orchestrator prompt is an include; every check below reads the file text.
+assert.equal(config.agent["gentle-orchestrator"].prompt, "{file:./prompts/gentle-orchestrator/assembled.md}");
+config.agent["gentle-orchestrator"].prompt = readFileSync(new URL("../global-config/prompts/gentle-orchestrator/assembled.md", import.meta.url), "utf8");
+assert.ok(config.agent["gentle-orchestrator"].prompt.trim(), "orchestrator prompt file is empty");
 // verify-workflow.sh is a thin entry (queue Q04); its checks live in the manifest-listed verify/*.sh modules.
 const verifierEntry = readFileSync(new URL("../verify-workflow.sh", import.meta.url), "utf8");
 const moduleNames = [...verifierEntry.matchAll(/^\s*"([^ "]+) [0-9a-f]{64}"/gm)].map((m) => m[1]);

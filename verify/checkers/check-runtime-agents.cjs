@@ -339,9 +339,27 @@ function permissionActionForValue(debug, permission, value) {
   return action
 }
 
+// Q90-D1: the orchestrator prompt is an include. Replace it with the file text so
+// that every content check reads the prompt; a refused include leaves no text.
+const ORCHESTRATOR_PROMPT_INCLUDE="{file:./prompts/gentle-orchestrator/assembled.md}"
+function resolveOrchestratorPromptInclude(agents, configDir) {
+  const orchestrator=agents?.["gentle-orchestrator"]
+  if (!orchestrator) return []
+  const declared=orchestrator.prompt
+  orchestrator.prompt=""
+  if (declared!==ORCHESTRATOR_PROMPT_INCLUDE) return [`ORCHESTRATOR_PROMPT_INCLUDE_INVALID: prompt must be exactly ${ORCHESTRATOR_PROMPT_INCLUDE}`]
+  const target=path.join(configDir,"prompts/gentle-orchestrator/assembled.md")
+  let text
+  try { text=fs.readFileSync(target,"utf8") } catch (error) { return [`ORCHESTRATOR_PROMPT_FILE_MISSING: ${error.message}`] }
+  if (!text.trim()) return [`ORCHESTRATOR_PROMPT_FILE_EMPTY: ${target}`]
+  orchestrator.prompt=text
+  return []
+}
+
 let systematic, deployed
 try { systematic=parseJsonc(systematicConfigPath); deployed=JSON.parse(fs.readFileSync(openCodeConfigPath,"utf8")) }
 catch (error) { console.error(`   !! ${error.message}`); process.exit(1) }
+for (const failure of resolveOrchestratorPromptInclude(deployed.agent,path.dirname(openCodeConfigPath))) fail(failure)
 const inventory=walkAgents(agentsRoot).sort((a,b)=>a.name.localeCompare(b.name))
 const byName=new Map(inventory.map((a)=>[a.name,a]))
 

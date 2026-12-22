@@ -383,6 +383,9 @@ def resolve_file_refs(config_text, source_dir, staging):
         if ".." in rel.parts:
             raise DeriveError(f"file reference escapes the config root: {ref}")
         if (Path(source_dir) / rel).is_file():
+            # V2 gives an empty prompt with no warning for an unusable include (Q90-D1).
+            if not (Path(source_dir) / rel).read_bytes().strip():
+                raise DeriveError(f"file reference {ref} is empty in {source_dir}")
             continue
         raise DeriveError(f"file reference {ref} does not resolve in {source_dir}; add it to global-config/ to keep it in the repo")
     return notes

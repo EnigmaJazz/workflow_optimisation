@@ -17,8 +17,10 @@ import tempfile
 import unittest
 from pathlib import Path
 try:
+    from tests.orchestrator_prompt import INCLUDE, TARGET, orchestrator_prompt
     from tests.verifier_source import verifier_text
 except ImportError:  # run as a script from tests/
+    from orchestrator_prompt import INCLUDE, TARGET, orchestrator_prompt
     from verifier_source import verifier_text
 
 HERE = Path(__file__).resolve().parent
@@ -432,12 +434,11 @@ def coordinator_rule_surfaces():
     """The four surfaces that must each carry the canonical rule exactly once."""
     assembled = run_assembler()
     assert assembled.returncode == 0, assembled.stderr
-    config = json.loads(CONFIG.read_text(encoding="utf-8"))
     return {
         "WORKFLOW.md": WORKFLOW.read_text(encoding="utf-8"),
         "overlay.md": OVERLAY.read_text(encoding="utf-8"),
         "assembled stdout": assembled.stdout,
-        "embedded prompt": config["agent"]["gentle-orchestrator"]["prompt"],
+        "embedded prompt": orchestrator_prompt(),
     }
 
 
@@ -836,7 +837,9 @@ class OrchestratorPromptSourceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertIn("{file:", result.stdout)
         self.assertIn("cannot replace this assembler", result.stdout)
-        self.assertIn("UNVERIFIED", result.stdout)
+        self.assertIn("2.2.5", result.stdout)
+        self.assertIn("empty prompt", result.stdout)
+        self.assertNotIn("UNVERIFIED", result.stdout)
 
     def test_assembled_prompt_states_finite_budget_and_first_pass_diagnostics(self):
         assembled = run_assembler()
@@ -865,8 +868,7 @@ class OrchestratorPromptSourceTests(unittest.TestCase):
     def test_embedded_prompt_matches_assembler_and_sha_constant(self):
         assembled = run_assembler()
         self.assertEqual(assembled.returncode, 0, assembled.stderr)
-        config = json.loads(CONFIG.read_text(encoding="utf-8"))
-        embedded = config["agent"]["gentle-orchestrator"]["prompt"]
+        embedded = orchestrator_prompt()
         digest = hashlib.sha256(assembled.stdout.encode("utf-8")).hexdigest()
         self.assertEqual(embedded, assembled.stdout, "embedded orchestrator prompt must equal assembler output")
         self.assertEqual(digest, CURRENT_PROMPT_SHA256, "test constant must match assembled prompt sha256")
@@ -883,6 +885,10 @@ class OrchestratorPromptSourceTests(unittest.TestCase):
             text=True,
         )
         baseline_prompt = json.loads(baseline.stdout)["agent"]["gentle-orchestrator"]["prompt"]
+        if baseline_prompt == INCLUDE:
+            baseline_prompt = subprocess.run(
+                ["git", "show", "HEAD:global-config/" + TARGET], check=True, capture_output=True, text=True,
+            ).stdout
         baseline_payload = baseline_prompt.encode("utf-8")
         print("assembled prompt: sha256=%s bytes=%d lines=%d instruction_line=%d; generated delta bytes=%+d lines=%+d" % (digest, len(payload), payload.count(bytes([10])), instruction_line, len(payload) - len(baseline_payload), payload.count(bytes([10])) - baseline_payload.count(bytes([10]))))
 
@@ -1029,7 +1035,7 @@ class Tier5RoleContractTests(unittest.TestCase):
     def prompts(self):
         assembled = run_assembler()
         self.assertEqual(assembled.returncode, 0, assembled.stderr)
-        embedded = json.loads(CONFIG.read_text(encoding="utf-8"))["agent"]["gentle-orchestrator"]["prompt"]
+        embedded = orchestrator_prompt()
         return (("assembled", assembled.stdout), ("embedded", embedded))
 
     def test_overlay_block_equals_the_role_file(self):
@@ -1098,7 +1104,7 @@ class ParallelWritersRuleTests(unittest.TestCase):
     def test_assembled_prompt_and_embedded_prompt_follow_the_overlay(self):
         assembled = run_assembler()
         self.assertEqual(assembled.returncode, 0, assembled.stderr)
-        embedded = json.loads(CONFIG.read_text(encoding="utf-8"))["agent"]["gentle-orchestrator"]["prompt"]
+        embedded = orchestrator_prompt()
         for text in (assembled.stdout, embedded):
             self.assertNotIn("do not run parallel writers unless isolated worktrees", text)
             for marker in PARALLEL_RULE_MARKERS:
@@ -1129,7 +1135,7 @@ class BackgroundDispatchRuleTests(unittest.TestCase):
     def test_assembled_prompt_and_embedded_prompt_follow_the_overlay(self):
         assembled = run_assembler()
         self.assertEqual(assembled.returncode, 0, assembled.stderr)
-        embedded = json.loads(CONFIG.read_text(encoding="utf-8"))["agent"]["gentle-orchestrator"]["prompt"]
+        embedded = orchestrator_prompt()
         for text in (assembled.stdout, embedded):
             for marker in BACKGROUND_RULE_MARKERS:
                 self.assertIn(marker, text)
@@ -1314,7 +1320,7 @@ class CorrectionCyclePromptSurfaces(unittest.TestCase):
         ):
             with self.subTest(surface=surface):
                 self.assertEqual(advisory_budget_errors(text), [])
-        embedded = json.loads(CONFIG.read_text(encoding="utf-8"))["agent"]["gentle-orchestrator"]["prompt"]
+        embedded = orchestrator_prompt()
         self.assertEqual(advisory_budget_errors(embedded), [])
 
     def test_mutations_remove_each_cycle_gate_family(self):
@@ -1351,7 +1357,7 @@ class OrcaReportPromptSurfaces(unittest.TestCase):
     def surfaces(self):
         result = run_assembler()
         self.assertEqual(result.returncode, 0, result.stderr)
-        embedded = json.loads(CONFIG.read_text(encoding="utf-8"))["agent"]["gentle-orchestrator"]["prompt"]
+        embedded = orchestrator_prompt()
         return (
             ("overlay.md", OVERLAY.read_text(encoding="utf-8")),
             ("assembled stdout", result.stdout),
@@ -1405,7 +1411,7 @@ class ReadOnlyEngramRuleTests(unittest.TestCase):
     def test_orchestrator_prompt_states_readonly_engram_and_untrusted_data_rule(self):
         assembled = run_assembler()
         self.assertEqual(assembled.returncode, 0, assembled.stderr)
-        embedded = json.loads(CONFIG.read_text(encoding="utf-8"))["agent"]["gentle-orchestrator"]["prompt"]
+        embedded = orchestrator_prompt()
         for surface, text in (
             ("overlay.md", OVERLAY.read_text(encoding="utf-8")),
             ("assembled stdout", assembled.stdout),
