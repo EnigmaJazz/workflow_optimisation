@@ -35,7 +35,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "db380759b3748627989dcd322d74e38bc73e46e15bbccd0a9200e20616b504d8"
+CURRENT_PROMPT_SHA256 = "edccb9d9d2f5f5b2b599bc4da21ed650e0b3ff65aef0e749ac313428f2deaa00"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -97,7 +97,7 @@ SIGNATURES = {
 
 ROLE_TIER5 = ROOT / "roles" / "tier-5.md"
 # Q90-D1 U2: the size of the prompt after two procedures moved to skills.
-PROMPT_CHARACTER_LIMIT = 64086
+PROMPT_CHARACTER_LIMIT = 55803
 
 FORBIDDEN_RESIDUE = (
     "mem_save",
@@ -384,9 +384,8 @@ def coordinator_rule_errors(text, surface):
     return ["duplicate coordinator-selection rule in %s (count=%d)" % (surface, count)]
 
 
-# Q182 U2: names the lean orchestrator prompt must not send work to. The native
-# review block keeps its unchanged "PM" wording (byte-identical by rule), so the
-# bare word "PM" is not scanned; `host_plan_write` keeps its permission text.
+# Q182 U2: names the lean orchestrator prompt must not send work to. The bare
+# word "PM" is not scanned; `host_plan_write` keeps its permission text.
 RETIRED_DISPATCH_RE = re.compile(
     r"pm-odd|pm-systematic|\bplanner\b|planner-evidence|advisor-|gentle-ai-verify(?!-lean)"
     r"|host_git_head|host_git_branch|host_task_mark|host_gate_verdict|pm-unit-brief"
@@ -879,7 +878,7 @@ class OrchestratorPromptSourceTests(unittest.TestCase):
             assembled_path.write_bytes(assembled.stdout.encode("utf-8"))
             payload = assembled_path.read_bytes()
         lines = payload.decode("utf-8").splitlines()
-        instruction_line = next(i for i, line in enumerate(lines, 1) if "Until the deterministic host tool for tracker-mirror write" in line)
+        instruction_line = next(i for i, line in enumerate(lines, 1) if "The Magic Context mirror (`ODD_TASKS" in line)
         baseline = subprocess.run(
             ["git", "show", "HEAD:global-config/opencode.json"],
             check=True,
@@ -905,15 +904,18 @@ class OrchestratorPromptSourceTests(unittest.TestCase):
         ):
             self.assertIn(needle, assembled.stdout)
         self.assertNotIn("The ORCHESTRATOR includes `tracker_sha256`", assembled.stdout)
-        self.assertIn("Hash-based `tracker_sha256` and `mirror_sha256` duties are SUSPENDED", assembled.stdout)
+        self.assertIn("supply `tracker_sha256` or `mirror_sha256`", assembled.stdout)
 
     def test_pm_brief_does_not_block_on_unimplemented_mirror_tool(self):
         assembled = run_assembler()
         self.assertEqual(assembled.returncode, 0, assembled.stderr)
-        self.assertIn("mirror readback is SUSPENDED", assembled.stdout)
+        self.assertIn("Mirror readback is SUSPENDED (ODD protocol).", assembled.stdout)
         self.assertIn("a missing mirror is NOT a blocker", assembled.stdout)
-        self.assertIn("Hash-based `tracker_sha256` and `mirror_sha256` duties are SUSPENDED", assembled.stdout)
-        self.assertIn("do not require or supply those values until that tool lands", assembled.stdout)
+        self.assertIn(
+            "is SUSPENDED until its deterministic host tool exists: do not write it, read it back, "
+            "or supply `tracker_sha256` or `mirror_sha256`",
+            assembled.stdout,
+        )
 
     def test_embedded_prompt_verifier_has_real_bidirectional_equality_control(self):
         verifier = verifier_text()

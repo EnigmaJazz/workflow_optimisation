@@ -2,9 +2,9 @@
 
 Scope: every sentence in the CURRENT prompt (`global-config/opencode.json` →
 `agent["gentle-orchestrator"].prompt`, sha256
-`db380759b3748627989dcd322d74e38bc73e46e15bbccd0a9200e20616b504d8`, 524 lines)
+`edccb9d9d2f5f5b2b599bc4da21ed650e0b3ff65aef0e749ac313428f2deaa00`, 524 lines)
 containing MUST, NEVER, ALWAYS (case-insensitive, word boundary) or "hard rule".
-88 candidate sentences: **53 kept, 10 split, 5 moved, 4 superseded-by-base, 16
+88 candidate sentences: **54 kept, 10 split, 5 moved, 3 superseded-by-base, 16
 removed-by-design; zero unclassified.**
 
 Rows 1-72 were extracted from the pre-T3a1 prompt (sha256
@@ -84,7 +84,7 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 31 | L134 | "Never translate or alter the machine answer tokens (granted, declined), commands, paths, or invocations." | removed-by-design | removed: SDD edit-authority consent relay retired with SDD (Q31); answer-token integrity is preserved by the base consent handoff |
 | 32 | L134 | "Never summarize, reshape, reorder, merge, or omit any part." | removed-by-design | removed: SDD edit-authority consent relay retired with SDD (Q31) |
 | 33 | L134 | "The human decides: never answer on the human's behalf and never run the grant unprompted." | removed-by-design | removed: SDD edit-authority consent relay retired with SDD (Q31); the lossless consent contract in base retains human-decides |
-| 34 | L143 | "When delegating, forward this contract to the executor so persona voice never becomes the artifact or public-comment default." | superseded-by-base | base:### Language Domain Contract |
+| 34 | L143 | "When delegating, forward this contract to the executor so persona voice never becomes the artifact or public-comment default." | kept | overlay:user:language-domain |
 | 35 | L147 | "Crossing a threshold selects delegated direct work; it never selects SDD, creates SDD state, or invokes an sdd-* phase." | kept | overlay:user:always-delegate |
 | 36 | L149 | "It MUST NOT mutate project state, run host or sandbox shell commands, run tests/builds/installers, or perform implementation inline." | kept | overlay:user:read-only-boundary |
 | 37 | L172 | "Execution rule: tests, builds, installs, shell commands, Git mutation, and other project execution are always delegated to an executor/worker." | kept | overlay:user:always-delegate-triggers |
@@ -103,7 +103,7 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 50 | L366 | "hybrid: persist both Magic Context and OpenSpec; both sides must read back successfully." | removed-by-design | removed: OpenSpec artifact-store modes retired (Q31) |
 | 51 | L405 | "Never shrink correct code merely to meet a size budget." | kept | overlay:user:secure-odd-protocol |
 | 52 | L431 | "ALL sub-agent launch prompts that involve reading, writing, or reviewing code MUST include pre-resolved skill paths from the skill registry." | kept | overlay:user:magic-context-skill-resolution |
-| 53 | L457 | "The orchestrator still passes task-specific artifact references and critical decisions explicitly; never assume a child inherited the parent's live conversation." | kept | overlay:user:magic-context-delegated-tasks |
+| 53 | L457 | "The orchestrator still passes task-specific artifact references and critical decisions explicitly; never assume a child inherited the parent's live conversation." | kept | overlay:user:magic-context |
 | 54 | L481 | "If research was selected, sdd-propose must not launch from partial/blocked evidence or unconfirmed product decisions." | removed-by-design | removed: SDD phases retired (Q31) |
 | 55 | L483 | "Each phase must retrieve the exact canonical record and read back its own persisted result before returning success." | removed-by-design | removed: SDD phases retired (Q31); the ODD tracker/mirror readback is retained in overlay:user:secure-odd-protocol |
 | 56 | L494 | "You MUST follow strict-tdd.md." | removed-by-design | removed: SDD apply/verify launch instruction retired (Q31); generic TDD forwarding retained in overlay:user:secure-odd-protocol |
@@ -167,6 +167,26 @@ One row for each moved, changed or removed sentence group. These rows update the
 | U2-19 | 660ffaaf | PM bullet: "Native review is separate from the PM post-code budget" | removed-by-design | removed: the PM seat is retired and overlay:user:verification-lifecycle holds "one scoped native correction plus a targeted native validator, then closure"; "native review state stays untouched" has no literal equivalent |
 | U2-20 | 660ffaaf | `ce:review` helper contract: identity, argv, stdin cap, timeouts, exit codes, slices, artifacts, approval gate, callers, unresolved requirements | moved | workflow-odd-secure/references/odd-and-review.md (already there, in its own words) |
 | U2-21 | 660ffaaf | `ce:review` launch of baseline and screened reviewers in one wave; validate raw results before persisting | split | short form: overlay:user:review-boundary; clause added to workflow-odd-secure/references/odd-and-review.md |
+
+## Q90-D1 U3: duplicate sections merged and wording shortened
+
+One row for each merged, shortened or removed sentence group. These rows update the destinations of rows 34, 52 and 53.
+
+| # | Source | Sentence group | Classification | Destination |
+|---|--------|----------------|----------------|-------------|
+| U3-1 | 74434245 | Intent-Driven Skill Discovery, Sub-Agent Launch Pattern, Skill Resolution Feedback, Sub-Agent Launch Deduplication | split | one section: overlay:user:magic-context-skill-resolution; the sentence about loading a skill that the registry suggests is verbatim; the four headings are removed |
+| U3-2 | 74434245 | Magic Context Contract, Key Learnings closing block, Sub-Agent Context Protocol, Delegated tasks read and write context | split | one section: overlay:user:magic-context; "When to read Engram" is verbatim; the four old headings are removed |
+| U3-3 | 74434245 | Delegated tasks: forward the exact test runner to each implementing delegate | kept | overlay:user:secure-odd-protocol |
+| U3-4 | 74434245 | ODD protocol: tracking threshold, test-first paragraph, boundary (2) | kept | overlay:user:secure-odd-protocol (shorter) |
+| U3-5 | 74434245 | Work-unit commit, receipt and delivery detail | moved | workflow-odd-secure/references/odd-and-review.md (already there) |
+| U3-6 | 74434245 | Mirror write, mirror readback and hash duties that wait for the deterministic host tool | split | overlay:user:secure-odd-protocol holds one suspension sentence; the future-tool restore duty is removed |
+| U3-7 | 74434245 | PM brief readback | kept | overlay:user:secure-odd-protocol (shorter); verifier anchors moved to literals of the new text |
+| U3-8 | 74434245 | Finite verification budget and Order | kept | overlay:user:verification-lifecycle |
+| U3-9 | 74434245 | Secure Project Registration | kept | overlay:user:project-registration (shorter); the source, review and verified-mirror route for tool edits is in workflow-route/references/session-decisions.md |
+| U3-10 | 74434245 | Language Domain Contract | kept | overlay:user:language-domain; the clause about a target context that clearly calls for another tone or regional variant is removed |
+| U3-11 | 74434245 | Allowed edit surfaces | kept | overlay:user:allowed-edit-surfaces (shorter) |
+| U3-12 | 74434245 | Frontend lane and premium escalation | kept | overlay:user:frontend-lane (shorter) |
+| U3-13 | 74434245 | Fixed Host Tools: ordinary host Bash ban, review Task names, lifecycle commands | split | overlay:user:host-tools-relay; overlay:user:read-only-boundary; overlay:user:review-boundary |
 
 ## Structural coupling note
 

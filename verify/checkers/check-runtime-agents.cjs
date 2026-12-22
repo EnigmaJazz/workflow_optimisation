@@ -2140,6 +2140,7 @@ else {
     "The subagent returns learnings as text; the orchestrator persists only the evidence-backed durable ones via `ctx_memory`",
     "Isolated evaluation actors (review lanes, refuters, validators, judges) remain memory-write denied",
     "### Secure Project Registration",
+    "do not write it, read it back, or supply `tracker_sha256` or `mirror_sha256`",
     "`host_register_project`",
     "only `gentle-orchestrator` receives `host_register_project: ask`",
     "Remote creation"
