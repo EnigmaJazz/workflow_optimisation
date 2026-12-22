@@ -27,7 +27,7 @@ CHECKER = REPO / "verify" / "checkers" / "check-runtime-agents.cjs"
 SURFACE_PATHS = ("global-config", "verify", "scripts/derive-v2-config.py")
 DECLARATION = "const RETIRED_AGENT_NAMES="
 # Vendored upstream gentle-ai text. overlay.md replaces the sections that name
-# agents, and the assembled prompt in opencode.json stays in the sweep.
+# agents, and the assembled prompt (assembled.md) stays in the sweep.
 VENDORED_UPSTREAM = (
     "global-config/prompts/gentle-orchestrator/base.md",
     "global-config/prompts/gentle-orchestrator/upstream/orchestrator.template.md",

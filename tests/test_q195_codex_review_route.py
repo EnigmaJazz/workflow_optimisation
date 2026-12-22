@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.orchestrator_prompt import orchestrator_prompt
 from tests.test_engram_verifier import make_debug_agent
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,10 +24,12 @@ FALLBACK = ROOT / "global-config" / "rate-limit-fallback.json"
 
 # Verbatim sentences each reader needs to follow the route without the others.
 ORDER = "The Tier 4 Codex diff review runs after the native review is approved, on the post-correction candidate"
+# Q90-D1 U3c: the prompt states the same order in its shorter Codex bullet.
+PROMPT_ORDER = "one `host_codex_review` call after the native review approves the post-correction candidate"
 CLAUSES = {
     "prompt": (
-        ORDER,
-        "calls `host_codex_review` one time",
+        PROMPT_ORDER,
+        "Follow the Tier 5 contract, step \"Send to Codex\"",
         "The receipt is not a verdict",
         "before the approved-review acknowledgement",
         "the exact commit pair that the native review approved",
@@ -74,7 +77,7 @@ def texts():
         "skill": "global-config/skills/workflow-odd-secure/SKILL.md",
     }
     found = {name: (ROOT / path).read_text(encoding="utf-8") for name, path in paths.items()}
-    found["prompt"] = load_config()["agent"][ORCHESTRATOR]["prompt"]
+    found["prompt"] = orchestrator_prompt()
     return {name: " ".join(text.split()) for name, text in found.items()}
 
 

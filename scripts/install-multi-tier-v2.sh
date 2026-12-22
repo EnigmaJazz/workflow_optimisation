@@ -22,8 +22,8 @@ for sha in ${REQUIRED_SANDBOX_COMMITS:-bc2716a}; do
   git -C "$SANDBOX" merge-base --is-ancestor "$sha" HEAD \
     || { echo "STOP: $SANDBOX does not contain sandbox commit $sha. Merge it there first (a restart alone would not load it)."; exit 1; }
 done
-grep -q "Run independent implementation units in parallel" "$WORKFLOW/global-config/opencode.json" \
-  || { echo "STOP: $WORKFLOW/global-config/opencode.json lacks the parallel-writers rule (wrong branch?)"; exit 1; }
+grep -q "Run independent implementation units in parallel" "$WORKFLOW/global-config/prompts/gentle-orchestrator/assembled.md" \
+  || { echo "STOP: $WORKFLOW/global-config/prompts/gentle-orchestrator/assembled.md lacks the parallel-writers rule (wrong branch?)"; exit 1; }
 [[ -z "$(git -C "$WORKFLOW" status --porcelain --untracked-files=no)" ]] \
   || { echo "STOP: $WORKFLOW has uncommitted tracked changes"; exit 1; }
 echo "ok: $SANDBOX contains the required commits; $WORKFLOW is clean"

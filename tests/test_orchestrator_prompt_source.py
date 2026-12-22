@@ -17,8 +17,10 @@ import tempfile
 import unittest
 from pathlib import Path
 try:
+    from tests.orchestrator_prompt import INCLUDE, TARGET, orchestrator_prompt
     from tests.verifier_source import verifier_text
 except ImportError:  # run as a script from tests/
+    from orchestrator_prompt import INCLUDE, TARGET, orchestrator_prompt
     from verifier_source import verifier_text
 
 HERE = Path(__file__).resolve().parent
@@ -33,7 +35,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "852eece82e728a7d4234be625cc5e624ea789136e1b57255c771b0d8c8907060"
+CURRENT_PROMPT_SHA256 = "bf42e1453156f31980b504a9ef53abf86b9adaf52b3f9b57627d544c8f777402"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -94,8 +96,8 @@ SIGNATURES = {
 }
 
 ROLE_TIER5 = ROOT / "roles" / "tier-5.md"
-# Q104 S7: the prompt before the role contract (72,403 characters) plus at most 5,000.
-PROMPT_CHARACTER_LIMIT = 72403 + 5000
+# Q90-D1 U2: the size of the prompt after two procedures moved to skills.
+PROMPT_CHARACTER_LIMIT = 47975
 
 FORBIDDEN_RESIDUE = (
     "mem_save",
@@ -125,9 +127,9 @@ ADVISORY_BUDGET_TERMS = (
     "zero `gentle-ai-verify-lean` Tasks",
     "one mandatory `gentle-ai-verify-lean` pass on the installed candidate",
     "never replaces `gentle-ai-verify-lean`",
-    "fresh Task session of that same writer role on the installed base",
+    "that same writer role in a fresh Task session on the installed base",
     "Tier 2 host suite",
-    "Tier 4 Codex",
+    "one `host_codex_review` call",
     "Generated inherits source",
     "never an extra cycle",
     "same-candidate",
@@ -171,11 +173,11 @@ ADVISORY_BUDGET_TERMS = (
     "Never dispatch an advice or planning seat for a unit.",
 )
 HOST_TOOL_PROMPT_FRAGMENTS = (
-    "may draft plan documents through the ask-gated `host_plan_write` fixed tool",
-    "plan documents only, never code or configuration",
-    "narrowly defined, pre-registered tests through the allow-gated `host_test_run` fixed tool",
-    "never arbitrary caller argv, pipes, redirects, or shell",
-    "a failed or unavailable test run is evidence, never permission to widen authority",
+    "Draft plan documents only through the ask-gated `host_plan_write`",
+    "`host_plan_write`; never code or configuration.",
+    "When it ships, it runs only narrowly defined, pre-registered tests",
+    "never arbitrary caller argv, pipes, redirects or shell",
+    "A failed or unavailable test run is evidence, never permission to widen authority",
     "`host_test_run` is not implemented in the current surface and remains inert until the host tool ships",
 )
 
@@ -189,6 +191,15 @@ CANONICAL_COORDINATOR_RULE = (
     "to that same writer, then dispatch `gentle-ai-verify-lean`; tiny fixes use the same writer, "
     "read-only requests start no writer, and no coordinator seat sits between the orchestrator "
     "and the writer, whatever the user asks."
+)
+# Q90-D1 U3c: the prompt surfaces carry a shorter rule; WORKFLOW.md keeps the sentence above.
+PROMPT_COORDINATOR_RULE = (
+    "Writer dispatch is direct: no coordinator seat sits between the orchestrator and the writer, "
+    "whatever the user asks. A tiny fix uses the same writer route, and a read-only request starts "
+    "no writer."
+)
+COORDINATOR_KEPT_CLAUSE = (
+    "no coordinator seat sits between the orchestrator and the writer, whatever the user asks"
 )
 # Q182: the retired Q98 PM-selection rule must stay absent from every surface.
 RETIRED_COORDINATOR_RULE_PREFIX = "Coordinator selection is automatic: dispatch substantial ODD units to `pm-odd`"
@@ -372,9 +383,13 @@ def host_tool_prompt_errors(text):
     ]
 
 
+def coordinator_rule(surface):
+    return CANONICAL_COORDINATOR_RULE if surface == "WORKFLOW.md" else PROMPT_COORDINATOR_RULE
+
+
 def coordinator_rule_errors(text, surface):
     """One shared exact-full-sentence checker; count 1 passes, 0 and 2+ fail."""
-    count = text.count(CANONICAL_COORDINATOR_RULE)
+    count = text.count(coordinator_rule(surface))
     if count == 1:
         return []
     if count == 0:
@@ -382,9 +397,8 @@ def coordinator_rule_errors(text, surface):
     return ["duplicate coordinator-selection rule in %s (count=%d)" % (surface, count)]
 
 
-# Q182 U2: names the lean orchestrator prompt must not send work to. The native
-# review block keeps its unchanged "PM" wording (byte-identical by rule), so the
-# bare word "PM" is not scanned; `host_plan_write` keeps its permission text.
+# Q182 U2: names the lean orchestrator prompt must not send work to. The bare
+# word "PM" is not scanned; `host_plan_write` keeps its permission text.
 RETIRED_DISPATCH_RE = re.compile(
     r"pm-odd|pm-systematic|\bplanner\b|planner-evidence|advisor-|gentle-ai-verify(?!-lean)"
     r"|host_git_head|host_git_branch|host_task_mark|host_gate_verdict|pm-unit-brief"
@@ -394,6 +408,8 @@ RETIRED_DISPATCH_RE = re.compile(
 ROUTE_SKILL_PATHS = tuple(
     sorted((ROOT / "global-config" / "skills" / "workflow-route").rglob("*.md"))
     + sorted((ROOT / "global-config" / "skills" / "workflow-odd-secure").rglob("*.md"))
+    + sorted((ROOT / "global-config" / "skills" / "orchestrator-defect-handoff").rglob("*.md"))
+    + sorted((ROOT / "global-config" / "skills" / "orchestrator-native-review").rglob("*.md"))
 )
 
 
@@ -432,12 +448,11 @@ def coordinator_rule_surfaces():
     """The four surfaces that must each carry the canonical rule exactly once."""
     assembled = run_assembler()
     assert assembled.returncode == 0, assembled.stderr
-    config = json.loads(CONFIG.read_text(encoding="utf-8"))
     return {
         "WORKFLOW.md": WORKFLOW.read_text(encoding="utf-8"),
         "overlay.md": OVERLAY.read_text(encoding="utf-8"),
         "assembled stdout": assembled.stdout,
-        "embedded prompt": config["agent"]["gentle-orchestrator"]["prompt"],
+        "embedded prompt": orchestrator_prompt(),
     }
 
 
@@ -561,14 +576,13 @@ class OrchestratorPromptSourceTests(unittest.TestCase):
         )
         self.assertEqual(scan_residue(result.stdout + "\nordinary clean text\n"), [])
 
-        self.assertEqual(
-            result.stdout.count("<!-- gentle-ai:opencode-desktop-delegation-progress -->"),
-            result.stdout.count("<!-- /gentle-ai:opencode-desktop-delegation-progress -->"),
-            "the desktop delegation-progress comment pair must stay balanced",
-        )
-        self.assertGreaterEqual(
-            result.stdout.count("<!-- gentle-ai:opencode-desktop-delegation-progress -->"), 1
-        )
+        # Q90-D1 U3 removes Delegation Visibility: the marker pair is in base.md and not in the output.
+        for marker in (
+            "<!-- gentle-ai:opencode-desktop-delegation-progress -->",
+            "<!-- /gentle-ai:opencode-desktop-delegation-progress -->",
+        ):
+            self.assertNotIn(marker, result.stdout)
+            self.assertIn(marker, BASE.read_text(encoding="utf-8"))
 
         for block_id, signature in SIGNATURES.items():
             self.assertIn(signature, result.stdout, "required overlay %s must land in the output" % block_id)
@@ -836,7 +850,9 @@ class OrchestratorPromptSourceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertIn("{file:", result.stdout)
         self.assertIn("cannot replace this assembler", result.stdout)
-        self.assertIn("UNVERIFIED", result.stdout)
+        self.assertIn("2.2.5", result.stdout)
+        self.assertIn("empty prompt", result.stdout)
+        self.assertNotIn("UNVERIFIED", result.stdout)
 
     def test_assembled_prompt_states_finite_budget_and_first_pass_diagnostics(self):
         assembled = run_assembler()
@@ -865,8 +881,7 @@ class OrchestratorPromptSourceTests(unittest.TestCase):
     def test_embedded_prompt_matches_assembler_and_sha_constant(self):
         assembled = run_assembler()
         self.assertEqual(assembled.returncode, 0, assembled.stderr)
-        config = json.loads(CONFIG.read_text(encoding="utf-8"))
-        embedded = config["agent"]["gentle-orchestrator"]["prompt"]
+        embedded = orchestrator_prompt()
         digest = hashlib.sha256(assembled.stdout.encode("utf-8")).hexdigest()
         self.assertEqual(embedded, assembled.stdout, "embedded orchestrator prompt must equal assembler output")
         self.assertEqual(digest, CURRENT_PROMPT_SHA256, "test constant must match assembled prompt sha256")
@@ -875,7 +890,7 @@ class OrchestratorPromptSourceTests(unittest.TestCase):
             assembled_path.write_bytes(assembled.stdout.encode("utf-8"))
             payload = assembled_path.read_bytes()
         lines = payload.decode("utf-8").splitlines()
-        instruction_line = next(i for i, line in enumerate(lines, 1) if "Until the deterministic host tool for tracker-mirror write" in line)
+        instruction_line = next(i for i, line in enumerate(lines, 1) if "The Magic Context mirror (`ODD_TASKS" in line)
         baseline = subprocess.run(
             ["git", "show", "HEAD:global-config/opencode.json"],
             check=True,
@@ -883,6 +898,10 @@ class OrchestratorPromptSourceTests(unittest.TestCase):
             text=True,
         )
         baseline_prompt = json.loads(baseline.stdout)["agent"]["gentle-orchestrator"]["prompt"]
+        if baseline_prompt == INCLUDE:
+            baseline_prompt = subprocess.run(
+                ["git", "show", "HEAD:global-config/" + TARGET], check=True, capture_output=True, text=True,
+            ).stdout
         baseline_payload = baseline_prompt.encode("utf-8")
         print("assembled prompt: sha256=%s bytes=%d lines=%d instruction_line=%d; generated delta bytes=%+d lines=%+d" % (digest, len(payload), payload.count(bytes([10])), instruction_line, len(payload) - len(baseline_payload), payload.count(bytes([10])) - baseline_payload.count(bytes([10]))))
 
@@ -897,15 +916,18 @@ class OrchestratorPromptSourceTests(unittest.TestCase):
         ):
             self.assertIn(needle, assembled.stdout)
         self.assertNotIn("The ORCHESTRATOR includes `tracker_sha256`", assembled.stdout)
-        self.assertIn("Hash-based `tracker_sha256` and `mirror_sha256` duties are SUSPENDED", assembled.stdout)
+        self.assertIn("supply `tracker_sha256` or `mirror_sha256`", assembled.stdout)
 
     def test_pm_brief_does_not_block_on_unimplemented_mirror_tool(self):
         assembled = run_assembler()
         self.assertEqual(assembled.returncode, 0, assembled.stderr)
-        self.assertIn("mirror readback is SUSPENDED", assembled.stdout)
+        self.assertIn("Mirror readback is SUSPENDED (ODD protocol).", assembled.stdout)
         self.assertIn("a missing mirror is NOT a blocker", assembled.stdout)
-        self.assertIn("Hash-based `tracker_sha256` and `mirror_sha256` duties are SUSPENDED", assembled.stdout)
-        self.assertIn("do not require or supply those values until that tool lands", assembled.stdout)
+        self.assertIn(
+            "is SUSPENDED until its deterministic host tool exists: do not write it, read it back, "
+            "or supply `tracker_sha256` or `mirror_sha256`",
+            assembled.stdout,
+        )
 
     def test_embedded_prompt_verifier_has_real_bidirectional_equality_control(self):
         verifier = verifier_text()
@@ -1029,7 +1051,7 @@ class Tier5RoleContractTests(unittest.TestCase):
     def prompts(self):
         assembled = run_assembler()
         self.assertEqual(assembled.returncode, 0, assembled.stderr)
-        embedded = json.loads(CONFIG.read_text(encoding="utf-8"))["agent"]["gentle-orchestrator"]["prompt"]
+        embedded = orchestrator_prompt()
         return (("assembled", assembled.stdout), ("embedded", embedded))
 
     def test_overlay_block_equals_the_role_file(self):
@@ -1059,8 +1081,8 @@ class Tier5RoleContractTests(unittest.TestCase):
         "delegation exceptions": ("project commands are executor work, except the fixed host tools below",
                                   "except the narrow"),
         "staged verification": ("On a staged phase, the verifier checks the unapplied stage result", None),
-        "review order": ("Native review follows where the route requires it, then Codex reviews the diff",
-                         "Codex reviews the diff. Native review follows"),
+        "review order": ("then the native review when it is due, then the Codex diff review",
+                         "then the Codex diff review, then the native review"),
         "D40 writer": ("If the brief carries a host-authored patch for a rejected stage, go to step 4 and start no other writer", None),
         "report without a dispatch": ("Without a dispatch preamble, the final message is the result report", None),
     }
@@ -1098,7 +1120,7 @@ class ParallelWritersRuleTests(unittest.TestCase):
     def test_assembled_prompt_and_embedded_prompt_follow_the_overlay(self):
         assembled = run_assembler()
         self.assertEqual(assembled.returncode, 0, assembled.stderr)
-        embedded = json.loads(CONFIG.read_text(encoding="utf-8"))["agent"]["gentle-orchestrator"]["prompt"]
+        embedded = orchestrator_prompt()
         for text in (assembled.stdout, embedded):
             self.assertNotIn("do not run parallel writers unless isolated worktrees", text)
             for marker in PARALLEL_RULE_MARKERS:
@@ -1129,7 +1151,7 @@ class BackgroundDispatchRuleTests(unittest.TestCase):
     def test_assembled_prompt_and_embedded_prompt_follow_the_overlay(self):
         assembled = run_assembler()
         self.assertEqual(assembled.returncode, 0, assembled.stderr)
-        embedded = json.loads(CONFIG.read_text(encoding="utf-8"))["agent"]["gentle-orchestrator"]["prompt"]
+        embedded = orchestrator_prompt()
         for text in (assembled.stdout, embedded):
             for marker in BACKGROUND_RULE_MARKERS:
                 self.assertIn(marker, text)
@@ -1143,6 +1165,10 @@ class BackgroundDispatchRuleTests(unittest.TestCase):
 class CoordinatorSelectionRuleTests(unittest.TestCase):
     """Q98: the canonical coordinator-selection rule on all four surfaces."""
 
+    def test_both_rules_keep_the_no_coordinator_seat_clause(self):
+        self.assertIn(COORDINATOR_KEPT_CLAUSE, CANONICAL_COORDINATOR_RULE)
+        self.assertIn(COORDINATOR_KEPT_CLAUSE, PROMPT_COORDINATOR_RULE)
+
     def test_canonical_rule_appears_exactly_once_on_all_four_surfaces(self):
         for surface, text in coordinator_rule_surfaces().items():
             with self.subTest(surface=surface):
@@ -1153,23 +1179,22 @@ class CoordinatorSelectionRuleTests(unittest.TestCase):
             if surface not in ("WORKFLOW.md", "overlay.md"):
                 continue
             with self.subTest(surface=surface):
-                matching = [line for line in text.split("\n") if CANONICAL_COORDINATOR_RULE in line]
+                rule = coordinator_rule(surface)
+                matching = [line for line in text.split("\n") if rule in line]
                 self.assertEqual(len(matching), 1, "rule must sit on exactly one physical line")
-                self.assertEqual(matching[0], CANONICAL_COORDINATOR_RULE,
+                self.assertEqual(matching[0], rule,
                                  "rule must be a standalone, unbulleted physical line")
 
     def test_missing_and_duplicate_rule_are_rejected_on_every_surface(self):
         for surface, text in coordinator_rule_surfaces().items():
             with self.subTest(surface=surface, mutation="missing"):
-                missing = text.replace(CANONICAL_COORDINATOR_RULE, "")
+                missing = text.replace(coordinator_rule(surface), "")
                 self.assertNotEqual(missing, text, "missing-rule mutation must change the input")
                 self.assertIn("missing coordinator-selection rule in " + surface,
                               coordinator_rule_errors(missing, surface))
             with self.subTest(surface=surface, mutation="duplicate"):
-                duplicate = text.replace(
-                    CANONICAL_COORDINATOR_RULE,
-                    CANONICAL_COORDINATOR_RULE + "\n" + CANONICAL_COORDINATOR_RULE,
-                )
+                rule = coordinator_rule(surface)
+                duplicate = text.replace(rule, rule + "\n" + rule)
                 self.assertNotEqual(duplicate, text, "duplicate-rule mutation must change the input")
                 errors = coordinator_rule_errors(duplicate, surface)
                 self.assertTrue(
@@ -1178,9 +1203,13 @@ class CoordinatorSelectionRuleTests(unittest.TestCase):
                 )
 
     def test_full_sentence_check_rejects_clause_corruption(self):
-        corrupted_phrase = "send every fix cycle to that same writer"
-        mutated_phrase = "send every fix cycle to a new writer"
         for surface, text in coordinator_rule_surfaces().items():
+            if surface == "WORKFLOW.md":
+                corrupted_phrase = "send every fix cycle to that same writer"
+                mutated_phrase = "send every fix cycle to a new writer"
+            else:
+                corrupted_phrase = "A tiny fix uses the same writer route"
+                mutated_phrase = "A tiny fix needs no writer"
             with self.subTest(surface=surface):
                 corrupted = text.replace(corrupted_phrase, mutated_phrase)
                 self.assertNotEqual(corrupted, text, "clause mutation must change the input")
@@ -1190,10 +1219,10 @@ class CoordinatorSelectionRuleTests(unittest.TestCase):
     def test_mutated_overlay_source_propagates_through_the_real_assembler(self):
         overlay_text = OVERLAY.read_text(encoding="utf-8")
         for label, mutated in (
-            ("missing", overlay_text.replace(CANONICAL_COORDINATOR_RULE, "")),
+            ("missing", overlay_text.replace(PROMPT_COORDINATOR_RULE, "")),
             ("duplicate", overlay_text.replace(
-                CANONICAL_COORDINATOR_RULE,
-                CANONICAL_COORDINATOR_RULE + "\n" + CANONICAL_COORDINATOR_RULE,
+                PROMPT_COORDINATOR_RULE,
+                PROMPT_COORDINATOR_RULE + "\n" + PROMPT_COORDINATOR_RULE,
             )),
         ):
             with self.subTest(mutation=label):
@@ -1314,7 +1343,7 @@ class CorrectionCyclePromptSurfaces(unittest.TestCase):
         ):
             with self.subTest(surface=surface):
                 self.assertEqual(advisory_budget_errors(text), [])
-        embedded = json.loads(CONFIG.read_text(encoding="utf-8"))["agent"]["gentle-orchestrator"]["prompt"]
+        embedded = orchestrator_prompt()
         self.assertEqual(advisory_budget_errors(embedded), [])
 
     def test_mutations_remove_each_cycle_gate_family(self):
@@ -1340,8 +1369,8 @@ class OrcaReportPromptSurfaces(unittest.TestCase):
     NEEDLES = (
         "host_orca_report",
         "`worker_done` exactly once",
-        "never invent or guess the identifiers",
-        "no Orca dispatch preamble",
+        "Never invent or guess the identifiers",
+        "Without an Orca dispatch preamble",
     )
     BULLET_START = "- When a turn starts from an Orca dispatch, report to the coordinator only through `host_orca_report`"
 
@@ -1351,7 +1380,7 @@ class OrcaReportPromptSurfaces(unittest.TestCase):
     def surfaces(self):
         result = run_assembler()
         self.assertEqual(result.returncode, 0, result.stderr)
-        embedded = json.loads(CONFIG.read_text(encoding="utf-8"))["agent"]["gentle-orchestrator"]["prompt"]
+        embedded = orchestrator_prompt()
         return (
             ("overlay.md", OVERLAY.read_text(encoding="utf-8")),
             ("assembled stdout", result.stdout),
@@ -1386,7 +1415,7 @@ READONLY_ENGRAM_RULE_NEEDLES = (
     "engram_mem_search",
     "engram_mem_get_observation",
     "engram_mem_context",
-    "passes the useful facts in sub-agent briefs",
+    "Pass the useful facts and artifact references in the brief",
 )
 
 
@@ -1405,7 +1434,7 @@ class ReadOnlyEngramRuleTests(unittest.TestCase):
     def test_orchestrator_prompt_states_readonly_engram_and_untrusted_data_rule(self):
         assembled = run_assembler()
         self.assertEqual(assembled.returncode, 0, assembled.stderr)
-        embedded = json.loads(CONFIG.read_text(encoding="utf-8"))["agent"]["gentle-orchestrator"]["prompt"]
+        embedded = orchestrator_prompt()
         for surface, text in (
             ("overlay.md", OVERLAY.read_text(encoding="utf-8")),
             ("assembled stdout", assembled.stdout),

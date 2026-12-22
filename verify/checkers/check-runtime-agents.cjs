@@ -339,9 +339,58 @@ function permissionActionForValue(debug, permission, value) {
   return action
 }
 
+// Q90-D1: the orchestrator prompt is an include. Replace it with the file text so
+// that every content check reads the prompt; a refused include leaves no text.
+const ORCHESTRATOR_PROMPT_INCLUDE="{file:./prompts/gentle-orchestrator/assembled.md}"
+function resolveOrchestratorPromptInclude(agents, configDir) {
+  const orchestrator=agents?.["gentle-orchestrator"]
+  if (!orchestrator) return []
+  const declared=orchestrator.prompt
+  orchestrator.prompt=""
+  if (declared!==ORCHESTRATOR_PROMPT_INCLUDE) return [`ORCHESTRATOR_PROMPT_INCLUDE_INVALID: prompt must be exactly ${ORCHESTRATOR_PROMPT_INCLUDE}`]
+  const target=path.join(configDir,"prompts/gentle-orchestrator/assembled.md")
+  let text
+  try { text=fs.readFileSync(target,"utf8") } catch (error) { return [`ORCHESTRATOR_PROMPT_FILE_MISSING: ${error.message}`] }
+  if (!text.trim()) return [`ORCHESTRATOR_PROMPT_FILE_EMPTY: ${target}`]
+  orchestrator.prompt=text
+  return []
+}
+
+// Q90-D1 U2: two event-only procedures live in skills. Wording that moved from
+// the prompt is required there, and a missing or empty skill fails.
+const ORCHESTRATOR_SKILL_REQUIRED={
+  "orchestrator-defect-handoff":[],
+  "orchestrator-native-review":[
+    "Native RAR owns verification applicability",
+    "--base-ref <last reviewed boundary> --committed-only --json",
+    "--agent opencode",
+    "candidate.consumed",
+    "next_transition.command",
+    "gentle-ai.review-integration.status/v8",
+    "provider_task.agent",
+    "grouped wave without waiting between launches",
+    "correction_context_budget_exceeded",
+    "lens_context_budget_exceeded",
+    "Map `provider_task.agent` to the relay lane (`review-<lens>` -> `asi-review-<lens>`, `review-refuter` -> `asi-review-refuter`, `review-validator` -> `asi-review-validator`) and copy `provider_task.prompt` unchanged",
+    "never grant review lanes to implementation workers or isolated reviewers"
+  ]
+}
+function orchestratorSkillFailures(skillsRoot) {
+  const found=[]
+  for (const [name,fragments] of Object.entries(ORCHESTRATOR_SKILL_REQUIRED)) {
+    const target=path.join(skillsRoot,name,"SKILL.md")
+    let text
+    try { text=fs.readFileSync(target,"utf8") } catch (error) { found.push(`ORCHESTRATOR_SKILL_MISSING: ${error.message}`); continue }
+    if (!text.trim()) { found.push(`ORCHESTRATOR_SKILL_EMPTY: ${target}`); continue }
+    for (const fragment of fragments) if (!text.includes(fragment)) found.push(`ORCHESTRATOR_SKILL_CONTRACT_MISSING: ${name}: ${JSON.stringify(fragment)}`)
+  }
+  return found
+}
+
 let systematic, deployed
 try { systematic=parseJsonc(systematicConfigPath); deployed=JSON.parse(fs.readFileSync(openCodeConfigPath,"utf8")) }
 catch (error) { console.error(`   !! ${error.message}`); process.exit(1) }
+for (const failure of resolveOrchestratorPromptInclude(deployed.agent,path.dirname(openCodeConfigPath))) fail(failure)
 const inventory=walkAgents(agentsRoot).sort((a,b)=>a.name.localeCompare(b.name))
 const byName=new Map(inventory.map((a)=>[a.name,a]))
 
@@ -1141,11 +1190,11 @@ function hostPlanWriteGrantSweepFailures(agents,allowedAgents) {
 }
 function hostToolPromptFailures(prompt) {
   const required=[
-    "may draft plan documents through the ask-gated `host_plan_write` fixed tool",
-    "plan documents only, never code or configuration",
-    "narrowly defined, pre-registered tests through the allow-gated `host_test_run` fixed tool",
-    "never arbitrary caller argv, pipes, redirects, or shell",
-    "a failed or unavailable test run is evidence, never permission to widen authority",
+    "Draft plan documents only through the ask-gated `host_plan_write`",
+    "`host_plan_write`; never code or configuration.",
+    "When it ships, it runs only narrowly defined, pre-registered tests",
+    "never arbitrary caller argv, pipes, redirects or shell",
+    "A failed or unavailable test run is evidence, never permission to widen authority",
     "`host_test_run` is not implemented in the current surface and remains inert until the host tool ships",
   ]
   return required.filter((fragment)=>!prompt.includes(fragment)).map((fragment)=>`HOST_TOOL_PROMPT_CLAUSE_MISSING: ${JSON.stringify(fragment)}`)
@@ -1986,6 +2035,9 @@ else {
       }
     }
   }
+  if (workspaceRootAvailable) {
+    for (const failure of orchestratorSkillFailures(path.join(workspaceRoot,"global-config/skills"))) fail(failure)
+  }
   const forbiddenPromptFragments=[
     "Implementation runs as **direct inline**",
     "Write one mechanical, already-understood file | ✅",
@@ -1998,7 +2050,9 @@ else {
   }
   if (!orchPrompt.includes("### Secure Read-only Orchestrator Boundary") ||
       !orchPrompt.includes("It has no native host Bash, native edit/write/apply-patch, sandbox shell, or sandbox mutation/lifecycle authority.") ||
-      !orchPrompt.includes("delegated to a sandbox writer/executor")) {
+      !orchPrompt.includes("project commands are executor work, except the fixed host tools below") ||
+      !orchPrompt.includes("Every file, artifact or code mutation and every project execution is delegated") ||
+      !orchPrompt.includes("Provider-issued CLI-shaped lifecycle commands do not grant shell authority. Run one only through the exact fixed tool that the provider returns or the specifically authorized delegated executor, never through a different tool or a shell substitute; otherwise STOP as blocked.")) {
     fail("ORCHESTRATOR_PROMPT_BOUNDARY_MISSING: dedicated prompt no longer encodes strict read-only/delegated execution")
   }
   const technicalLeadContractRequired=[
@@ -2043,33 +2097,21 @@ else {
     "gentle-ai review mode status",
     "deciding source",
     "#### Secure Native Review Boundary (MANDATORY)",
-    "Native RAR owns verification applicability",
-    "--base-ref <last reviewed boundary> --committed-only --json",
-    "--agent opencode",
-    "candidate.consumed",
     "review_due",
     "review_due_reason",
-    "next_transition.command",
-    "gentle-ai.review-integration.status/v8",
-    "provider_task.agent",
     "provider_task.prompt",
-    "grouped wave without waiting between launches",
-    "correction_context_budget_exceeded",
-    "lens_context_budget_exceeded",
-    "Map `provider_task.agent` to the relay lane (`review-<lens>` -> `asi-review-<lens>`, `review-refuter` -> `asi-review-refuter`, `review-validator` -> `asi-review-validator`) and copy `provider_task.prompt` unchanged",
     "two transports cannot own one Task",
-    "never grant review lanes to implementation workers or isolated reviewers",
     "asi-review-*",
     "#### Secure Advisory Lifecycle (MANDATORY)",
     "### Secure Fixed Host Tools and Review Relay",
     "### Secure Always-Delegate Rules (MANDATORY)",
     "the orchestrator coordinates; specialist agents execute",
     "PR creation, push, and merge require separate user intent",
-    "may draft plan documents through the ask-gated `host_plan_write` fixed tool",
-    "plan documents only, never code or configuration",
-    "narrowly defined, pre-registered tests through the allow-gated `host_test_run` fixed tool",
-    "never arbitrary caller argv, pipes, redirects, or shell",
-    "a failed or unavailable test run is evidence, never permission to widen authority",
+    "Draft plan documents only through the ask-gated `host_plan_write`",
+    "`host_plan_write`; never code or configuration.",
+    "When it ships, it runs only narrowly defined, pre-registered tests",
+    "never arbitrary caller argv, pipes, redirects or shell",
+    "A failed or unavailable test run is evidence, never permission to widen authority",
     "`host_test_run` is not implemented in the current surface and remains inert until the host tool ships"
   ]
   for (const fragment of v3Required) if (!orchPrompt.includes(fragment)) fail(`GENTLE_AI_V3_ORCHESTRATOR_CONTRACT_MISSING: ${JSON.stringify(fragment)}`)
@@ -2100,6 +2142,7 @@ else {
     "The subagent returns learnings as text; the orchestrator persists only the evidence-backed durable ones via `ctx_memory`",
     "Isolated evaluation actors (review lanes, refuters, validators, judges) remain memory-write denied",
     "### Secure Project Registration",
+    "do not write it, read it back, or supply `tracker_sha256` or `mirror_sha256`",
     "`host_register_project`",
     "only `gentle-orchestrator` receives `host_register_project: ask`",
     "Remote creation"

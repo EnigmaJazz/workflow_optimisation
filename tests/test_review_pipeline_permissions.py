@@ -11,6 +11,10 @@ try:
     from tests.verifier_source import verifier_text
 except ImportError:  # run as a script from tests/
     from verifier_source import verifier_text
+try:
+    from tests.orchestrator_prompt import load_resolved_config
+except ImportError:  # run as a script from tests/
+    from orchestrator_prompt import load_resolved_config
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,11 +60,11 @@ LEAF_DISPATCH_AGENTS = [
 HOST_TEST_RUN = "host_test_run"
 HOST_PLAN_WRITE = "host_plan_write"
 HOST_TOOL_PROMPT_FRAGMENTS = (
-    "may draft plan documents through the ask-gated `host_plan_write` fixed tool",
-    "plan documents only, never code or configuration",
-    "narrowly defined, pre-registered tests through the allow-gated `host_test_run` fixed tool",
-    "never arbitrary caller argv, pipes, redirects, or shell",
-    "a failed or unavailable test run is evidence, never permission to widen authority",
+    "Draft plan documents only through the ask-gated `host_plan_write`",
+    "`host_plan_write`; never code or configuration.",
+    "When it ships, it runs only narrowly defined, pre-registered tests",
+    "never arbitrary caller argv, pipes, redirects or shell",
+    "A failed or unavailable test run is evidence, never permission to widen authority",
     "`host_test_run` is not implemented in the current surface and remains inert until the host tool ships",
 )
 HOST_TOOL_FUNCTION_NAMES = (
@@ -485,7 +489,7 @@ def permission_failures(agents):
 class ReviewPipelinePermissionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        cls.config = load_resolved_config(CONFIG_PATH)
         cls.agents = cls.config["agent"]
         cls.verifier = verifier_text()
 
@@ -713,7 +717,7 @@ class HostFixedToolPermissionTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        cls.config = load_resolved_config(CONFIG_PATH)
         cls.agents = cls.config["agent"]
         cls.verifier = verifier_text()
         cls.prompt = cls.agents["gentle-orchestrator"]["prompt"]
@@ -910,7 +914,7 @@ class ReviewDispatchPermissionTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        cls.config = load_resolved_config(CONFIG_PATH)
         cls.agents = cls.config["agent"]
         cls.verifier = verifier_text()
 
@@ -1159,7 +1163,7 @@ class ReviewCaptureAllowPermissionTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        cls.config = load_resolved_config(CONFIG_PATH)
         cls.agents = cls.config["agent"]
         cls.global_permission = cls.config["permission"]
         cls.verifier = verifier_text()

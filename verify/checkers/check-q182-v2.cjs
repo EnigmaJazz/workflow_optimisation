@@ -69,10 +69,26 @@ function readDebug(name) {
   return parsed
 }
 
+// Q90-D1: the orchestrator prompt is an include, so the sweep also reads its file.
+// A prompt the sweep cannot read is an input error. An inline prompt stays
+// permitted here, because the config surface carries its text.
+const surfaces={config:JSON.stringify(config),fallback:fallbackText}
+const orchestrator=config.agent["gentle-orchestrator"]
+if (orchestrator) {
+  const prompt=orchestrator.prompt
+  if (typeof prompt!=="string" || !prompt.trim()) invalid("orchestrator prompt is missing or blank")
+  if (prompt.includes("{file:")) {
+    if (prompt!=="{file:./prompts/gentle-orchestrator/assembled.md}") invalid(`orchestrator prompt include is not the expected include: ${JSON.stringify(prompt.slice(0,120))}`)
+    const target="./prompts/gentle-orchestrator/assembled.md"
+    try { surfaces.prompt=fs.readFileSync(path.join(path.dirname(configPath),target),"utf8") } catch (error) { invalid(`orchestrator prompt include unreadable: ${error.message}`) }
+    if (!surfaces.prompt.trim()) invalid(`orchestrator prompt include is empty: ${target}`)
+  }
+}
+
 const failures=[
   ...policy.writerDispatcherFailures(config.agent),
   ...policy.primaryReviewFamilyFailures(config.agent,readDebug),
-  ...policy.retiredAgentPresentFailures(policy.RETIRED_AGENT_NAMES,{config:JSON.stringify(config),fallback:fallbackText}),
+  ...policy.retiredAgentPresentFailures(policy.RETIRED_AGENT_NAMES,surfaces),
 ]
 for (const failure of failures) console.error(`   !! ${failure}`)
 if (failures.length) process.exit(1)

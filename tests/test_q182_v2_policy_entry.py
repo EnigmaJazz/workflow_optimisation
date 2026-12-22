@@ -52,6 +52,7 @@ class V2PolicyEntry(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "opencode.json"
             path.write_text(json.dumps(config), encoding="utf-8")
+            shutil.copytree(CONFIG.parent / "prompts", Path(tmp) / "prompts")
             args = [self.runtime, str(ENTRY), str(path), str(FALLBACK), str(checker)]
             if debug_dir is not None:
                 args.append(str(debug_dir))

@@ -3,7 +3,9 @@
 
 Reads `global-config/prompts/gentle-orchestrator/base.md` (skipping its metadata
 header) plus `global-config/prompts/gentle-orchestrator/overlay.md` and writes the
-assembled prompt to stdout.
+assembled prompt to stdout. `--write` puts the same bytes in `assembled.md`
+beside this file, which `global-config/opencode.json` includes as the
+orchestrator prompt; `--check` exits 1 if that file is missing or different.
 
 Section semantics: a base section starts at a heading line (^#{1,6} + space) and
 runs to the next heading line of any level; trailing blank lines are excluded.
@@ -24,21 +26,20 @@ section's last line). When several `add` blocks share one anchor, each later bod
 is appended after the bodies already added at that anchor, so shared-anchor adds
 land in file order (deterministic).
 
-OpenCode `{file:./...}` substitution: literal prompt includes of that form are
-used live in this repository (five `{file:./prompts/...}` includes in
-`global-config/opencode.json` for frontend/vision agents), so the mechanism
-exists. It cannot replace this assembler: inclusion is positional and cannot
-express the overlay's replace/remove-of-base-section semantics, and it would
-move prompt content out of the string that verifier content assertions read.
-OpenCode V2 support for `{file:...}` includes is recorded as UNVERIFIED in
-`docs/TODO.md` (Q41 side-by-side V2 probe). Run with
-`--report-file-substitution` for this finding as reproducible output.
+OpenCode `{file:./...}` substitution: an include cannot replace this assembler,
+because inclusion is positional and cannot express the overlay's
+replace/remove-of-base-section semantics. It carries only the generated result.
+On OpenCode V2 2.2.5 (Q90-D1 U0) an include resolves exactly, with the final
+newline trimmed; a missing target gives an empty prompt with no warning. Run
+with `--report-file-substitution` for this finding as reproducible output.
 """
 
 import argparse
 import hashlib
+import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 # This script lives in global-config/prompts/gentle-orchestrator/, so the repo
@@ -46,6 +47,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent.parent.parent
 DEFAULT_BASE = REPO / "global-config" / "prompts" / "gentle-orchestrator" / "base.md"
 DEFAULT_OVERLAY = REPO / "global-config" / "prompts" / "gentle-orchestrator" / "overlay.md"
+DEFAULT_OUTPUT = REPO / "global-config" / "prompts" / "gentle-orchestrator" / "assembled.md"
 
 HEADING_RE = re.compile(r"^#{1,6} ")
 BEGIN_RE = re.compile(r"^<!-- SECURE:BEGIN (?P<attrs>.*) -->$")
@@ -288,13 +290,27 @@ def report_file_substitution():
     occurrences = config_path.read_text(encoding="utf-8").count("{file:")
     return (
         "file-substitution finding: OpenCode prompt includes of the form {file:./...} are used live "
-        "in this repository (%d occurrences in global-config/opencode.json, frontend/vision agent "
-        "prompts), so literal inclusion exists. It cannot replace this assembler: inclusion is "
-        "positional and cannot express the overlay's replace/remove-of-base-section semantics, and "
-        "it would move prompt content out of the string that verifier content assertions read. "
-        "OpenCode V2 support for {file:...} includes is recorded as UNVERIFIED in docs/TODO.md (Q41). "
+        "in this repository (%d occurrences in global-config/opencode.json), so literal inclusion "
+        "exists. It cannot replace this assembler: inclusion is positional and cannot express the "
+        "overlay's replace/remove-of-base-section semantics. The orchestrator prompt includes the "
+        "generated assembled.md. On OpenCode V2 2.2.5 an include resolves exactly, with the final "
+        "newline trimmed; a missing target gives an empty prompt with no warning, so the verifier "
+        "refuses a missing or empty file. "
         "Verdict: keep the rendered base + overlay + assembler pipeline." % occurrences
     )
+
+
+def write_atomic(path, data):
+    """Replace path in one step, so a failure never leaves a partial prompt."""
+    handle, scratch = tempfile.mkstemp(dir=str(path.parent), prefix=".assembled.", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+        os.chmod(scratch, 0o644)
+        os.replace(scratch, path)
+    finally:
+        if os.path.exists(scratch):
+            os.unlink(scratch)
 
 
 def main(argv=None):
@@ -308,6 +324,10 @@ def main(argv=None):
         action="store_true",
         help="print the {file:./...} substitution finding and exit",
     )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--write", action="store_true", help="write the assembled prompt to --output")
+    mode.add_argument("--check", action="store_true", help="exit 1 if --output is missing or different")
+    parser.add_argument("--output", default=str(DEFAULT_OUTPUT), help="path to assembled.md")
     args = parser.parse_args(argv)
     if args.report_file_substitution:
         print(report_file_substitution())
@@ -323,7 +343,20 @@ def main(argv=None):
         return 2
     if not assembled.endswith("\n"):
         assembled += "\n"
-    sys.stdout.write(assembled)
+    output = Path(args.output)
+    try:
+        if args.write:
+            write_atomic(output, assembled.encode("utf-8"))
+        elif args.check:
+            if not output.is_file() or output.read_bytes() != assembled.encode("utf-8"):
+                print("assemble-orchestrator-prompt: STALE: %s is missing or differs; run --write" % output,
+                      file=sys.stderr)
+                return 1
+        else:
+            sys.stdout.write(assembled)
+    except OSError as error:
+        print("assemble-orchestrator-prompt: FAILED: %s" % error, file=sys.stderr)
+        return 2
     return 0
 
 

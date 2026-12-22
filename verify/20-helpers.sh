@@ -34,6 +34,18 @@ except (OSError, ValueError, KeyError, TypeError) as error:
     print("ORCHESTRATOR_PROMPT_CONFIG_INVALID: " + str(error))
     raise SystemExit(2)
 assembled = result.stdout.decode("utf-8")
+target = "prompts/gentle-orchestrator/assembled.md"
+if embedded != "{file:./%s}" % target:
+    print("ORCHESTRATOR_PROMPT_INCLUDE_INVALID: prompt must be exactly {file:./%s}" % target)
+    raise SystemExit(5)
+prompt_path = config_path.parent / target
+if not prompt_path.is_file():
+    print("ORCHESTRATOR_PROMPT_FILE_MISSING: " + target)
+    raise SystemExit(5)
+embedded = prompt_path.read_bytes().decode("utf-8", errors="replace")
+if not embedded.strip():
+    print("ORCHESTRATOR_PROMPT_FILE_EMPTY: " + target)
+    raise SystemExit(5)
 def matches(prompt):
     return prompt == assembled
 if not matches(assembled):
@@ -44,13 +56,13 @@ if matches(mutated):
     print("ORCHESTRATOR_PROMPT_INEQUALITY_CONTROL_FAILED: mutated prompt matched")
     raise SystemExit(3)
 if not matches(embedded):
-    print("ORCHESTRATOR_PROMPT_ASSEMBLER_DRIFT: embedded prompt differs from assembler output")
+    print("ORCHESTRATOR_PROMPT_ASSEMBLER_DRIFT: assembled.md differs from assembler output; run the assembler with --write")
     raise SystemExit(5)
 PY
   2>&1)
   status=$?
   if [ "$status" -eq 0 ]; then
-    echo "   ok: embedded orchestrator prompt matches assembler output; equality controls pass"
+    echo "   ok: included orchestrator prompt matches assembler output; equality controls pass"
   else
     fail "$output"
   fi

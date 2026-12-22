@@ -170,9 +170,8 @@ class RealTables(unittest.TestCase):
         self.assertGreater(len(rows(token_body)), 50, "token table is unexpectedly small")
         self.assertEqual(validate_rows(token_body, manifest_ids), [])
 
-    def test_mirror_sha256_token_is_literal_and_non_vacuous(self):
+    def test_suspended_mirror_token_is_literal_and_non_vacuous(self):
         import subprocess
-        import tempfile
 
         token_body = table_body(self.text, "ANCHOR_TOKENS")
         self.assertIsNotNone(token_body, "ANCHOR_TOKENS table not found")
@@ -181,38 +180,58 @@ class RealTables(unittest.TestCase):
         row = next(
             line.strip()
             for line in token_text.splitlines()
-            if "mirror_sha256" in line
+            if "PM brief suspended mirror" in line
         )
-        with tempfile.TemporaryDirectory() as tmp:
-            marker = Path(tmp) / "command-substitution-ran"
-            script = f'''set -eu
+        script = f'''set -eu
 WORKSPACE={str(REPO)!r}
-marker={str(marker)!r}
-mirror_sha256() {{ printf invoked > "$marker"; }}
 ANCHOR_TOKENS=(
   {row}
 )
 IFS='~' read -r _ _ _ token_literal <<< "${{ANCHOR_TOKENS[0]}}"
-expected='`mirror_sha256` is optional and must be absent'
+expected='Mirror readback is SUSPENDED'
 [ "$token_literal" = "$expected" ] || {{ printf 'LITERAL_MISMATCH:%s\\n' "$token_literal"; exit 10; }}
 compare_token() {{ printf '%s\\n' "$1" | grep -Fq -- "$token_literal"; }}
 compare_token "$expected" || exit 11
-removed=${{expected//mirror_sha256/}}
+removed=${{expected//SUSPENDED/}}
 if compare_token "$removed"; then
   printf 'REMOVAL_NOT_DETECTED\\n'
   exit 12
 fi
-[ ! -e "$marker" ] || {{ printf 'COMMAND_SUBSTITUTION_OCCURRED\\n'; exit 13; }}
-printf 'LITERAL_PRESERVED; PRESENT=PASS; REMOVED=FAIL; COMMAND_SUBSTITUTION=NONE\\n'
+printf 'LITERAL_PRESERVED; PRESENT=PASS; REMOVED=FAIL\\n'
 '''
-            result = subprocess.run(
-                ["bash", "-c", script], cwd=REPO, capture_output=True, text=True
-            )
+        result = subprocess.run(
+            ["bash", "-c", script], cwd=REPO, capture_output=True, text=True
+        )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(
-            "LITERAL_PRESERVED; PRESENT=PASS; REMOVED=FAIL; COMMAND_SUBSTITUTION=NONE",
+            "LITERAL_PRESERVED; PRESENT=PASS; REMOVED=FAIL",
             result.stdout,
         )
+
+    def test_backtick_token_row_stays_literal_without_command_substitution(self):
+        import subprocess
+        import tempfile
+
+        token_body = table_body(self.text, "ANCHOR_TOKENS")
+        assert token_body is not None, "ANCHOR_TOKENS table not found"
+        row = next(line.strip() for line in token_body.splitlines() if "authored_changed_lines" in line)
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp) / "command-substitution-ran"
+            script = f'''set -eu
+WORKFLOW={str(REPO / "WORKFLOW.md")!r}
+marker={str(marker)!r}
+authored_changed_lines() {{ printf invoked > "$marker"; }}
+ANCHOR_TOKENS=(
+  {row}
+)
+IFS='~' read -r _ _ _ token_literal <<< "${{ANCHOR_TOKENS[0]}}"
+[ "$token_literal" = '`authored_changed_lines`' ] || {{ printf 'LITERAL_MISMATCH:%s\\n' "$token_literal"; exit 10; }}
+[ ! -e "$marker" ] || {{ printf 'COMMAND_SUBSTITUTION_OCCURRED\\n'; exit 13; }}
+: "`authored_changed_lines`"
+[ -e "$marker" ] || {{ printf 'CONTROL_CANNOT_DETECT\\n'; exit 14; }}
+'''
+            result = subprocess.run(["bash", "-c", script], cwd=REPO, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_every_manifest_anchor_is_unique(self):
         body = table_body(self.text, "ANCHOR_MANIFEST")

@@ -1,7 +1,7 @@
 """Contract validator for the Q108 W1 daily-review-consent rules.
 
 Four independent consumers carry the deployed consent contract: the generated
-gentle-orchestrator prompt in global-config/opencode.json and the three role
+gentle-orchestrator prompt that global-config/opencode.json includes and the three role
 contracts tier-1, tier-2 and tier-5. The retired pm-odd and pm-systematic agents
 do not exist on this lean base, so no PM prompt is a consumer.
 
@@ -22,6 +22,10 @@ import json
 import unittest
 from collections import namedtuple
 from pathlib import Path
+try:
+    from tests.orchestrator_prompt import load_resolved_config
+except ImportError:  # run as a script from tests/
+    from orchestrator_prompt import load_resolved_config
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "global-config" / "opencode.json"
@@ -111,7 +115,7 @@ class ValidationError(ValueError):
 
 
 def _load_config():
-    return json.loads(CONFIG.read_text(encoding="utf-8"))
+    return load_resolved_config(CONFIG)
 
 
 def _real_contents():
@@ -353,17 +357,26 @@ def consent_rdd_conflicts(text):
     return conflicts
 
 
+# Q90-D1 U2: the route details and the RDD-off paragraph live in the native
+# review skill, so the route detectors read the prompt and that skill together.
+NATIVE_REVIEW_SKILL = ROOT / "global-config" / "skills" / "orchestrator-native-review" / "SKILL.md"
+
+
+def _review_surface():
+    return _real_contents()["gentle-orchestrator"] + "\n" + NATIVE_REVIEW_SKILL.read_text(encoding="utf-8")
+
+
 class RouteSeparationConflictTests(unittest.TestCase):
     def test_real_prompt_separates_committed_and_staged_routes(self):
-        self.assertEqual(staged_route_conflicts(_real_contents()["gentle-orchestrator"]), [])
+        self.assertEqual(staged_route_conflicts(_review_surface()), [])
 
     def test_positive_control_blanket_denial_is_detected(self):
-        original = _real_contents()["gentle-orchestrator"]
+        original = _review_surface()
         text = original + "\n" + BLANKET_PRE_APPLY_DENIAL + "\n"
         self.assertTrue(staged_route_conflicts(text))
 
     def test_positive_control_missing_route_labels_is_detected(self):
-        original = _real_contents()["gentle-orchestrator"]
+        original = _review_surface()
         text = original
         for label in ROUTE_LABELS:
             text = text.replace(label, "")
@@ -372,10 +385,10 @@ class RouteSeparationConflictTests(unittest.TestCase):
         self.assertTrue(staged_route_conflicts(text))
 
     def test_real_prompt_excludes_consent_rdd_fallback_conflict(self):
-        self.assertEqual(consent_rdd_conflicts(_real_contents()["gentle-orchestrator"]), [])
+        self.assertEqual(consent_rdd_conflicts(_review_surface()), [])
 
     def test_positive_control_unqualified_refusal_clause_is_detected(self):
-        original = _real_contents()["gentle-orchestrator"]
+        original = _review_surface()
         text = original.replace(CONSENT_RDD_EXCLUSION, "START or STATUS refuses")
         self.assertTrue(CONSENT_RDD_EXCLUSION in original)
         self.assertTrue(consent_rdd_conflicts(text))

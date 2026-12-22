@@ -21,6 +21,11 @@ try:
 except ImportError:  # package-style `python3 -m unittest tests.test_tiny_fix_route`
     from tests.test_model_independence import model_family
 
+try:
+    from tests.orchestrator_prompt import orchestrator_prompt
+except ImportError:  # run as a script from tests/
+    from orchestrator_prompt import orchestrator_prompt
+
 ROOT = Path(__file__).resolve().parent.parent
 GUARD = ROOT / "global-config" / "plugins" / "systematic-routing-guard.ts"
 ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemble-orchestrator-prompt.py"
@@ -187,8 +192,7 @@ class TinyFixTripwireContract(unittest.TestCase):
 
     def test_prompt_assembler_test_constant_and_embedded_prompt_match(self):
         assembled = subprocess.run([sys.executable, str(ASSEMBLER)], check=True, capture_output=True).stdout
-        config = json.loads(CONFIG.read_text(encoding="utf-8"))
-        embedded = config["agent"]["gentle-orchestrator"]["prompt"].encode("utf-8")
+        embedded = orchestrator_prompt(CONFIG).encode("utf-8")
         source = PROMPT_TEST.read_text(encoding="utf-8")
         expected = re.search(r'CURRENT_PROMPT_SHA256 = "([0-9a-f]{64})"', source)
         self.assertIsNotNone(expected, "prompt source test hash constant is missing")
