@@ -40,7 +40,7 @@ Q-numbers are stable; `scripts/tracker_drift.py` reads this file too. Dated reas
   `hy4-flash` (140 sessions), the verifier `glm-5.3-flash` (46) and the orchestrator `deepseek-v4.1-flash` (38): three different families. The
   frontier seats outside review (`frontend-dev-premium`, its Astra variant, `jd-fix-agent`) had no use and cost nothing while idle.
 - **Faults found:** the proxy Go limits were from October; a different session fixed this (proxy PR 48, live 22/12/26 07:38 UTC). The proxy also
-  has no price for `hy4`, `minimax-m4` and `muse-ember-1.1`. Fix ready: proxy branch `feat/register-review-models`.
+  has no price for `hy4`, `minimax-m4` and `muse-ember-1.1`. Fixed: proxy PR 49, live 22/12/26 07:41 UTC.
 - **Earlier status:** PLANNED.
 - **Prerequisites:** the usage baseline from Q101 for the final numbers. The review can start from
   `docs/brainstorms/model-allocation-review-2026-10-28.md`.
