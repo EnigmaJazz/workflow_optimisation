@@ -44,6 +44,15 @@ Every source change needs the deploy step: `derive --apply`, then restart (`docs
 
 - **Status:** OPEN. Checked 22/12/26 in the sandbox `docs/TODO.md`: the install-vs-commit gap is complete (Tier 2 item 11). Three items are PLANNED there and wait for a design
   from this repository: router-ledger append (item 7), claim-retractions append (item 8), project-scoped signal (item 12).
+- **Design check 22/12/26: recommendation CLOSE all three; the owner decides.** Evidence:
+  - Item 7: `WORKFLOW.md` "Visible Evidence in Target Repos" already puts rows in the repository where the work is done, and the sandbox repository has its own
+    `ROUTER-LOG.md` (32 rows). A writer in the workflow repository adds its row in its own commit. The sandbox design also names an old path
+    (`workflow_optimisation/`, not `workflow_optimisation-main/`) and a row schema that is different from the actual 8 columns. A host append would leave
+    uncommitted changes in the checkout that V2 is derived from.
+  - Item 8: the workflow ledger had its last commit on 13/11/26, and the sandbox design has a different schema. There is no current demand.
+  - Item 12: its only consumer is the routing guard stage check, which only warns. The live guard log has 13,852 gate warnings in December (17 MB in total). Since
+    08/12, 88% of them come from child sessions (`gentle-ai-worker`, `general`, `gentle-ai-verify-lean`), which have no workflow key. The warnings do not
+    show faults, so a more exact signal has no value until that is corrected.
 - **Earlier status:** BLOCKED (external project).
 - **Prerequisites:** delivery of these entries in agent-sandbox-integration's TODO, by name:
   Tier 2 items 7–8 (ledger appends); the allowlisted append operation; the ledger move out of
@@ -200,7 +209,12 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q103. Full OpenCode model assignment review
 
-- **Status:** PLANNED. Needs owner model decisions. Reviewed 21/12/26 (git-checked).
+- **Status:** REVIEWED 22/12/26: recommendation CLOSE with no model change; the owner decides.
+- **Evidence 22/12/26 (V2 session database, last 21 days):** no session outside native review used Sol or Astra, so D7 is met in practice. The writers use
+  `hy4-flash` (140 sessions), the verifier `glm-5.3-flash` (46) and the orchestrator `deepseek-v4.1-flash` (38): three different families. The
+  frontier seats outside review (`frontend-dev-premium`, its Astra variant, `jd-fix-agent`) had no use and cost nothing while idle.
+- **Fault found and fixed, not deployed:** the proxy had no price for `hy4`, `minimax-m4` and `muse-ember-1.1`, and its Go limits were from October, because the Go docs
+  page has no price tables now (`glm-5.3`: stored 15 USD, actual 200 USD). Fix: proxy branch `feat/meter-review-models` `50723f5`, 340 tests pass.
 - **Earlier status:** PLANNED.
 - **Prerequisites:** the usage baseline from Q101 for the final numbers. The review can start from
   `docs/brainstorms/model-allocation-review-2026-10-28.md`.
