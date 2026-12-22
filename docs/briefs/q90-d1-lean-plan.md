@@ -1,4 +1,4 @@
-# Q90-D1 plan r1 (lean route): make the orchestrator prompt smaller
+# Q90-D1 plan r2 (lean route): make the orchestrator prompt smaller
 
 Date: 21/12/26. Author: Tier 2. Replaces the unit plan in `docs/specs/q90-d1-prompt-reduction.md` (22/11/26).
 The spec goal and its rule-preservation invariants stay in force where this plan does not change them.
@@ -89,8 +89,36 @@ Claude-direct window (until 25/12/26 12:00): a Sonnet implementer for each unit,
 unit (high effort, SECURITY section). Focused tests in each unit; one full suite on the final candidate. Merge all units
 together, so there is one deploy.
 
-## Open questions for the plan review
+## r2: changes from the Opus review (22/12/26, ACCEPT WITH CHANGES)
 
-1. Is a separate U1 worth its cost, or can U3 alone reach the goal with the inline prompt?
-2. Does a section in U2 need to stay in the prompt because its trigger can occur before a skill load is possible?
-3. Which U3 merge has the largest risk of a lost rule?
+These points override the text above. Tier 2 accepted all 12 changes.
+
+1. **`WORKFLOW.md` is never the only location of a rule.** The live orchestrator cannot read it: `nono why` gives
+   `path_not_granted` (Tier 2 check 22/12/26). Keep the operative rule in the prompt or in a skill. The read defect is Q199.
+2. **Skill stubs hold the safe default**, not only the pointer, and say "load it again after compaction". Do not write a
+   parameter name for the skill tool in a stub. Move only rare, event-driven procedures.
+3. **Delegated Verification Gate:** keep in the prompt the two brief inputs (`## Verification`, `## Known environmental
+   failures`), writer self-verification, the spot check, all `CONSENT_*` lines, and "normalise before the commit and before
+   START". Move only the detail. Correct `WORKFLOW.md:246`, which conflicts with the gate.
+4. **Defect Handoff:** keep the classification test, "another component produced the failure: no report, no handoff", and
+   the default "no GitHub operation, no decline invocation, preserve the state, stop". Move only the steps after consent.
+5. **Live check on V2:** `check-runtime-agents.cjs` does not run on V2 (`verify/59-section-8-9-config-runtime.sh:196`). Put
+   the check in the V2 branch of that file, with the prompt that `v2-agents-shim.cjs` resolves. Compare after `rstrip()`.
+6. **`resolve_file_refs`** in `derive-v2-config.py` refuses an empty include.
+7. **`scripts/install-multi-tier-v2.sh:25-26`** searches `assembled.md`, not `opencode.json`.
+8. **Size test:** change `PROMPT_CHARACTER_LIMIT`; do not add a second test.
+9. **Base sections** (Defect Handoff, Native Checking Contract, Delegation Visibility) change only through sha-bound blocks.
+10. **Contradictions:** remove Delegation Visibility (Owner Reporting forbids delegation notices). Keep the Advisory rule of one
+    `gentle-ai-verify-lean` pass for each unit that is not tiny or simple-docs; remove "stays on-demand only" from the gate.
+11. **Stale text:** the assembler docstring and `--report-file-substitution` (`UNVERIFIED`), and the comment in
+    `test_q182_no_retired_agents.py:28-34`. `check-q182-v2.cjs:93` must also search the resolved prompt.
+12. **New skills** get an entry in `verify/58-section-7-recipe.sh` and `ROUTE_SKILL_PATHS`. Do not copy the `ce:review` contract a
+    third time; point to `workflow-odd-secure/references/odd-and-review.md`.
+
+**Size:** "no lost rule" is the hard condition; 45,000 is the target. The estimate is 44,000 to 48,000. If U3 ends at 48,000 or
+less with a complete removal table, the limit is the actual size.
+
+**Order of U3:** skills, Magic Context, ODD, Advisory, short wording, then the delegation group alone with a
+sentence-by-sentence check.
+
+**U4** also repeats the U0 probe for an empty and a missing include on the installed V2 version.

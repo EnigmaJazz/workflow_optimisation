@@ -29,6 +29,7 @@ unverified" means the evidence is ambiguous; the line says what would confirm it
 (`roles/tier-2.md`); until 25/12/26 12:00 Claude does the work directly.
 
 1. **Q90-D1** make the orchestrator prompt smaller (next).
+- **Owner decision:** Q199 (read grant for `WORKFLOW.md`).
 2. **Q111** question channel and the background probe.
 3. **Q197** final Sonnet and Opus split (owner, due 25/12/26).
 - **First live use, with the owner or a master:** Q108 (staged START), Q195 (`host_codex_review`), Q102 R1 (Tier 1 check), Q185 (one STE master report).
@@ -299,6 +300,17 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Prerequisites:** Google API quota restored; AND a verified (not assumed) answer to how the `asi-review-*` lanes receive the immutable candidate tree, confirming a lens can be fed the frozen candidate context without file tools.
 - **Source:** owner direction, 2026-11-08.
 - **Description:** a no-tool lens would consume less quota; investigate that transport question first and do not assume the frozen candidate is reachable without tools; it must not displace the tool-bearing in-OpenCode lenses where file access is required.
+
+### Q199. The live OpenCode orchestrator cannot read `WORKFLOW.md` (22/12/26)
+
+- **Status:** OPEN, owner decision. Found by the Q90-D1 plan review; checked by Tier 2 22/12/26.
+- **Facts:** the prompt orders a read of `~/ai-workspace/workflow_optimisation-main/WORKFLOW.md` on each request.
+  `nono why --profile opencode-v2-secure` gives DENIED `path_not_granted`. The review found 20 of 20 such reads refused in the V2
+  database. The old checkout `~/ai-workspace/workflow_optimisation` (`bd26dc51`, 14/11/26) is granted, and some sessions read
+  its stale `WORKFLOW.md` instead. A read without a range also stops at 50 KB; the file has 100,973 bytes.
+- **Proposal:** a read-only grant for this one file in `nono/profile/opencode-v2-secure.json` (sandbox repository, S17).
+- **Threat model:** in scope: a master that follows a stale or absent recipe. Out of scope: secrets in that file (it has none by rule).
+- **Prerequisites:** owner decision on the grant.
 
 ### Q197. Claude 5.6 models in the Claude Code workflow (owner, 21/12/26)
 
