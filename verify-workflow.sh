@@ -118,7 +118,7 @@ VERIFY_MODULES=(
   "checkers/check-stage-review-v2.cjs b02baa701b3d7498d2d816cadf79f6b999c397422ac67b3c5a4a737f2e2a56a7"
   "checkers/check-systematic-resolution.cjs ec8997e05b9b5cc390529abc62bb7608e11cf8885155ef7ea0606ac47bd16499"
   "checkers/oc-probe.sh e5b2ba64cad39b90ef5702dfb00c527bd67a275799b9f5542c5c9f25af117301"
-  "checkers/routing-canonical.md b0054d8f867dea87d9688a6d2528a0e55e302609e74eddea6c6ce0dcd65dcef3"
+  "checkers/routing-canonical.md 7633b396a383b4809ec0b949b6fb4978a57b677b4edd3b1117dfebec1262696f"
   "checkers/sandbox-tool-decisions.py f41c7462f36aee16235fbb9d6d3921e77f669218aacfbf91948067941d180732"
   "checkers/v2-agents-shim.cjs 93e716e96f9cc7cdcfaa73ecf7e64bed42bbbab70a04240b6433108353cf11e6"
   "checkers/v2-codegraph-grant-check.py 48988a33851707194e483eddada5f4973cb2defee47a4fdce4346535c5f3a1f7"
