@@ -42,7 +42,8 @@ Every source change needs the deploy step: `derive --apply`, then restart (`docs
 
 ### Q13. Cross-project items (old item 8) — agent-sandbox-integration
 
-- **Status:** OPEN in the sandbox repo. The install-vs-commit gap is complete there; confirm the ledger items before you close this one. Reviewed 21/12/26 (git-checked).
+- **Status:** OPEN. Checked 22/12/26 in the sandbox `docs/TODO.md`: the install-vs-commit gap is complete (Tier 2 item 11). Three items are PLANNED there and wait for a design
+  from this repository: router-ledger append (item 7), claim-retractions append (item 8), project-scoped signal (item 12).
 - **Earlier status:** BLOCKED (external project).
 - **Prerequisites:** delivery of these entries in agent-sandbox-integration's TODO, by name:
   Tier 2 items 7–8 (ledger appends); the allowlisted append operation; the ledger move out of
@@ -331,6 +332,10 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Sonnet implementer (owner, 21/12/26):** until 25/12/26, use the `implementer` subagent on `claude-sonnet-5-6` for well-specified units, because the Claude quota goes down too fast. Applied by `changesets/claude-implementer-sonnet-5-6`. Opus 5.6 keeps the plan, the spec, high-risk logic and the check of the diff. A session started with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` puts all subagents on Opus; restart it.
 - **Haiku (owner, 21/12/26):** the watcher and read-only agents (`coordinator`, `Explore`, `search`, `grep`, `docs`) stay on `claude-haiku-5-5`, now and in the final split.
 - **Final split (likely, not locked):** revert the interim set; `model` = `claude-sonnet-5-6`; `advisorModel` = `claude-opus-5-6`; `implementer` = `claude-sonnet-5-6`; plan judge and focused advice stay on the `opus` alias (resolves to 5.6 in Claude Code 2.1.354). Decide then: the main agent effort (test `medium` and `high`).
+- **Final split PREPARED 22/12/26, not applied:** `changesets/claude-sonnet-5-6-final` (7 ops, on top of the two applied sets). It sets `model` to Sonnet 5.6,
+  removes `CLAUDE_CODE_SUBAGENT_MODEL` and puts the `review-*` agents back on `sonnet`. The other seats already have their final values. The live dry run is clean, and
+  apply and revert are exact on a copy. Apply it after the owner locks the split and the direct window ends (25/12/26 12:00):
+  `python3 scripts/changeset.py apply --set changesets/claude-sonnet-5-6-final --journal-root backups/changesets`.
 - **Not changed:** Antigravity pins (`scripts/dispatch-worker.sh`, `scripts/antigravity-tier3-hook.py`, `roles/tier-2.md`) stay on 5.5, because `agy models` lists no 5.6 model. OpenCode and Codex seats are not in scope.
 
 ### Q195. Native review and fixes first in OpenCode; the master sends to Codex itself (19/12/26)

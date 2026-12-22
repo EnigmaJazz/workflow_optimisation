@@ -1,0 +1,60 @@
+{
+  "schema": "workflow-changeset/v1",
+  "id": "claude-sonnet-5-6-final",
+  "description": "Q197 likely final split. Do not apply before the owner locks the split and the Claude-direct window ends (25/12/26 12:00 Europe/London). Sonnet 5.6 is the main agent and the review lens model; subagents without a pin inherit the main model. No change: advisorModel (Opus 5.6), implementer (Sonnet 5.6), the judge agents (opus alias), the watcher and read-only agents (Haiku 5.5), effortLevel (medium). Apply on top of claude-opus-5-6-interim and claude-implementer-sonnet-5-6; do not revert those sets first.",
+  "ops": [
+    {
+      "op": "json_set",
+      "file": "~/.claude/settings.json",
+      "path": "/model",
+      "expect_before": "claude-opus-5-6",
+      "value": "claude-sonnet-5-6"
+    },
+    {
+      "op": "json_delete",
+      "file": "~/.claude/settings.json",
+      "path": "/env/CLAUDE_CODE_SUBAGENT_MODEL",
+      "expect_before": "claude-opus-5-6"
+    },
+    {
+      "op": "block_replace",
+      "file": "~/.claude/agents/review-readability.md",
+      "begin": "description: R2 Readability reviewer — naming, complexity, intention, maintainability, review size, and context clarity.",
+      "end": "tools: []",
+      "expect_before": "model: opus\n",
+      "value": "model: sonnet\n"
+    },
+    {
+      "op": "block_replace",
+      "file": "~/.claude/agents/review-refuter.md",
+      "begin": "description: Detached read-only refuter for one transaction-wide batch of inferential severe findings.",
+      "end": "tools: []",
+      "expect_before": "model: opus\n",
+      "value": "model: sonnet\n"
+    },
+    {
+      "op": "block_replace",
+      "file": "~/.claude/agents/review-reliability.md",
+      "begin": "description: R3 Reliability reviewer — behavior-first tests, coverage value, edge cases, determinism, contracts, and regressions.",
+      "end": "tools: []",
+      "expect_before": "model: opus\n",
+      "value": "model: sonnet\n"
+    },
+    {
+      "op": "block_replace",
+      "file": "~/.claude/agents/review-resilience.md",
+      "begin": "description: R4 Resilience reviewer — fallbacks, retry/backoff, graceful degradation, observability, load, rollback, and SLO risks.",
+      "end": "tools: []",
+      "expect_before": "model: opus\n",
+      "value": "model: sonnet\n"
+    },
+    {
+      "op": "block_replace",
+      "file": "~/.claude/agents/review-risk.md",
+      "begin": "description: R1 Risk reviewer — security, privilege boundaries, data exposure, dependency risks, and merge-blocking vulnerabilities.",
+      "end": "tools: []",
+      "expect_before": "model: opus\n",
+      "value": "model: sonnet\n"
+    }
+  ]
+}
