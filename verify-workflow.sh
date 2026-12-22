@@ -112,7 +112,7 @@ VERIFY_MODULES=(
   "checkers/check-orchestrator-prompt-v2.py 8b8d1ff1af45f666d03a06b9043040cd19f9bbbb0d729d41f3e6c707034cd0cd"
   "checkers/check-parallel-dispatch.py d970c748791710131a667b6cc1cd08ea280494c021d9b2bde520b1620208447e"
   "checkers/check-prompt-references.py 42171a0e2859e216c85e3efdb30c3e8553838bf75074cad8ae9421d34f13dce1"
-  "checkers/check-q182-v2.cjs 549ff545dbf69f74530abde9e7aeafaa64dbc2207256004d7f50c39ed51eeb01"
+  "checkers/check-q182-v2.cjs 4ea1e98f2b2ee03570366665dcca27f749c8064de3c03487e8e93cddae45b07a"
   "checkers/check-runtime-agents.cjs 0f7eaf0238c1583ed748f3ab2873ce95de5dcc688cae7261a9dfd5eaed22a089"
   "checkers/check-stage-review-v2.cjs b02baa701b3d7498d2d816cadf79f6b999c397422ac67b3c5a4a737f2e2a56a7"
   "checkers/check-systematic-resolution.cjs ec8997e05b9b5cc390529abc62bb7608e11cf8885155ef7ea0606ac47bd16499"

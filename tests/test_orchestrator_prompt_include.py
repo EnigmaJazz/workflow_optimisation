@@ -212,13 +212,25 @@ class V2RuntimePromptTests(unittest.TestCase):
 class Q182V2IncludeSweepTests(unittest.TestCase):
     """check-q182-v2.cjs searches the included prompt for retired names."""
 
-    def run_entry(self, content):
+    KEEP = object()
+
+    def run_entry(self, content, prompt=KEEP, extra=None):
         runtime = shutil.which("node") or shutil.which("bun")
         if runtime is None:
             self.skipTest("no JavaScript runtime found (node or bun)")
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp) / "opencode.json"
             shutil.copy(CONFIG, config)
+            if prompt is not self.KEEP:
+                data = json.loads(config.read_text(encoding="utf-8"))
+                data["agent"]["gentle-orchestrator"].pop("prompt")
+                if prompt is not None:
+                    data["agent"]["gentle-orchestrator"]["prompt"] = prompt
+                config.write_text(json.dumps(data), encoding="utf-8")
+            for name, text in (extra or {}).items():
+                other = Path(tmp) / name
+                other.parent.mkdir(parents=True, exist_ok=True)
+                other.write_text(text, encoding="utf-8")
             if content is not None:
                 target = Path(tmp) / TARGET
                 target.parent.mkdir(parents=True)
@@ -236,6 +248,23 @@ class Q182V2IncludeSweepTests(unittest.TestCase):
         for content in (None, "\n"):
             with self.subTest(content=content):
                 result = self.run_entry(content)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("Q182_V2_INPUT_INVALID", result.stderr)
+
+    def test_positive_control_the_exact_include_is_swept_and_passes_when_clean(self):
+        result = self.run_entry("clean prompt\n", prompt=INCLUDE)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_a_prompt_the_sweep_cannot_read_is_an_input_error(self):
+        for label, prompt in (
+            ("trailing space", INCLUDE + " "),
+            ("leading space", " " + INCLUDE),
+            ("different target", "{file:./prompts/other.md}"),
+            ("blank", "  \n"),
+            ("missing", None),
+        ):
+            with self.subTest(label):
+                result = self.run_entry("dispatch `pm-odd`\n", prompt=prompt, extra={"prompts/other.md": "clean\n"})
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertIn("Q182_V2_INPUT_INVALID", result.stderr)
 
