@@ -164,7 +164,7 @@ import importlib.util, json, os, re, stat, subprocess, sys
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\Z")  # \Z, not $: a final newline is not part of an id
 # Per-mode model allowlists, first = default (the hook keeps the same table in MODEL_ALLOW; a test checks they agree).
 MODELS = {"draft": ("gemini-pro-orchestrator-neon", "claude-sonnet-5-5-high"),
-          "advise": ("claude-opus-5-5-high",),
+          "advise": ("claude-opus-5-5-high", "gemini-pro-orchestrator-neon"),
           "implement": ("gemini-pro-orchestrator-neon",)}
 TRACKER_HOOK = ("/home/james/orca/workspaces/workflow_optimisation/multi-tier-orchestration-spec/"
                 "scripts/antigravity-tier3-hook.py")

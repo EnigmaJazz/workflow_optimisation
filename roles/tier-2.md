@@ -52,6 +52,7 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    the Risk class, and the unit's `Threat model:` line (D41) in every Codex brief. The role contract (`roles/tier-5.md`, `roles/tier-4.md`) carries the procedure.
 4. **Review by risk.** A change that touches a security guard, a permission, a protected path or a contract
    others consume gets a Tier 4 (Codex) review against the spec, with a SECURITY section, before it is merged.
+   "Reviews on Antigravity Gemini (Q200)" says which reviews go to Gemini.
    For OpenCode work the master sends it (Q195): after the native review is approved, it calls
    `host_codex_review` one time. To let it do so, put the spec path and the Run id in the brief, and keep the
    master's dispatch open until the receipt arrives. The spec must hold exactly one `Threat model:` line.
@@ -361,6 +362,29 @@ owner's actual setup, not enterprise-grade adversaries. YAGNI applies to every p
   the host tests, the native review, and the owner and Tier 1 review when the staged work is applied.
   Keep plans short and at design level.
 - **Evidence gate stays with Tier 2.** The host suite and one RED per new row, run by Tier 2, prove the tests.
+
+## Reviews on Antigravity Gemini (Q200, owner 22/12/26)
+
+Gemini on Antigravity does part of the diff reviews, because Codex quota is less than the Claude output needs.
+This is an exception to the Claude-direct window: plans and code stay in Claude Code.
+
+| Level (table below) | Reviewer |
+|---|---|
+| low, medium | Gemini only. Codex is not used. |
+| high | Gemini first, with its recheck. After a Gemini PASS, one Codex round on the final candidate. |
+
+If Codex or Gemini is at its usage limit, use the other one for low and medium. High always gets the Codex round.
+The D43 budget applies to each reviewer: one review and one delta recheck. OpenCode work keeps `host_codex_review`.
+
+1. Make a review commit from the staged diff without a change to the branch:
+   `git commit-tree $(git write-tree) -p HEAD -m review`.
+2. Create the detached worktree `~/ai-workspace/worktrees/<repo>/tier3-advice-<name>` at that commit.
+3. Dispatch as in "Advice on Antigravity (Q189)", with `--base-commit <review commit>` and
+   `--model gemini-pro-orchestrator-neon`. Put the spec path, the `S#` list, the test evidence and the
+   `Threat model:` line in the brief.
+4. Check each finding against the code before a fix. After the verdict, release the worker and remove the worktree.
+
+Only one Antigravity worker runs at a time (one slot).
 
 ## Codex effort by security level (owner, 06/12/26)
 

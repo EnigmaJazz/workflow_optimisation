@@ -1,6 +1,6 @@
-version: 1
+version: 2
 
-# Tier 3: Antigravity Claude Opus, focused advice (Q189)
+# Tier 3: Antigravity, focused advice (Q189) and diff review (Q200)
 
 ## Purpose
 
@@ -22,6 +22,16 @@ This is read-only advice. The hook denies everything not listed here.
 - Use `invoke_subagent`. Do not use MCP tools or Engram (`mcp_*` is denied).
 - Start a loop, a second question or another session. One dispatch is one question.
 - Choose "Always Allow" at a prompt. A refusal is final: do not look for another way round it.
+
+## Diff review (Q200)
+
+If the brief asks for a diff review, the diff is the one commit at HEAD. Read it with
+`git --no-pager show --no-ext-diff --no-textconv HEAD`, then read the changed files and their callers.
+
+- Check each spec requirement that the brief names. Mark it MET or NOT MET, with `path:line`.
+- A blocker names a realistic scenario inside the `Threat model:` line that gives a wrong result, or a break
+  of the spec. Mark other findings `NON-BLOCKING`. Put findings outside the threat model under `OUT_OF_SCOPE`.
+- Write a SECURITY section, and end with one verdict: PASS or FLAWS_FOUND.
 
 ## Delivery
 
