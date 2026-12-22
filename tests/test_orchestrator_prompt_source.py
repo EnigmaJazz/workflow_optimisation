@@ -59,7 +59,7 @@ CURRENT_PROMPT_SHA256 = "bf42e1453156f31980b504a9ef53abf86b9adaf52b3f9b57627d544
 # Q178 Gate 14 added the two q178-relay-owner read denies to the top-level read map.
 # Q179 U1 added top-level "autoupdate": false and "automations": false.
 # Q179 U4a set the AFT source pin to 0.66.0 so every derived pin stays exact.
-NONPROMPT_CONFIG_SHA256 = "5c29a8be584ba6df55c16b6f3fd56d92d493852f2d97b3058cdaa62271ffb1c1"
+NONPROMPT_CONFIG_SHA256 = "c4a35ccfeefc5a96928c2b4609eaaad0abaed31ab12697fb7cf1d7a4be3aa988"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",
