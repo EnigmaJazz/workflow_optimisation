@@ -42,7 +42,7 @@ Every source change needs the deploy step: `derive --apply`, then restart (`docs
 
 ### Q23. Magic Context mirror flattens tracker newlines
 
-- **Status:** IN PROGRESS 22/12/26 (branch `docs/q23-mirror-text`, spec `61ad6a01`, dispatch `ctx_d1fb9c32abf6`). Finding: the mirror is already suspended, and Magic Context keeps a memory as one line (0 of 455 memories hold a line break). The fault left is text that still orders agents to write and read the mirror. The unit removes that text.
+- **Status:** DONE AND DEPLOYED 22/12/26 (main `bc8e8bf0`). The mirror was already suspended; the unit removed the text that still ordered agents to write and read it. Native review approved, Codex PASS after one fix (tracker readback). Open: three test advisories, spec `docs/specs/q23-detector-spec.md` on `test/q23-detector`, used as the first live staging chain.
 - **Earlier status:** PLANNED.
 - **Prerequisites:** none.
 - **Source:** `odd/tasks/routing-guard-keys.md` Debt.
