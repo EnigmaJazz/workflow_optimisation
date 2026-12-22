@@ -30,7 +30,7 @@ unverified" means the evidence is ambiguous; the line says what would confirm it
 
 1. **Q90-D1** make the orchestrator prompt smaller: LIVE 22/12/26; one live lean unit is open.
 - **Q199** read grant for `WORKFLOW.md`: LIVE 22/12/26; one live read by the orchestrator is open.
-2. **Q111** question channel and the background probe.
+2. **Q111** question channel: fix LIVE 22/12/26; the live question and the background probe are open.
 3. **Q197** final Sonnet and Opus split (owner, due 25/12/26).
 - **First live use, with the owner or a master:** Q108 (staged START), Q195 (`host_codex_review`), Q102 R1 (Tier 1 check), Q185 (one STE master report).
 - **Measure, then decide:** Q132 (Gemini lens).
@@ -228,8 +228,8 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 - **Status:** IN PROGRESS 22/12/26. Delivered: one master per repository, Run-bound dispatch, the report step (Q104) and background subagents in the prompt.
   - **Question channel:** `host_orca_report` `ask` (Q171) is the channel. It broke with Orca CLI 1.4.273: a new question returns at once
-    with a new receipt, and the broker reports `unconfirmed` (live capture 22/12/26). The fix is staged in the sandbox worktree `q111-ask-receipt`
-    (`fix/q111-ask-receipt`), at Codex review (`docs/briefs/q111-ask-receipt-review.md`). Then: owner commit, merge, broker restart.
+    with a new receipt, and the broker reports `unconfirmed` (live capture 22/12/26). The fix is LIVE (sandbox `38c35e67`, merge `f10848ea`, broker
+    restarted 07:09 UTC). Codex PASS (`docs/briefs/q111-ask-receipt-review.md`).
   - **Live trial (22/12/26, after 10:00 UTC):** the master asks, Tier 2 answers with `orca orchestration reply`, and the answer reaches the master;
     a second prompt gets an answer while a subagent runs.
 - **Earlier status:** PLANNED. **Prerequisites:** Q104 (role contracts wired). **Source:** owner, 2026-11-07.
