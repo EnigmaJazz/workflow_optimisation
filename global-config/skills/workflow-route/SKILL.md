@@ -5,7 +5,7 @@ description: Classify every request under the canonical WORKFLOW.md, select ODD 
 
 # Secure workflow route
 
-Load this skill via the native `skill({name:"workflow-route"})` tool at the start of every new user task. On a long-chat resume or after context compaction load it again before dispatch; re-read the current canonical `/home/james/ai-workspace/workflow_optimisation-main/WORKFLOW.md` when it changed, scope changed, or the prior route is uncertain. This user-owned recipe is the route authority. No skill grants tools or mutation permissions.
+Load this skill via the native `skill({name:"workflow-route"})` tool at the start of every new user task. On a long-chat resume or after context compaction load it again before dispatch; re-read the current canonical `/home/james/.local/share/opencode-v2/config/opencode/WORKFLOW.md` (deployed from the workflow repository) when it changed, scope changed, or the prior route is uncertain. This user-owned recipe is the route authority. No skill grants tools or mutation permissions.
 
 1. Check the secure project-registration gate before inspecting an unregistered root; use only the reviewed `host_register_project` control-plane operation when justified. For a read-only question without a project root, do not register a project.
    For project inspection, prefer available authorized `aft_outline`/`aft_zoom`, indexed `codegraph_codegraph_explore`, and structural `ast_grep_search`; read a known allowed file with a dedicated read tool. The built-in `grep` is allowed only for this orchestrator. A child uses prompt-free `sandbox_grep` only for a bounded exact literal, configuration, or prose query that the semantic/structural tools cannot answer. Never bypass protected-path rules or substitute shell search.

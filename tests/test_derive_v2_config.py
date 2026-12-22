@@ -836,6 +836,7 @@ class GentleAiSkills(unittest.TestCase):
         (self.src / "skills").mkdir(parents=True)
         (self.live / "skills").mkdir(parents=True)
         self.stage.mkdir()
+        (self.tmp / "WORKFLOW.md").write_text("recipe\n")
 
     def test_gentle_ai_skills_are_carried_from_the_live_v1_root(self):
         for name in self.m.GENTLE_AI_SKILLS:
@@ -921,6 +922,7 @@ class CliTree(unittest.TestCase):
         )
         for directory in (self.src / "skills", self.v1 / "skills", self.gentle):
             directory.mkdir(parents=True)
+        (self.tmp / "WORKFLOW.md").write_text("recipe\n")
         self.write_config({"plugin": [], "permission": {"tool_plain": "deny"}})
         self.m.HOME = self.tmp
         self.m.V1_ROOTS = (self.v1,)
@@ -1176,16 +1178,102 @@ class CheckerSurfacesKeptNote(unittest.TestCase):
         self.assertIn("note: kept skill chained-pr from the existing V2 root /x", r.stdout)
 
 
+class WorkflowCopy(CliTree):
+    """Q199: the V2 root carries a copy of the WORKFLOW.md beside the source directory."""
+
+    def setUp(self):
+        super().setUp()
+        self.stage_skills(self.src)
+        self.recipe = self.tmp / "WORKFLOW.md"
+        self.recipe.write_bytes(b"# recipe\n\x00 exact bytes\n")
+
+    def test_the_copy_is_present_and_equal(self):
+        rc, out = self.run_cli("--out", str(self.out))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.out / "WORKFLOW.md").read_bytes(), self.recipe.read_bytes())
+
+    def test_an_absent_or_non_regular_source_is_refused_and_nothing_is_written(self):
+        elsewhere = self.tmp / "elsewhere.md"
+        elsewhere.write_text("x")
+        for kind in ("absent", "directory", "symlink"):
+            with self.subTest(kind=kind):
+                if kind == "directory":
+                    self.recipe.mkdir()
+                else:
+                    self.recipe.unlink(missing_ok=True)
+                if kind == "symlink":
+                    self.recipe.symlink_to(elsewhere)
+                out_dir = self.tmp / f"out-{kind}"
+                rc, out = self.run_cli("--out", str(out_dir))
+                self.assertEqual(rc, 2, out)
+                self.assertIn("WORKFLOW.md", out)
+                self.assertIn("regular file", out)
+                self.assertFalse((out_dir / "opencode.json").exists())
+                if kind == "directory":
+                    self.recipe.rmdir()
+
+    def test_the_copy_comes_from_the_real_parent_of_the_source_directory(self):
+        # Codex review: `--source .` has no lexical parent, and a linked source directory sits beside a different recipe.
+        (self.tmp / "links").mkdir()
+        (self.tmp / "links" / "WORKFLOW.md").write_text("stale")
+        linked = self.tmp / "links" / "source"
+        linked.symlink_to(self.src, target_is_directory=True)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.src)
+        for label, source in (("dot", "."), ("link", linked)):
+            with self.subTest(label):
+                out_dir = self.tmp / f"out-{label}"
+                rc, out = run_cli(self.m, source, self.sandbox, "--out", str(out_dir))
+                self.assertEqual(rc, 0, out)
+                self.assertEqual((out_dir / "WORKFLOW.md").read_bytes(), self.recipe.read_bytes())
+
+    def test_the_reviewer_projection_has_no_copy(self):
+        src = reviewer_source(self.tmp / "reviewer-src")
+        (src.parent / "WORKFLOW.md").write_text("recipe")
+        out = self.tmp / "reviewer-out"
+        self.m.build_reviewer(src, out)
+        self.assertTrue((out / "opencode.json").is_file())
+        self.assertFalse((out / "WORKFLOW.md").exists())
+
+
+class WorkflowReadPath(unittest.TestCase):
+    """Q199 S2: deployed text orders the read of the deployed copy, never of the checkout file."""
+
+    OLD = "workflow_optimisation-main/WORKFLOW.md"
+    NEW = "/home/james/.local/share/opencode-v2/config/opencode/WORKFLOW.md"
+    NAMING = (
+        "global-config/AGENTS.md",
+        "global-config/prompts/gentle-orchestrator/overlay.md",
+        "global-config/prompts/gentle-orchestrator/assembled.md",
+        "global-config/skills/workflow-route/SKILL.md",
+        "verify/checkers/routing-canonical.md",
+    )
+
+    def test_no_deployed_text_names_the_old_path(self):
+        files = [p for p in (REPO / "global-config").rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+        files.append(REPO / "verify/checkers/routing-canonical.md")
+        offenders = [str(p.relative_to(REPO)) for p in files if self.OLD.encode() in p.read_bytes()]
+        self.assertEqual(offenders, [])
+
+    def test_the_read_instructions_name_the_copy_and_its_source(self):
+        for rel in self.NAMING:
+            with self.subTest(file=rel):
+                text = (REPO / rel).read_text(encoding="utf-8")
+                self.assertIn(self.NEW, text)
+                self.assertRegex(text[text.index(self.NEW):][:200], r"workflow repo")
+
+
 class Apply(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.src = self.tmp / "gc"
+        self.src = self.tmp / "repo" / "gc"
         (self.src / "plugins").mkdir(parents=True)
         (self.src / "opencode.json").write_text(json.dumps({"plugin": ["a@1.0.0"], "permission": {}, "agent": {}}))
         for name in ("work-unit-commits", "chained-pr"):
             skill = self.src / "skills" / name
             skill.mkdir(parents=True)
             (skill / "SKILL.md").write_text(name)
+        (self.src.parent / "WORKFLOW.md").write_text("recipe")
         (self.src / "cli.json").write_text('{"plugins": []}')
         for name in ("AGENTS.md", "systematic.jsonc", "rate-limit-fallback.json"):
             (self.src / name).write_text(name)
@@ -1234,7 +1322,7 @@ class Apply(unittest.TestCase):
         self.assertIn("refused", r.stderr)
         self.assertEqual([p for p in outside.rglob("*") if p.is_file()], [])  # nothing written through the link
         self.assertFalse(self.target.exists())  # and the primary tree was never published either
-        published = [p for p in self.tmp.rglob("*") if p.is_file() and self.src not in p.parents]
+        published = [p for p in self.tmp.rglob("*") if p.is_file() and self.src.parent not in p.parents]
         self.assertEqual(published, [])  # no partial tree anywhere else in the run's roots
 
     def test_apply_refuses_a_v1_root(self):
@@ -1893,6 +1981,7 @@ class MainModeDescriptorPublish(unittest.TestCase):
         "skills/chained-pr/SKILL.md": (0o644, "327ebb7eedb7eff4d29972da8c0eb93ca6a237002e7258530e26d46fc897da22"),
         "skills/work-unit-commits/SKILL.md": (0o644, "f666fd7c765a56f139fefd64efcaa94974c6a48c345b896029891d61d7a02e20"),
         "systematic.jsonc": (0o644, "032e6c097cd7333adbe1decd6928eb36ad540d94d9e7ce698c799dbaf27b6076"),
+        "WORKFLOW.md": (0o644, "c0b39da76abd2446022a9e41fa89e8e2eb3ecfb37d962befea1fea988c7b8461"),
     }
     T10_DIRS = {"skills": 0o755, "skills/chained-pr": 0o755, "skills/work-unit-commits": 0o755}
     T10_HOME_FILES = {".config/opencode/systematic.jsonc":
@@ -4120,6 +4209,7 @@ def main_source(root):
     """A tempfile canonical config small enough for a whole main-mode derive (and a reviewer derive)."""
     src = Path(root) / "gc"
     (src / "skills").mkdir(parents=True)
+    (src.parent / "WORKFLOW.md").write_text("recipe\n")
     (src / "opencode.json").write_text(json.dumps({"plugin": ["a@1.0.0"], "permission": {}, "agent": {}}))
     for name in ("work-unit-commits", "chained-pr"):
         skill = src / "skills" / name
@@ -4395,6 +4485,7 @@ class FileAccessInventory(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         src = tmp / "gc"
         shutil.copytree(REPO / "global-config", src)
+        (tmp / "WORKFLOW.md").write_text("recipe\n")
         cls.canonical = json.loads((src / "opencode.json").read_text())
         cls.canonical["plugin"] = ["@fro.bot/systematic@3.31.4"]
         (src / "opencode.json").write_text(json.dumps(cls.canonical))
@@ -4473,6 +4564,7 @@ class MainProjectionOnCanonical(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         src = tmp / "gc"
         shutil.copytree(REPO / "global-config", src)  # same agents/permissions as canonical
+        (tmp / "WORKFLOW.md").write_text("recipe\n")
         config = json.loads((src / "opencode.json").read_text())
         config["plugin"] = ["@fro.bot/systematic@3.31.4"]  # the fork/vendor path is not under test here
         (src / "opencode.json").write_text(json.dumps(config))
@@ -5683,6 +5775,7 @@ class EngramReadOnlyConfig(unittest.TestCase):
         with tempfile.TemporaryDirectory() as src_tmp:
             mutated_src = Path(src_tmp) / "global-config"
             shutil.copytree(REPO / "global-config", mutated_src)
+            (mutated_src.parent / "WORKFLOW.md").write_text("recipe\n")
             cfg_path = mutated_src / "opencode.json"
             data = json.loads(cfg_path.read_text(encoding="utf-8"))
             explore_perm = data["agent"]["explore"]["permission"]
