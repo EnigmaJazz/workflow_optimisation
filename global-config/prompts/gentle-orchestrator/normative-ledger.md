@@ -2,9 +2,9 @@
 
 Scope: every sentence in the CURRENT prompt (`global-config/opencode.json` →
 `agent["gentle-orchestrator"].prompt`, sha256
-`25482baf263b0e45c1130fabe674506d1014ee90e95de5b7a9bb5d91f81069b7`, 524 lines)
+`db380759b3748627989dcd322d74e38bc73e46e15bbccd0a9200e20616b504d8`, 524 lines)
 containing MUST, NEVER, ALWAYS (case-insensitive, word boundary) or "hard rule".
-88 candidate sentences: **51 kept, 10 split, 5 moved, 6 superseded-by-base, 16
+88 candidate sentences: **53 kept, 10 split, 5 moved, 4 superseded-by-base, 16
 removed-by-design; zero unclassified.**
 
 Rows 1-72 were extracted from the pre-T3a1 prompt (sha256
@@ -75,8 +75,8 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 22 | L97 | "Never summarize, abbreviate, reorder, relabel, merge, or omit choices." | superseded-by-base | base:### Lossless Blocking Prompts (MANDATORY) |
 | 23 | L97 | "Never silently split an atomic business choice across multiple interactions." | superseded-by-base | base:### Lossless Blocking Prompts (MANDATORY) |
 | 24 | L99 | "Native-tool-only wording elsewhere never disables this fallback." | superseded-by-base | base:### Lossless Blocking Prompts (MANDATORY) |
-| 25 | L106 | "A Gentle AI workflow merely hosting a failure is not enough: a failure produced by the client runtime belongs to that runtime." | superseded-by-base | base:#### Gentle AI Provider Defect Handoff (MANDATORY) |
-| 26 | L108 | "When it is ours, never offer to switch to, inspect, modify, or directly repair the Gentle AI repository from that workflow." | superseded-by-base | base:#### Gentle AI Provider Defect Handoff (MANDATORY) |
+| 25 | L106 | "A Gentle AI workflow merely hosting a failure is not enough: a failure produced by the client runtime belongs to that runtime." | kept | overlay:user:defect-handoff-skill |
+| 26 | L108 | "When it is ours, never offer to switch to, inspect, modify, or directly repair the Gentle AI repository from that workflow." | kept | overlay:user:defect-handoff-skill |
 | 27 | L118 | "Never reopen automatically." | moved | skill:orchestrator-defect-handoff |
 | 28 | L120 | "Never infer creation from output text alone." | moved | skill:orchestrator-defect-handoff |
 | 29 | L124 | "Never synthesize the decline command, target, token, or consumer continuation from prose." | split | overlay:user:defect-handoff-skill; skill:orchestrator-defect-handoff |
@@ -154,7 +154,7 @@ One row for each moved, changed or removed sentence group. These rows update the
 | U2-6 | 660ffaaf | Gate: "RDD on" bullet; "A separate verifier stays on-demand only" now says "An additional verifier"; a new paragraph before the two bullets says that the task-type budget decides the lean pass | split | writer foreground report: overlay:user:verification-gate-consent; budget paragraph and bullet: skill:orchestrator-native-review |
 | U2-7 | 660ffaaf | Gate: "RDD off or unknown" tier table; "structural readback only" now means no verifier in addition to the task-type budget | moved | skill:orchestrator-native-review (bullet verbatim, after the budget paragraph) |
 | U2-8 | 660ffaaf | Gate: parent spot check, `## Verification` brief inputs, exploration delegation | kept | overlay:user:verification-gate-consent (verbatim) |
-| U2-9 | 660ffaaf | Checking contract: the two normalization bullets | split | short form: overlay:user:verification-gate-consent; verbatim: skill:orchestrator-native-review |
+| U2-9 | 660ffaaf | Checking contract: the two normalization bullets | split | short form, now also before functional verification and with the provider-returned operations after START: overlay:user:verification-gate-consent; verbatim: skill:orchestrator-native-review |
 | U2-10 | 660ffaaf | Checking contract: Native RAR owns applicability, risk, lens plan and receipt; never select lenses or author PASS | split | short form: overlay:user:review-boundary; verbatim: skill:orchestrator-native-review |
 | U2-11 | 660ffaaf | Checking contract: passive readback, unavailable verifier, one quick check, one correction, delivery gates unmanaged | moved | skill:orchestrator-native-review (verbatim) |
 | U2-12 | 660ffaaf | Heading `#### Native Checking Contract` | removed-by-design | removed: its bullets moved to skill:orchestrator-native-review |

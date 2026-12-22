@@ -179,7 +179,7 @@ Two inputs decide the verification of a delegated writer's work: the RDD state (
 - The writer receives `## Verification` naming the exact commands to run, and may receive `## Known environmental failures` naming exact test names or command lines already failing on the base as evidence; any other failing required command still forces `partial`.
 - Exploration stays a separate delegation only when the parent needs the map to decide or route; reading that prepares a write belongs to the writer doing that write.
 - Every writer runs the `## Verification` commands in the foreground and reports `<command>: <observed result>`.
-- Run every source-mutating normalizer before the commit and before review START. After START, only check-only commands may run.
+- Run every source-mutating normalizer before functional verification, before the commit and before review START. After START, run only check-only commands and the operations that the provider returns or authorizes, such as the one scoped native correction and the acknowledgement.
 
 #### Secure Advisory Lifecycle (MANDATORY)
 

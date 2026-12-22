@@ -58,7 +58,7 @@ GATE_CONSENT = ("- On any `CONSENT_*` refusal, stop and report to Tier 2; do not
 GATE_KEPT = ("- The parent spot check", "- The writer receives `## Verification`",
              "- Exploration stays a separate delegation")
 GATE_TAIL = """- Every writer runs the `## Verification` commands in the foreground and reports `<command>: <observed result>`.
-- Run every source-mutating normalizer before the commit and before review START. After START, only check-only commands may run."""
+- Run every source-mutating normalizer before functional verification, before the commit and before review START. After START, run only check-only commands and the operations that the provider returns or authorizes, such as the one scoped native correction and the acknowledgement."""
 
 REVIEW_POINTER = ("Before `gentle-ai review assess`, review START, a lens dispatch, or a native correction, load "
                   "the skill `orchestrator-native-review` and follow it. Load it again after compaction. If it "
