@@ -29,7 +29,7 @@ unverified" means the evidence is ambiguous; the line says what would confirm it
 (`roles/tier-2.md`); until 03/01/27 12:00 Claude does the work directly (owner, 22/12/26).
 
 1. **Q90-D1** make the orchestrator prompt smaller: LIVE 22/12/26; one live lean unit is open.
-- **Q199** read grant for `WORKFLOW.md`: LIVE 22/12/26; one live read by the orchestrator is open.
+- **Q199** read grant for `WORKFLOW.md`: LIVE 22/12/26; live read FAILED 22/12/26 (the `read` tool opens the parent directory); fix spec `docs/briefs/q199-workflow-copy-spec.md`.
 2. **Q111** question channel: fix LIVE 22/12/26; the live question and the background probe are open.
 3. **Q197** final Sonnet and Opus split: approved; apply on 03/01/27 at 12:00, or earlier if the usage check warns.
 - **First live use, with the owner or a master:** Q108 (staged START), Q195 (`host_codex_review`), Q102 R1 (Tier 1 check), Q185 (one STE master report).
@@ -287,7 +287,8 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   `q199-workflow-read` (`fix/q199-workflow-read`). Codex: S1-S3 MET; S4 asked for the reviewer tests. Result at umask 0002 and
   0022: 1,605 reviewer tests pass on port 4292; the other 117 files give 2,335 pass and 15 fail in the `/tmp` copy, and the
   files with those 15 pass in the worktree. LIVE: sandbox `4aa53053`, V2 restarted 22/12/26 06:14:56 UTC; `nono why` gives read ALLOWED, write and
-  `README.md` DENIED. Open: one live read by the orchestrator.
+  `README.md` DENIED. The live read FAILED 22/12/26: the `read` tool opens the parent directory first, and that is not granted.
+  Next: `docs/briefs/q199-workflow-copy-spec.md` (derive puts a copy in the V2 config root).
 - **Limit:** the grant stops when a merge replaces the file, until V2 restarts (checked with a `nono run` probe).
 - **Facts:** the prompt orders a read of `~/ai-workspace/workflow_optimisation-main/WORKFLOW.md` on each request.
   `nono why --profile opencode-v2-secure` gives DENIED `path_not_granted`. The review found 20 of 20 such reads refused in the V2
