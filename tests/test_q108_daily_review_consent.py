@@ -357,17 +357,26 @@ def consent_rdd_conflicts(text):
     return conflicts
 
 
+# Q90-D1 U2: the route details and the RDD-off paragraph live in the native
+# review skill, so the route detectors read the prompt and that skill together.
+NATIVE_REVIEW_SKILL = ROOT / "global-config" / "skills" / "orchestrator-native-review" / "SKILL.md"
+
+
+def _review_surface():
+    return _real_contents()["gentle-orchestrator"] + "\n" + NATIVE_REVIEW_SKILL.read_text(encoding="utf-8")
+
+
 class RouteSeparationConflictTests(unittest.TestCase):
     def test_real_prompt_separates_committed_and_staged_routes(self):
-        self.assertEqual(staged_route_conflicts(_real_contents()["gentle-orchestrator"]), [])
+        self.assertEqual(staged_route_conflicts(_review_surface()), [])
 
     def test_positive_control_blanket_denial_is_detected(self):
-        original = _real_contents()["gentle-orchestrator"]
+        original = _review_surface()
         text = original + "\n" + BLANKET_PRE_APPLY_DENIAL + "\n"
         self.assertTrue(staged_route_conflicts(text))
 
     def test_positive_control_missing_route_labels_is_detected(self):
-        original = _real_contents()["gentle-orchestrator"]
+        original = _review_surface()
         text = original
         for label in ROUTE_LABELS:
             text = text.replace(label, "")
@@ -376,10 +385,10 @@ class RouteSeparationConflictTests(unittest.TestCase):
         self.assertTrue(staged_route_conflicts(text))
 
     def test_real_prompt_excludes_consent_rdd_fallback_conflict(self):
-        self.assertEqual(consent_rdd_conflicts(_real_contents()["gentle-orchestrator"]), [])
+        self.assertEqual(consent_rdd_conflicts(_review_surface()), [])
 
     def test_positive_control_unqualified_refusal_clause_is_detected(self):
-        original = _real_contents()["gentle-orchestrator"]
+        original = _review_surface()
         text = original.replace(CONSENT_RDD_EXCLUSION, "START or STATUS refuses")
         self.assertTrue(CONSENT_RDD_EXCLUSION in original)
         self.assertTrue(consent_rdd_conflicts(text))

@@ -2,9 +2,9 @@
 
 Scope: every sentence in the CURRENT prompt (`global-config/opencode.json` →
 `agent["gentle-orchestrator"].prompt`, sha256
-`852eece82e728a7d4234be625cc5e624ea789136e1b57255c771b0d8c8907060`, 555 lines)
+`6b8ea9068e3d7d9a5fb3700690de92225381598644ca847ad62b171520e41468`, 524 lines)
 containing MUST, NEVER, ALWAYS (case-insensitive, word boundary) or "hard rule".
-89 candidate sentences: **61 kept, 1 split, 10 superseded-by-base, 17
+88 candidate sentences: **51 kept, 10 split, 5 moved, 6 superseded-by-base, 16
 removed-by-design; zero unclassified.**
 
 Rows 1-72 were extracted from the pre-T3a1 prompt (sha256
@@ -34,7 +34,7 @@ Q108 consent sentence contains `never`; its content survives in
 `user:daily-review-consent` block into the Tier 5 role contract, which the new block carries
 verbatim from `roles/tier-5.md`. Rows 85-89 classify the other contract sentences that contain
 `never`, and cite Q104 as their source; they survive in that block, so they are `kept`. The
-contract heading `## Must not` is a heading, not a sentence, so it has no row. The 89/61 counts
+contract heading `## Must not` is a heading, not a sentence, so it has no row. The counts
 are tallied from these rows, not predicted.
 
 Classification meanings:
@@ -58,11 +58,11 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 5 | L25 | "Read the active selected skill and follow its named specialist routing; never replace systematic-implementer or a selected reviewer with a generic worker." | kept | overlay:user:workflow-routing |
 | 6 | L33 | "A failed or unavailable assessment never lowers risk: treat the commit as due and run scoped preflight STATUS with the same selectors." | kept | overlay:user:review-boundary |
 | 7 | L33 | "Stop the affected review path; never substitute an unscoped accumulated branch." | kept | overlay:user:review-boundary |
-| 8 | L35 | "Never parse, append to, fence, or reconstruct the provider-issued task line." | kept | overlay:user:review-boundary |
-| 9 | L35 | "Launch independent lens inputs in one grouped wave without waiting between launches and never set a background flag." | kept | overlay:user:review-boundary |
-| 10 | L43 | "Never dispatch a review Task to the plain review-* names while the installed transport is loaded." | kept | overlay:user:review-boundary |
+| 8 | L35 | "Never parse, append to, fence, or reconstruct the provider-issued task line." | moved | skill:orchestrator-native-review |
+| 9 | L35 | "Launch independent lens inputs in one grouped wave without waiting between launches and never set a background flag." | split | never set a background flag: overlay:user:review-boundary; grouped wave: skill:orchestrator-native-review |
+| 10 | L43 | "Never dispatch a review Task to the plain review-* names while the installed transport is loaded." | split | never dispatch the plain name: overlay:user:host-tools-relay; installed-transport condition: skill:orchestrator-native-review |
 | 11 | L44 | "Never grant review lanes to implementation workers or isolated reviewers." | kept | overlay:user:review-boundary |
-| 12 | L46 | "On correction_context_budget_exceeded, obtain the exact review abandon binding template through the reviewed host boundary; never substitute review invalidate." | kept | overlay:user:review-boundary |
+| 12 | L46 | "On correction_context_budget_exceeded, obtain the exact review abandon binding template through the reviewed host boundary; never substitute review invalidate." | split | never bypass a budget guard: overlay:user:review-boundary; abandon binding procedure: skill:orchestrator-native-review |
 | 13 | L48 | "Recompute from work-unit commits; when forecast or running total crosses about 400, apply the chosen strategy before the next commit. The accumulated delivery budget controls slices, never code shrinking." | split | overlay:user:secure-odd-protocol (budget shapes slicing; never shrink correct code) + WORKFLOW.md "Substantial ODD work units and review" (recompute/apply-strategy mechanics) |
 | 14 | L48 | "A routed work-unit commit trailer states the task/class at commit time; later review outcome belongs in tracker and router log, never rewritten retroactively into that commit." | kept | overlay:user:secure-odd-protocol |
 | 15 | L51 | "Never edit/write project files, never use native host Bash, never run project mutation/execution yourself, and never use sandbox mutation, sandbox execution, or sandbox lifecycle tools." | kept | overlay:user:read-only-boundary |
@@ -77,10 +77,10 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 24 | L99 | "Native-tool-only wording elsewhere never disables this fallback." | superseded-by-base | base:### Lossless Blocking Prompts (MANDATORY) |
 | 25 | L106 | "A Gentle AI workflow merely hosting a failure is not enough: a failure produced by the client runtime belongs to that runtime." | superseded-by-base | base:#### Gentle AI Provider Defect Handoff (MANDATORY) |
 | 26 | L108 | "When it is ours, never offer to switch to, inspect, modify, or directly repair the Gentle AI repository from that workflow." | superseded-by-base | base:#### Gentle AI Provider Defect Handoff (MANDATORY) |
-| 27 | L118 | "Never reopen automatically." | superseded-by-base | base:#### Gentle AI Provider Defect Handoff (MANDATORY) |
-| 28 | L120 | "Never infer creation from output text alone." | superseded-by-base | base:#### Gentle AI Provider Defect Handoff (MANDATORY) |
-| 29 | L124 | "Never synthesize the decline command, target, token, or consumer continuation from prose." | superseded-by-base | base:#### Gentle AI Provider Defect Handoff (MANDATORY) |
-| 30 | L130 | "Never resume against unpublished code: a source checkout, a local build, or an unmerged pull request." | superseded-by-base | base:#### Gentle AI Provider Defect Handoff (MANDATORY) |
+| 27 | L118 | "Never reopen automatically." | moved | skill:orchestrator-defect-handoff |
+| 28 | L120 | "Never infer creation from output text alone." | moved | skill:orchestrator-defect-handoff |
+| 29 | L124 | "Never synthesize the decline command, target, token, or consumer continuation from prose." | split | overlay:user:defect-handoff-skill; skill:orchestrator-defect-handoff |
+| 30 | L130 | "Never resume against unpublished code: a source checkout, a local build, or an unmerged pull request." | moved | skill:orchestrator-defect-handoff |
 | 31 | L134 | "Never translate or alter the machine answer tokens (granted, declined), commands, paths, or invocations." | removed-by-design | removed: SDD edit-authority consent relay retired with SDD (Q31); answer-token integrity is preserved by the base consent handoff |
 | 32 | L134 | "Never summarize, reshape, reorder, merge, or omit any part." | removed-by-design | removed: SDD edit-authority consent relay retired with SDD (Q31) |
 | 33 | L134 | "The human decides: never answer on the human's behalf and never run the grant unprompted." | removed-by-design | removed: SDD edit-authority consent relay retired with SDD (Q31); the lossless consent contract in base retains human-decides |
@@ -89,7 +89,7 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 36 | L149 | "It MUST NOT mutate project state, run host or sandbox shell commands, run tests/builds/installers, or perform implementation inline." | kept | overlay:user:read-only-boundary |
 | 37 | L172 | "Execution rule: tests, builds, installs, shell commands, Git mutation, and other project execution are always delegated to an executor/worker." | kept | overlay:user:always-delegate-triggers |
 | 38 | L173 | "Select SDD only after an explicit request or accepted proposal; risk alone never forces SDD." | removed-by-design | removed: v4 retires SDD (Q31); no SDD selection surface remains |
-| 39 | L177 | "For non-SDD work, finish mutating normalizers before native review START; freeze candidate bytes; use provider-returned STATUS and exact invocations; approved acknowledgement ends review but never authorizes delivery." | kept | overlay:user:review-boundary |
+| 39 | L177 | "For non-SDD work, finish mutating normalizers before native review START; freeze candidate bytes; use provider-returned STATUS and exact invocations; approved acknowledgement ends review but never authorizes delivery." | split | normalise before commit and START: overlay:user:verification-gate-consent; full ordering rule: skill:orchestrator-native-review |
 | 40 | L177 | "Inside SDD, perform configured TDD/functional checks, and never launch RDD from a phase or make native review an archive gate." | removed-by-design | removed: SDD phase lifecycle retired (Q31); generic test-first forwarding retained in overlay:user:secure-odd-protocol |
 | 41 | L184 | "Review evidence never grants push/PR/merge/release; substantial ODD work-unit commits are authorized by the original implementation request after checks, not by review evidence." | kept | overlay:user:review-boundary |
 | 42 | L204 | "Commands intended for the user to paste into their terminal must be Fish-compatible." | kept | overlay:user:shell-environment |
@@ -111,15 +111,15 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 58 | L515 | "Read-only requests end after findings; never create a tracker or delegate a writer." | kept | overlay:user:secure-odd-protocol |
 | 59 | L517 | "Update the repository tracker after each completed task or accepted scope change; never mark a task complete without observed checks." | kept | overlay:user:secure-odd-protocol |
 | 60 | L519 | "The orchestrator remains read-only for project files and execution: it delegates the track/write/check actions, never creates the tracker with native host tools." | kept | overlay:user:read-only-boundary |
-| 61 | L519 | "Systematic ce:review remains advisory. Any helper mechanism must satisfy the configured invocation, bounded-input, artifact, authority, and unresolved-requirement contract." | kept | overlay:user:review-boundary |
+| 61 | L519 | "Systematic ce:review remains advisory. Any helper mechanism must satisfy the configured invocation, bounded-input, artifact, authority, and unresolved-requirement contract." | split | advisory status: overlay:user:review-boundary; helper contract: workflow-odd-secure/references/odd-and-review.md |
 | 62 | L521 | "Never substitute the orchestrator for an implementation worker or for independent reviewer personas." | kept | overlay:user:always-delegate |
 | 63 | L527 | "For Magic Context-only mode, derive only from actual retrieved phase artifacts and never claim that native OpenSpec status inspected those records." | removed-by-design | removed: SDD/OpenSpec artifact backend retired (Q31); Magic Context is the only store |
 | 64 | L532 | "A fixed host operation never grants ordinary host Bash, project file editing, or sandbox mutation to the orchestrator." | kept | overlay:user:host-tools-relay |
-| 65 | L534 | "Map each provider-returned plain review-* name to its asi-review-* target while forwarding the provider-issued task line verbatim; never dispatch the plain name." | kept | overlay:user:review-boundary |
-| 66 | L534 | "A reply that the required GENTLE_AI_REVIEW_CONTEXT block was not supplied is a transport-lane failure, not a review finding, and must be re-dispatched through the mapped relay without recording or adjudicating it." | kept | overlay:user:review-boundary |
+| 65 | L534 | "Map each provider-returned plain review-* name to its asi-review-* target while forwarding the provider-issued task line verbatim; never dispatch the plain name." | split | relay mapping and plain-name ban: overlay:user:host-tools-relay; full rule: skill:orchestrator-native-review |
+| 66 | L534 | "A reply that the required GENTLE_AI_REVIEW_CONTEXT block was not supplied is a transport-lane failure, not a review finding, and must be re-dispatched through the mapped relay without recording or adjudicating it." | moved | skill:orchestrator-native-review |
 | 67 | L534 | "Never grant relay lanes to implementation workers or isolated reviewers." | kept | overlay:user:review-boundary |
-| 68 | L534 | "Never use fallback session replay for either set because replay bypasses Task prompt injection." | kept | overlay:user:review-boundary |
-| 69 | L540 | "Always launch the three baseline reviewers (correctness, testing, project standards) and any candidate-specific reviewers selected by screening in the same independent wave." | kept | overlay:user:review-boundary |
+| 68 | L534 | "Never use fallback session replay for either set because replay bypasses Task prompt injection." | split | overlay:user:host-tools-relay; skill:orchestrator-native-review |
+| 69 | L540 | "Always launch the three baseline reviewers (correctness, testing, project standards) and any candidate-specific reviewers selected by screening in the same independent wave." | split | short launch rule: overlay:user:review-boundary; full launch clause: workflow-odd-secure/references/odd-and-review.md |
 | 70 | L75 | "Until the deterministic host tool lands, mirror readback and tracker/mirror hash duties are suspended; the PM anchor uses only readable line count, last-line text, and feature-branch HEAD SHA, without claiming committed tracker-content equality." | kept | overlay:user:secure-odd-protocol (writer-reported anchor, Q182) |
 | 71 | L197 | "`ce:review` substitutes for the post-code check and is never an extra cycle." | kept | overlay:user:verification-lifecycle |
 | 72 | L197 | "Any human override is recorded separately; metadata or a new task ID never silently resets the counter." | kept | overlay:user:verification-lifecycle |
@@ -139,6 +139,34 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 87 | Q104 | "Minimal never removes tests, required validation or the Risk line." | kept | overlay:user:tier5-role-contract |
 | 88 | Q104 | "A phase on a staging chain stays staged and unapplied: never install it for a check." | kept | overlay:user:tier5-role-contract |
 | 89 | Q104 | "For a feature-branch work-unit commit, the master calls the ask-gated `host_git_commit` itself and never delegates it." | kept | overlay:user:tier5-role-contract |
+
+## Q90-D1 U2: two procedures moved to skills
+
+One row for each moved, changed or removed sentence group. These rows update the destinations of rows 8-12, 27-30, 39, 61 and 65-69.
+
+| # | Source | Sentence group | Classification | Destination |
+|---|----------------|--------|----------------|-------------|
+| U2-1 | 660ffaaf | Defect Handoff: heading and the three classification paragraphs (rows 25-26 text) | kept | overlay:user:defect-handoff-skill (verbatim) |
+| U2-2 | 660ffaaf | Defect Handoff: every bullet from "Ask the user first" to "Resume after an installed published fix" | moved | skill:orchestrator-defect-handoff (verbatim) |
+| U2-3 | 660ffaaf | Defect Handoff safe default: consent and privacy scan before GitHub, no synthesized decline, no RDD toggle | split | short form: overlay:user:defect-handoff-skill; full steps: skill:orchestrator-defect-handoff |
+| U2-4 | 660ffaaf | Gate: the two inputs, their commands and the failure values | split | short form: overlay:user:verification-gate-consent; verbatim paragraph: skill:orchestrator-native-review |
+| U2-5 | 660ffaaf | Gate: the `on` branch paragraph, `CONSENT_*` refusal, non-`CONSENT_*` refusal, unknown outcome | split | changed short form: overlay:user:verification-gate-consent; verbatim paragraph: skill:orchestrator-native-review |
+| U2-6 | 660ffaaf | Gate: "RDD on" bullet; "A separate verifier stays on-demand only" now keeps the lean pass and says "An additional verifier" | split | writer foreground report: overlay:user:verification-gate-consent; bullet: skill:orchestrator-native-review |
+| U2-7 | 660ffaaf | Gate: "RDD off or unknown" tier table | moved | skill:orchestrator-native-review (verbatim) |
+| U2-8 | 660ffaaf | Gate: parent spot check, `## Verification` brief inputs, exploration delegation | kept | overlay:user:verification-gate-consent (verbatim) |
+| U2-9 | 660ffaaf | Checking contract: the two normalization bullets | split | short form: overlay:user:verification-gate-consent; verbatim: skill:orchestrator-native-review |
+| U2-10 | 660ffaaf | Checking contract: Native RAR owns applicability, risk, lens plan and receipt; never select lenses or author PASS | split | short form: overlay:user:review-boundary; verbatim: skill:orchestrator-native-review |
+| U2-11 | 660ffaaf | Checking contract: passive readback, unavailable verifier, one quick check, one correction, delivery gates unmanaged | moved | skill:orchestrator-native-review (verbatim) |
+| U2-12 | 660ffaaf | Heading `#### Native Checking Contract` | removed-by-design | removed: its bullets moved to skill:orchestrator-native-review |
+| U2-13 | 660ffaaf | Review boundary: opening paragraph and the failed-assessment bullet | kept | overlay:user:review-boundary (verbatim); the bullet is also in skill:orchestrator-native-review |
+| U2-14 | 660ffaaf | Review boundary: committed work route and staged work route | moved | skill:orchestrator-native-review (verbatim) |
+| U2-15 | 660ffaaf | Review boundary: one foreground Task per lens input, lane mapping, unchanged prompt | split | short form: overlay:user:review-boundary; verbatim: skill:orchestrator-native-review |
+| U2-16 | 660ffaaf | Review boundary: transport-lane failure, plain names, review lanes, session replay | split | overlay:user:review-boundary; overlay:user:host-tools-relay; verbatim: skill:orchestrator-native-review |
+| U2-17 | 660ffaaf | Review boundary: budget guards and provider continuation | split | short form: overlay:user:review-boundary; verbatim: skill:orchestrator-native-review |
+| U2-18 | 660ffaaf | Review boundary: relay lanes, external hosts give advice only, `externalLenses`, refuter record | split | `externalLenses` ban: overlay:user:review-boundary; verbatim: skill:orchestrator-native-review |
+| U2-19 | 660ffaaf | PM bullet: "Native review is separate from the PM post-code budget" | removed-by-design | removed: the PM seat is retired and overlay:user:verification-lifecycle holds "one scoped native correction plus a targeted native validator, then closure"; "native review state stays untouched" has no literal equivalent |
+| U2-20 | 660ffaaf | `ce:review` helper contract: identity, argv, stdin cap, timeouts, exit codes, slices, artifacts, approval gate, callers, unresolved requirements | moved | workflow-odd-secure/references/odd-and-review.md (already there, in its own words) |
+| U2-21 | 660ffaaf | `ce:review` launch of baseline and screened reviewers in one wave; validate raw results before persisting | split | short form: overlay:user:review-boundary; clause added to workflow-odd-secure/references/odd-and-review.md |
 
 ## Structural coupling note
 

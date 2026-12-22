@@ -356,6 +356,37 @@ function resolveOrchestratorPromptInclude(agents, configDir) {
   return []
 }
 
+// Q90-D1 U2: two event-only procedures live in skills. Wording that moved from
+// the prompt is required there, and a missing or empty skill fails.
+const ORCHESTRATOR_SKILL_REQUIRED={
+  "orchestrator-defect-handoff":[],
+  "orchestrator-native-review":[
+    "Native RAR owns verification applicability",
+    "--base-ref <last reviewed boundary> --committed-only --json",
+    "--agent opencode",
+    "candidate.consumed",
+    "next_transition.command",
+    "gentle-ai.review-integration.status/v8",
+    "provider_task.agent",
+    "grouped wave without waiting between launches",
+    "correction_context_budget_exceeded",
+    "lens_context_budget_exceeded",
+    "Map `provider_task.agent` to the relay lane (`review-<lens>` -> `asi-review-<lens>`, `review-refuter` -> `asi-review-refuter`, `review-validator` -> `asi-review-validator`) and copy `provider_task.prompt` unchanged",
+    "never grant review lanes to implementation workers or isolated reviewers"
+  ]
+}
+function orchestratorSkillFailures(skillsRoot) {
+  const found=[]
+  for (const [name,fragments] of Object.entries(ORCHESTRATOR_SKILL_REQUIRED)) {
+    const target=path.join(skillsRoot,name,"SKILL.md")
+    let text
+    try { text=fs.readFileSync(target,"utf8") } catch (error) { found.push(`ORCHESTRATOR_SKILL_MISSING: ${error.message}`); continue }
+    if (!text.trim()) { found.push(`ORCHESTRATOR_SKILL_EMPTY: ${target}`); continue }
+    for (const fragment of fragments) if (!text.includes(fragment)) found.push(`ORCHESTRATOR_SKILL_CONTRACT_MISSING: ${name}: ${JSON.stringify(fragment)}`)
+  }
+  return found
+}
+
 let systematic, deployed
 try { systematic=parseJsonc(systematicConfigPath); deployed=JSON.parse(fs.readFileSync(openCodeConfigPath,"utf8")) }
 catch (error) { console.error(`   !! ${error.message}`); process.exit(1) }
@@ -2004,6 +2035,9 @@ else {
       }
     }
   }
+  if (workspaceRootAvailable) {
+    for (const failure of orchestratorSkillFailures(path.join(workspaceRoot,"global-config/skills"))) fail(failure)
+  }
   const forbiddenPromptFragments=[
     "Implementation runs as **direct inline**",
     "Write one mechanical, already-understood file | ✅",
@@ -2061,22 +2095,10 @@ else {
     "gentle-ai review mode status",
     "deciding source",
     "#### Secure Native Review Boundary (MANDATORY)",
-    "Native RAR owns verification applicability",
-    "--base-ref <last reviewed boundary> --committed-only --json",
-    "--agent opencode",
-    "candidate.consumed",
     "review_due",
     "review_due_reason",
-    "next_transition.command",
-    "gentle-ai.review-integration.status/v8",
-    "provider_task.agent",
     "provider_task.prompt",
-    "grouped wave without waiting between launches",
-    "correction_context_budget_exceeded",
-    "lens_context_budget_exceeded",
-    "Map `provider_task.agent` to the relay lane (`review-<lens>` -> `asi-review-<lens>`, `review-refuter` -> `asi-review-refuter`, `review-validator` -> `asi-review-validator`) and copy `provider_task.prompt` unchanged",
     "two transports cannot own one Task",
-    "never grant review lanes to implementation workers or isolated reviewers",
     "asi-review-*",
     "#### Secure Advisory Lifecycle (MANDATORY)",
     "### Secure Fixed Host Tools and Review Relay",
