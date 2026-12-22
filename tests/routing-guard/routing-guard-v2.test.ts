@@ -209,6 +209,42 @@ describe("a running child inherits its parent's workflow key", () => {
     expect(logCount("ses_retry_child")).toBe(1)
   })
 
+  test("a lookup that throws synchronously is also tried again", async () => {
+    seedKey("ses_sync_parent", ODD)
+    child("ses_sync_child", "ses_sync_parent")
+    const original = v2.ctx.session.get
+    v2.ctx.session.get = (() => { throw new Error("sync failure") }) as typeof original
+    try {
+      await before("sandbox_bash", "ses_sync_child", { argv: ["true"] })
+    } finally {
+      v2.ctx.session.get = original
+    }
+    expect(logCount("ses_sync_child")).toBe(1)
+    await before("sandbox_bash", "ses_sync_child", { argv: ["true"] })
+    expect(logCount("ses_sync_child")).toBe(1)
+  })
+
+  test("a key that a child minted before the link is removed by the link", async () => {
+    // The first lookup fails, so the child's skill load mints its own key.
+    await before("skill", "ses_early_child", { id: ODD })
+    await after("skill", "ses_early_child", { id: ODD }, { content: [{ type: "text", text: "route" }] })
+    expect(hasFile("ses_early_child", `${ODD}.key`)).toBe(true)
+    child("ses_early_child", "ses_early_parent")
+    await before("sandbox_bash", "ses_early_child", { argv: ["true"] })
+    expect(hasFile("ses_early_child", `${ODD}.key`)).toBe(false)
+    expect(logCount("workflow key status: missing")).toBe(1)
+  })
+
+  test("a child that is already linked also loses a key of its own", async () => {
+    child("ses_both_child", "ses_both_parent")
+    seedKey("ses_both_child", ODD)
+    writeFileSync(join(sessionDir("ses_both_child"), ".parent"), "ses_both_parent")
+    writeFileSync(join(sessionDir("ses_both_child"), "inherited.key"), JSON.stringify({ inherited_from: "ses_both_parent" }))
+    await before("sandbox_bash", "ses_both_child", { argv: ["true"] })
+    expect(hasFile("ses_both_child", `${ODD}.key`)).toBe(false)
+    expect(logCount("workflow key status: missing")).toBe(1)
+  })
+
   test("a hung session lookup delays the session once and never blocks it", async () => {
     process.env.SYSTEMATIC_ROUTING_GUARD_WRITE_TIMEOUT_MS = "150"
     const original = v2.ctx.session.get

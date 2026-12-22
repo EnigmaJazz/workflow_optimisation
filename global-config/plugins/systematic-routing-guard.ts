@@ -423,20 +423,24 @@ async function mintWorkflowKey(
 
 /**
  * Link a running child to its parent, so the child inherits the parent's workflow key from its first
- * tool call. The task-result hook writes the same link, but only after the child has finished.
+ * tool call. The task-result hook writes the same link, but only after the child has finished. As in
+ * that hook, a key the child minted before the link is removed: a child cannot authorize itself.
  */
 async function linkSessionToParent(sessionID: string, parentSessionID: string): Promise<void> {
   const directory = routingKeySessionDirectory(sessionID)
   if (!directory || parentSessionID === sessionID || !routingKeySessionDirectory(parentSessionID)) return
-  if (existsSync(join(directory, ".parent")) && existsSync(join(directory, "inherited.key"))) return
-  await mkdir(directory, { recursive: true })
-  const mintedAt = Date.now()
-  await writeFile(join(directory, ".parent"), parentSessionID, "utf8")
-  await writeFile(
-    join(directory, "inherited.key"),
-    JSON.stringify({ inherited_from: parentSessionID, minted_at: mintedAt, last_active: mintedAt }),
-    "utf8",
-  )
+  if (!existsSync(join(directory, ".parent")) || !existsSync(join(directory, "inherited.key"))) {
+    await mkdir(directory, { recursive: true })
+    const mintedAt = Date.now()
+    await writeFile(join(directory, ".parent"), parentSessionID, "utf8")
+    await writeFile(
+      join(directory, "inherited.key"),
+      JSON.stringify({ inherited_from: parentSessionID, minted_at: mintedAt, last_active: mintedAt }),
+      "utf8",
+    )
+  }
+  const ownKeys = (await readdir(directory)).filter((file) => /^workflow-[a-zA-Z0-9_-]+\.key$/.test(file))
+  await Promise.all(ownKeys.map((file) => rm(join(directory, file), { force: true })))
 }
 
 /**
@@ -1170,6 +1174,8 @@ async function setupV2(ctx: GuardCtxV2) {
     let link = parentLinks.get(sessionID)
     if (!link) {
       link = boxed((async () => {
+        // Yield first, so the map entry exists before a synchronous failure removes it.
+        await Promise.resolve()
         try {
           const parentID = (await ctx.session.get({ sessionID }))?.parentID
           if (typeof parentID === "string") await linkSessionToParent(sessionID, parentID)
