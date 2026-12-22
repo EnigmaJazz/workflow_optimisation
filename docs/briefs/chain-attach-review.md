@@ -1,6 +1,6 @@
 # Diff review brief: chain attach and stage registration (Q108)
 
-Review the one commit at HEAD (8a88a54d42adbd653b056d19d065fe1e9dab73a3, tree f31a4e365aa8c30cbdf19234dc7693f3f63c0b0c). Its parent is 5522b91a on branch fix/chain-attach-fresh. Do not run tests. Do not edit repository files.
+Review the staged diff (git diff --cached, tree f31a4e365aa8c30cbdf19234dc7693f3f63c0b0c) on HEAD 5522b91a, branch fix/chain-attach-fresh. Gemini reviewed the same tree: PASS (~/orca/advice/agent-sandbox-integration/chain-attach-review.md). Do not run tests. Do not edit repository files.
 
 Spec: docs/specs/chain-tools-spec.md, amendments S14 to S17 (fresh writer) and S18 to S21 (stage registration). S1 to S13 stay in force; they are merged and had a PASS.
 
@@ -21,7 +21,7 @@ First live staging chain, two defects:
 
 ## Evidence
 
-Each new test failed before its code change. 35 affected test files: 1099 pass, 1 fail. That failure (validation.test.ts, registration targets) also occurs at the base. Type check: 1052 errors for the base and for this tree, with the same list. The full suite did not run yet.
+Each new test failed before its code change. 35 affected test files: 1099 pass, 1 fail. That failure (validation.test.ts, registration targets) also occurs at the base. Type check: 1052 errors for the base and for this tree, with the same list. Full broker suite: 3470 pass, 0 fail, 16 skip at umask 0002 and at umask 0022.
 Three old tests in broker/tests/gate-test-evidence.test.ts expected a sweep to register a stage. They changed on purpose (S18, S19).
 
 Known, not a finding: no trace shows that ctx.session.get returns agent for a child that only replied READY. If it is absent, the attach is refused as before. A live check follows the deploy.
