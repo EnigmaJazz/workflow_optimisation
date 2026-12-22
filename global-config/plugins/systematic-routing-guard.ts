@@ -422,8 +422,28 @@ async function mintWorkflowKey(
 }
 
 /**
+ * Link a running child to its parent, so the child inherits the parent's workflow key from its first
+ * tool call. The task-result hook writes the same link, but only after the child has finished.
+ * walkWorkflowKeys ignores the direct keys of a linked session, so a child cannot authorize itself.
+ */
+async function linkSessionToParent(sessionID: string, parentSessionID: string): Promise<void> {
+  const directory = routingKeySessionDirectory(sessionID)
+  if (!directory || parentSessionID === sessionID || !routingKeySessionDirectory(parentSessionID)) return
+  if (existsSync(join(directory, ".parent")) && existsSync(join(directory, "inherited.key"))) return
+  await mkdir(directory, { recursive: true })
+  const mintedAt = Date.now()
+  await writeFile(join(directory, ".parent"), parentSessionID, "utf8")
+  await writeFile(
+    join(directory, "inherited.key"),
+    JSON.stringify({ inherited_from: parentSessionID, minted_at: mintedAt, last_active: mintedAt }),
+    "utf8",
+  )
+}
+
+/**
  * Walk the session and up to three inherited ancestors (visited set; a cycle stops the walk).
  * The first session holding a valid key wins; its valid key files are returned for refresh.
+ * A linked session's direct keys never count: only its ancestors can authorize it.
  */
 async function walkWorkflowKeys(
   sessionID: string,
@@ -446,6 +466,7 @@ async function walkWorkflowKeys(
       }
       const valid: Array<{ path: string; key: Record<string, unknown> }> = []
       let inheritedFrom: string | null = null
+      let expiredHere = false
       for (const file of files) {
         if (file === "inherited.key") {
           try {
@@ -467,12 +488,15 @@ async function walkWorkflowKeys(
           if (typeof key.minted_at !== "number") continue
           const lastActive = typeof key.last_active === "number" ? key.last_active : key.minted_at
           if (Date.now() - lastActive <= ACTIVE_TTL_MS) valid.push({ path, key })
-          else foundExpired = true
+          else expiredHere = true
         } catch {
           // Ignore unreadable or malformed key files.
         }
       }
-      if (valid.length > 0) return { status: "valid", valid }
+      if (!inheritedFrom) {
+        if (valid.length > 0) return { status: "valid", valid }
+        foundExpired ||= expiredHere
+      }
       current = inheritedFrom
     }
   } catch {
@@ -1145,9 +1169,31 @@ async function setupV2(ctx: GuardCtxV2) {
   const core = await createGuardCore()
   const registrations: RegistrationV2[] = []
 
+  // One time-boxed parent lookup per session. Parallel first calls share it; a failed lookup is
+  // removed so the next call tries again, and a hung one delays the session only once.
+  const parentLinks = new Map<string, Promise<void>>()
+  const ensureParentLink = (sessionID: string): Promise<void> => {
+    let link = parentLinks.get(sessionID)
+    if (!link) {
+      link = boxed((async () => {
+        // Yield first, so the map entry exists before a synchronous failure removes it.
+        await Promise.resolve()
+        try {
+          const parentID = (await ctx.session.get({ sessionID }))?.parentID
+          if (typeof parentID === "string") await linkSessionToParent(sessionID, parentID)
+        } catch {
+          parentLinks.delete(sessionID)
+        }
+      })())
+      parentLinks.set(sessionID, link)
+    }
+    return link
+  }
+
   registrations.push(await ctx.session.hook("prompt", (event) => core.newTurn(event.sessionID)))
 
   registrations.push(await ctx.tool.hook("execute.before", async (event) => {
+    await ensureParentLink(event.sessionID)
     await core.observeAgent(event.sessionID, event.agent, "tool.execute.before")
     const input = (event.input && typeof event.input === "object" ? event.input : undefined) as Record<string, unknown> | undefined
     if (event.tool === "subagent" && input) {
@@ -1194,6 +1240,7 @@ async function setupV2(ctx: GuardCtxV2) {
           }
           core.sessionCreated({ id: sessionID, parentID })
         } else if (step.value.type === "session.deleted") {
+          parentLinks.delete(sessionID)
           core.sessionDeleted({ id: sessionID })
         }
       }

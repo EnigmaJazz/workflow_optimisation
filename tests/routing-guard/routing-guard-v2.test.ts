@@ -148,6 +148,131 @@ describe("V2 adapter", () => {
 
 })
 
+describe("a running child inherits its parent's workflow key", () => {
+  const child = (sid: string, parentID?: string) => v2.sessions.set(sid, { id: sid, ...(parentID ? { parentID } : {}) })
+
+  test("the first gated call of a running child is linked and not warned", async () => {
+    seedKey("ses_live_parent", ODD)
+    child("ses_live_child", "ses_live_parent")
+    await before("sandbox_bash", "ses_live_child", { argv: ["true"] }, "gentle-ai-worker")
+    expect(logCount("ses_live_child")).toBe(0)
+    expect(logText()).toContain("workflow key status=valid (session: ses_live_child)")
+    expect(readFileSync(join(sessionDir("ses_live_child"), ".parent"), "utf8")).toBe("ses_live_parent")
+  })
+
+  test("parallel first calls of a running child are all linked before their check", async () => {
+    seedKey("ses_par_parent", ODD)
+    child("ses_par_child", "ses_par_parent")
+    await Promise.all(["a", "b", "c"].map((x) => before("sandbox_bash", "ses_par_child", { argv: [x] })))
+    expect(logCount("ses_par_child")).toBe(0)
+    expect(logText()).toContain("workflow key status=valid (session: ses_par_child)")
+  })
+
+  test("a running grandchild whose parent made no tool call yet still reaches the root key", async () => {
+    seedKey("ses_gr_root", ODD)
+    child("ses_gr_mid", "ses_gr_root")
+    child("ses_gr_leaf", "ses_gr_mid")
+    await before("subagent", "ses_gr_mid", { agent: "general", description: "d", prompt: "p" })
+    await before("sandbox_bash", "ses_gr_leaf", { argv: ["true"] })
+    expect(logCount("ses_gr_leaf")).toBe(0)
+    expect(logText()).toContain("workflow key status=valid (session: ses_gr_leaf)")
+  })
+
+  test("positive control: a child of a parent with no key is still warned", async () => {
+    child("ses_nk_child", "ses_nk_parent")
+    await before("sandbox_bash", "ses_nk_child", { argv: ["true"] })
+    expect(logCount("workflow key status: missing")).toBe(1)
+  })
+
+  test("a child cannot authorize itself: its own skill load does not replace the parent's key", async () => {
+    child("ses_self_child", "ses_self_parent")
+    await before("skill", "ses_self_child", { id: ODD })
+    await after("skill", "ses_self_child", { id: ODD }, { content: [{ type: "text", text: "route" }] })
+    expect(hasFile("ses_self_child", `${ODD}.key`)).toBe(false)
+    await before("sandbox_bash", "ses_self_child", { argv: ["true"] })
+    expect(logCount("workflow key status: missing")).toBe(1)
+  })
+
+  test("a root session is not linked and is still warned without a key", async () => {
+    child("ses_plain_root")
+    await before("sandbox_bash", "ses_plain_root", { argv: ["true"] })
+    expect(existsSync(sessionDir("ses_plain_root"))).toBe(false)
+    expect(logCount("workflow key status: missing")).toBe(1)
+  })
+
+  test("a failed session lookup does not fail the call and is tried again on the next call", async () => {
+    seedKey("ses_retry_parent", ODD)
+    await expect(before("sandbox_bash", "ses_retry_child", { argv: ["true"] })).resolves.toBeUndefined()
+    expect(logCount("ses_retry_child")).toBe(1)
+    child("ses_retry_child", "ses_retry_parent")
+    await before("sandbox_bash", "ses_retry_child", { argv: ["true"] })
+    expect(logCount("ses_retry_child")).toBe(1)
+  })
+
+  test("a lookup that throws synchronously is also tried again", async () => {
+    seedKey("ses_sync_parent", ODD)
+    child("ses_sync_child", "ses_sync_parent")
+    const original = v2.ctx.session.get
+    v2.ctx.session.get = (() => { throw new Error("sync failure") }) as typeof original
+    try {
+      await before("sandbox_bash", "ses_sync_child", { argv: ["true"] })
+    } finally {
+      v2.ctx.session.get = original
+    }
+    expect(logCount("ses_sync_child")).toBe(1)
+    await before("sandbox_bash", "ses_sync_child", { argv: ["true"] })
+    expect(logCount("ses_sync_child")).toBe(1)
+  })
+
+  test("a key that a child minted before the link does not count after the link", async () => {
+    // The first lookup fails, so the child's skill load mints its own key.
+    await before("skill", "ses_early_child", { id: ODD })
+    await after("skill", "ses_early_child", { id: ODD }, { content: [{ type: "text", text: "route" }] })
+    expect(hasFile("ses_early_child", `${ODD}.key`)).toBe(true)
+    child("ses_early_child", "ses_early_parent")
+    await before("sandbox_bash", "ses_early_child", { argv: ["true"] })
+    expect(logCount("workflow key status: missing")).toBe(1)
+  })
+
+  test("a direct key written after the link does not count: only the parent's key does", async () => {
+    child("ses_late_child", "ses_late_parent")
+    await before("read", "ses_late_child", {})
+    expect(hasFile("ses_late_child", "inherited.key")).toBe(true)
+    seedKey("ses_late_child", ODD) // a skill load that overlapped the link finishes its write here
+    await before("sandbox_bash", "ses_late_child", { argv: ["true"] })
+    expect(logCount("workflow key status: missing")).toBe(1)
+    // Positive control: the same child is valid when its parent has the key.
+    seedKey("ses_late_parent", ODD)
+    await before("sandbox_bash", "ses_late_child", { argv: ["true"] })
+    expect(logCount("workflow key status: missing")).toBe(1)
+    expect(logText()).toContain("workflow key status=valid (session: ses_late_child)")
+  })
+
+  test("a hung session lookup delays the session once and never blocks it", async () => {
+    process.env.SYSTEMATIC_ROUTING_GUARD_WRITE_TIMEOUT_MS = "150"
+    const original = v2.ctx.session.get
+    let calls = 0
+    v2.ctx.session.get = () => { calls++; return new Promise(() => {}) }
+    try {
+      await before("sandbox_bash", "ses_hung", { argv: ["true"] })
+      const start = Date.now()
+      await before("sandbox_bash", "ses_hung", { argv: ["true"] })
+      expect(Date.now() - start).toBeLessThan(100)
+      expect(calls).toBe(1)
+    } finally {
+      v2.ctx.session.get = original
+      delete process.env.SYSTEMATIC_ROUTING_GUARD_WRITE_TIMEOUT_MS
+    }
+  })
+
+  test("an unsafe parent id is not linked", async () => {
+    child("ses_bad_child", "../../escape")
+    await before("sandbox_bash", "ses_bad_child", { argv: ["true"] })
+    expect(hasFile("ses_bad_child", ".parent")).toBe(false)
+    expect(logCount("workflow key status: missing")).toBe(1)
+  })
+})
+
 describe("V2 agent-observation log", () => {
   test("each setup instance labels its observation with the V2 hook, and no V1 label appears", async () => {
     process.env.SYSTEMATIC_ROUTING_GUARD_OBSERVE_AGENT_HOOKS = "1"
