@@ -249,6 +249,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 ### Q211. Report style rule for Codex and Gemini (owner 23/12/26)
 
 - **Status:** role text DONE 23/12/26. `roles/tier-4.md` and `roles/tier-3-advise.md` (the contract for Gemini diff reviews) have a "Report style" section. LIVE CHECK OPEN: measure the next Codex verdict and the next Gemini review.
+- **Claude:** DONE 23/12/26 (owner yes). The line "Write one fact in each sentence." is in `~/.claude/output-styles/ste-quiet.md` and `~/.claude/CLAUDE.md`.
 - **Rule:** result first, one fact in each sentence, 25 words maximum, no semicolons. Findings keep their evidence. Codex specifications are excluded.
 - **Before:** Gemini review reports had 13% to 31% of sentences above 25 words. Codex reports had 1% to 4%.
 - **Threat model:** in scope: a shorter report that loses finding evidence. Out of scope: all else. Risk: low (text only).
