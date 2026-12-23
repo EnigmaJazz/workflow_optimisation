@@ -215,7 +215,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q204. The V2 server sandbox stops the lens review of a staged clone (first live staged review, 23/12/26)
 
-- **Status:** OPEN, owner decision (sandbox permission change).
+- **Status:** IN REVIEW 23/12/26. The owner approved the write grant (a). Sandbox worktree `q204-review-clone-grant`, staged tree `eb195311` on `6ef7f1b8`. Codex review 1: FLAWS_FOUND, all findings corrected (the broker checks the clone's Git metadata at each use). Recheck (last cycle) and full suite run.
 - **Fault:** `host_review_start` made lineage `review-519c797fd5483fbd`, but both lens Tasks were refused (`reviewer_relay_frame_refused`; provider reason `binding_mismatch`).
 - **Cause (tested 23/12/26):** the relay runs `gentle-ai review opencode-transport` in the V2 server sandbox. The nono profile grants `review-clones` as `read` only (`2f96020a`, on purpose). The folder was also made at 10:34:02, after the V2 start at 08:59:03. A copy of the real clone gave: no grant = refused, read grant = refused with the same reason, write grant = prompt received.
 - **Fix proposed:** (a) move `review-clones` from `filesystem.read` to `filesystem.allow` in `nono/profile/opencode-v2-secure.json`; (b) `scripts/start-secure-opencode-v2` makes the folder (mode 0700) before nono starts; (c) tests for both. Then the owner merges and restarts V2.
