@@ -260,6 +260,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 - **Status:** CAUSE FOUND, owner pushed the branch 23/12/26 (`93e7a7bb`).
 - **Cause:** `gentle-ai review` compares HEAD with the pushed branch tip. The branch had 490 commits that were not pushed, so each start gave `lens_context_budget_exceeded`.
 - **Second case:** if the pushed tip equals HEAD, the tool compares with `origin/HEAD` (`origin/main`, 13/11/26). That gives 509 files and the same refusal.
+- **Acknowledgement (owner, 23/12/26):** Tier 2 acknowledges a tracker-branch review without a question only if it is approved, low risk, document files only and without lenses.
 - **Rule (owner approved the push, 23/12/26):** Tier 2 pushes only this branch to `origin` at each unit end, after the review. It keeps the newest commit unpushed: `git push origin HEAD~1:refs/heads/Enigmajazz/multi-tier-orchestration-spec`. Never force.
 
 ### Q211. Report style rule for Codex and Gemini (owner 23/12/26)
@@ -324,6 +325,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 ### Q185. ASD-STE100 and quiet reporting across all tiers (owner, 29/11/26)
 
 - **Status:** IN PROGRESS. Parts 1-4 live, persona `custom` is set. Report rule DEPLOYED 23/12/26 (`c297fdff`, merged in `e4f301b6`). Report check after the deploy (seq 2372): 3 sentences, longest 22 words, result first. It fails `one fact in each sentence`: sentence 2 has six facts. The report also came after a Tier 2 message, so it is weak evidence. Owner 23/12/26: keep Q185 OPEN until the next normal Gentle-Orchestrator report. If that report also puts many facts in one sentence, correct the rule.
+- **Live check 23/12/26 (seq 2380, read-only task, brief `docs/briefs/q185-report-check.md`):** NOT a full pass. 3 sentences, longest 22 words. Sentence 1 tells what the master read, not the result. Sentence 3 has three facts. Rule corrected on `fix/q185-report-rule`: the first sentence gives the result, facts are not joined, and one short example is given. WAITS: owner merge, derive and V2 restart, then one more report. The task also found that `odd-and-review.md` line 22 repeated the tiny-fix limits. It now points to `WORKFLOW.md`.
 - **Cause (23/12/26):** the broker accepts a one-line `body` only (`assertOrcaBody`), so a master cannot send a list. The masters put all facts into long sentences. The two Q108 rebuild reports (seq 2370, 2371) also fail: 7 of 16 sentences have more than 25 words. The new prompt sentences ask for the result first, one fact in each sentence, and only the identifiers that the brief asks for. The broker guard is not changed.
 - **Report check 23/12/26:** three master reports (seq 2341, 2344, 2348) checked for sentence length only. 7 of 43 sentences have more than 25 words (longest 38), and each report is one paragraph. Not a pass. Check the `q108-route-holder` report next; its brief asks for STE and a list.
 - **Status 10/12/26: IN PROGRESS** (parts 1-4 live `edf39ae`; open: one master report checked as STE).
