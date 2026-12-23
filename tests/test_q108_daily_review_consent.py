@@ -351,6 +351,9 @@ def staged_route_conflicts(text):
         missing = [label for label in ROUTE_LABELS if label not in text]
         if missing:
             conflicts.append("committed-only selector with staged marker lacks: " + ", ".join(missing))
+    for line in text.splitlines():
+        if COMMITTED_ONLY_SELECTOR in line and not line.startswith("- **Committed work route**"):
+            conflicts.append("committed-only selector outside the committed route: " + line.strip())
     return conflicts
 
 
@@ -402,6 +405,24 @@ class RouteSeparationConflictTests(unittest.TestCase):
             text = text.replace(label, "")
         self.assertTrue(ROUTE_LABELS[0] in original)
         self.assertTrue(ROUTE_LABELS[1] in original)
+        conflicts = staged_route_conflicts(text)
+        self.assertTrue(any(c.startswith("committed-only selector with staged marker lacks: ") for c in conflicts))
+
+    def test_positive_control_selector_moved_to_staged_route_is_detected(self):
+        lines = _review_surface().splitlines(keepends=True)
+        committed_idx = next(i for i, line in enumerate(lines) if line.startswith("- **Committed work route**"))
+        staged_idx = next(i for i, line in enumerate(lines) if line.startswith("- **Staged work route**"))
+        self.assertIn(COMMITTED_ONLY_SELECTOR, lines[committed_idx])
+        lines[committed_idx] = lines[committed_idx].replace(COMMITTED_ONLY_SELECTOR, "", 1)
+        staged_label = "- **" + ROUTE_LABELS[1] + "**:"
+        self.assertIn(staged_label, lines[staged_idx])
+        lines[staged_idx] = lines[staged_idx].replace(
+            staged_label, staged_label + " " + COMMITTED_ONLY_SELECTOR, 1
+        )
+        text = "".join(lines)
+        for label in ROUTE_LABELS:
+            self.assertIn(label, text)
+        self.assertIn(COMMITTED_ONLY_SELECTOR, text)
         self.assertTrue(staged_route_conflicts(text))
 
     def test_real_prompt_excludes_consent_rdd_fallback_conflict(self):
