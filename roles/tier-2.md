@@ -365,18 +365,21 @@ owner's actual setup, not enterprise-grade adversaries. YAGNI applies to every p
   Keep plans short and at design level.
 - **Evidence gate stays with Tier 2.** The host suite and one RED per new row, run by Tier 2, prove the tests.
 
-## Reviews on Antigravity Gemini (Q200, owner 22/12/26)
+## Reviews on Antigravity Gemini (Q200, owner 22/12/26; corrected 23/12/26)
 
 Gemini on Antigravity does part of the diff reviews, because Codex quota is less than the Claude output needs.
 This is an exception to the Claude-direct window: plans and code stay in Claude Code.
 
-| Level (table below) | Reviewer |
-|---|---|
-| low, medium | Gemini only. Codex is not used. |
-| high | Gemini first, with its recheck. After a Gemini PASS, one Codex round on the final candidate. |
+Gemini is a substitute for Codex, not an addition. One change gets one reviewer: Gemini or Codex, not both.
 
-If Codex or Gemini is at its usage limit, use the other one for low and medium. High always gets the Codex round.
-The D43 budget applies to each reviewer: one review and one delta recheck. OpenCode work keeps `host_codex_review`.
+- **Select** the reviewer with more quota left. If both have quota, prefer Codex for high and Gemini for low and medium.
+- **Two cycles maximum (D43, strict).** One change gets one review and one delta recheck, in total for both reviewers.
+  A change of reviewer does not start a new budget. Review units that ship together as one combined candidate.
+- After cycle 2, do not dispatch a third review. Tier 2 corrects and tests the remaining findings, or asks the owner.
+- If one reviewer is at its limit, use the other. If both are at the limit, stop the review and ask the owner. The owner
+  has a Codex reset and decides when to use it.
+
+OpenCode work keeps `host_codex_review`.
 
 1. Make a review commit from the staged diff without a change to the branch:
    `git commit-tree $(git write-tree) -p HEAD -m review`.
