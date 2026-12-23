@@ -246,6 +246,11 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 - **Consent:** the exact-tree consent `q23-detector-2:4117325b…` is CONSUMED by the START. The lineage is open, and no lens was reserved.
 - **Threat model:** in scope: an agent in the V2 server that changes a review clone, its git config or its review records. Out of scope: other users of the host. Risk: high (sandbox permission).
 
+### Q208. Bun 1.4.5 on the host
+
+- **Status:** READY 23/12/26, waits for the owner: merge `fix/q208-bun-145` (`0f0a91b3`), `npm install -g bun@1.4.5`, broker restart.
+- **Facts:** Bun 1.3.14 stalls in parallel test runs. On 1.4.5 the broker suite gives 3854 pass, 0 fail, and the reviewer server tests 614 of 614, at both umasks. Bun 1.4 `spawnSync` waits for each holder of the output pipes, as Node does; one test needed a correction. The worker image keeps 1.3.14 until its next build.
+
 ### Q108. Daily pre-approved review flow for staged work (D37 as amended 2026-11-21)
 
 - **Codex verdict on stage 1 (23/12/26, seq 2367):** FLAWS_FOUND, one finding on S4, confirmed by Tier 2: with the missing-label check disabled, all 19 tests of the file still pass, because the new S1 check also finds the unlabelled selector line. Correction: the missing-label test must assert the `lacks:` message. The native review is approved and not acknowledged. The owner rejected stage 1 in a live `stage-review` session on 23/12/26 at 12:38 UTC (broker log `stageReject` ok): Q102 R1 is proved for show and reject, not yet for approve and apply. The rebuild is in progress, brief `docs/briefs/q108-route-holder-rebuild.md`.
