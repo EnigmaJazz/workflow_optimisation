@@ -259,6 +259,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 ### Q185. ASD-STE100 and quiet reporting across all tiers (owner, 29/11/26)
 
 - **Status:** IN PROGRESS. Parts 1-4 live, persona `custom` is set. Open: check one master report as STE. Reviewed 21/12/26 (git-checked).
+- **Report check 23/12/26:** three master reports (seq 2341, 2344, 2348) checked for sentence length only. 7 of 43 sentences have more than 25 words (longest 38), and each report is one paragraph. Not a pass. Check the `q108-route-holder` report next; its brief asks for STE and a list.
 - **Status 10/12/26: IN PROGRESS** (parts 1-4 live `edf39ae`; open: one master report checked as STE).
 
 - **Status 10/12/26:** Parts 1-4 live (`edf39ae`, live AGENTS.md and writer prompts carry `owner:ste-quiet`). `gentle-ai sync` test (throwaway HOME): persona `gentleman` resets `outputStyle` to `Gentleman`/`Neutral` and drops the Token economy line; persona `custom` keeps `STE Quiet`. Owner chose persona `custom` (10/12/26). Open: owner sets persona; one master report checked as STE (after 10:00 UTC). Separate: every sync re-expands the trimmed orchestrator block in `~/.claude/CLAUDE.md` (Q134).
