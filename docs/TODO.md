@@ -201,7 +201,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q202. Stage test evidence (D30) never passes: runner configuration and worker image (23/12/26)
 
-- **Status:** DONE 23/12/26, deployed by the owner (sandbox `8c347071`, new worker image, new `broker.env`). Not yet seen live: a stage finish that records a passing test run. Proof planned: `docs/briefs/q108-route-holder-staged.md`. Spec: sandbox `docs/specs/q202-stage-evidence-spec.md`.
+- **Status:** DONE 23/12/26, deployed by the owner (sandbox `8c347071`, new worker image, new `broker.env`). Not yet seen live: a stage finish that records a passing test run. PROVED LIVE 23/12/26: chain `c97650265f54f` stage 1, log `8762f231`, exit 0, 1748 tests, tree `6dbb36c4` = the pinned result tree. Spec: sandbox `docs/specs/q202-stage-evidence-spec.md`.
 - **Facts (logs, code and a throwaway worker sandbox):**
   1. `BROKER_TEST_RUNNERS` names `/home/linuxbrew/.linuxbrew/bin/{bun,python3}`. The runners run in the worker sandbox, where that folder does not exist: exit 127 in both logs of 22/12/26 22:39. The image has `/usr/bin/python3` (3.13.5) and `/usr/local/bin/bun` (1.3.14). Both paths also exist on the host.
   2. `tests/__pycache__` is git-ignored and is not in `BROKER_EVIDENCE_IGNORED_ALLOW`, so `sandboxTree` gives no tree and no log is written (chain `cff0066b6a86f`).
@@ -210,6 +210,13 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Fix proposed:** (a) an optional `projects` field for each runner (broker code, S17); (b) runner configuration with `/usr/bin/env HOME=/tmp PYTHONPYCACHEPREFIX=/tmp/pyc` and the image paths, plus the `__pycache__` folders in the allow list; (c) `nodejs` and `sqlite3` in `scripts/build-worker-image`, then an owner rebuild of the image; (d) a run of both suites in the new image before the configuration changes.
 - **Effect before the fix:** the automatic gate and `host_codex_review` refuse staged work; Tier 2 dispatches Codex.
 - **Threat model:** in scope: a failed or missing test run that counts as a pass, or a runner of another project that counts for this one. Out of scope: a worker that forges its own tests. Risk: high (gate evidence).
+
+### Q205. A stage test runner for the sandbox repository, and a finish that waits for it (owner approved the design work, 23/12/26)
+
+- **Status:** IMPLEMENTED, not reviewed. Sandbox worktree `q205-stage-runner` (`feat/q205-stage-runner`, base `99e763ee`), spec `docs/specs/q205-stage-runner-spec.md` there. WAITS: owner approval of the design, then one Codex review, the full suite and the owner deploy.
+- **Facts:** the suite fits in a worker when each file has its own process: 155 of 155 files in 90 s. `sandbox_finish` gave two false timeouts on the first live test run, because the client waits 30 s for `prepareResult`.
+- **Seen in the same chain:** the writer of a staged chain asked for `sandbox_apply`. Tier 2 refused it. The broker lets a registered stage go through `applyResult` when the prompt is allowed. Not in Q205.
+- **Threat model:** in scope: a failed, partial or missing run that counts as a pass, a hidden exclusion. Out of scope: a worker that forges its tests. Risk: medium.
 
 ### Q203. An ordinary review START can use a consent and then be refused (Codex, 23/12/26)
 
