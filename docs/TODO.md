@@ -246,6 +246,13 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 - **Consent:** the exact-tree consent `q23-detector-2:4117325b…` is CONSUMED by the START. The lineage is open, and no lens was reserved.
 - **Threat model:** in scope: an agent in the V2 server that changes a review clone, its git config or its review records. Out of scope: other users of the host. Risk: high (sandbox permission).
 
+### Q210. A documentation-only stage cannot be approved (23/12/26)
+
+- **Status:** IN REVIEW 23/12/26. Correction staged on `fix/q210-passive-stage` (base `221eec89`), brief `docs/briefs/q210-codex-review.md`. It blocks the Q209 approval.
+- **Facts:** `gentle-ai` 5.3.0 returns `risk: "passive"` for a stage with no executable change. The broker approval gate accepts only `high`, `medium` and `low`, so `stageApprove` refused Q209 stage 1 (16:40:14 UTC, `STAGE_ASSESS_FAILED`). The stage stays READY and nothing was applied.
+- **Correction:** the gate accepts `passive` only with `review_due: false`. A due review or an unknown risk is still refused.
+- **Threat model:** in scope: a stage that needs a review and is approved without one. Out of scope: a hostile gentle-ai binary. Risk: medium.
+
 ### Q209. Bun upgrade procedure in the sandbox recovery guide (small live staged chain)
 
 - **Status:** STAGE READY 23/12/26, WAITS for the owner decision (chain `c15c9e1b88b66` stage 1, result `7a1501b0`, tree `70b1434e`, `docs/recovery.md` only, 28 lines, assess passive, no review due). Q205 and Q208 are proved. Q185 passes on length only (seq 2372).
