@@ -2132,15 +2132,16 @@ class B3dFingerprint(unittest.TestCase):
         self.assertEqual(self.dest.read_text(), "old")
 
     def test_7b_an_unreadable_ancestor_refuses_instead_of_reading_as_no_symlink(self):
-        fired, real = [], os.lstat
+        fired, real = [], Path.lstat
 
+        # Patch Path.lstat, not os.lstat: Python 3.13 also calls os.lstat in other path functions.
         def failing(path, *args, **kwargs):
             if str(path) == str(self.target):
                 fired.append(True)
                 raise PermissionError(13, "denied")
             return real(path, *args, **kwargs)
 
-        with mock.patch.object(self.m.os, "lstat", failing), self.assertRaises(self.m.DeriveError) as caught:
+        with mock.patch.object(self.m.Path, "lstat", failing), self.assertRaises(self.m.DeriveError) as caught:
             self.sync()
         self.assertTrue(fired, "the ancestor lstat injection did not fire")
         self.assertIn("cannot check", str(caught.exception))
