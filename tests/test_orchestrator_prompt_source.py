@@ -35,7 +35,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "4a337d94ac70078ccac7c799be6a7e54636d57d15772d9626743f95fb9753a07"
+CURRENT_PROMPT_SHA256 = "37aa8a6c2c838cffa50dfda5a930b0d98252ee2125caeb86ce113cc33b5f1080"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -99,7 +99,8 @@ SIGNATURES = {
 ROLE_TIER5 = ROOT / "roles" / "tier-5.md"
 # Q90-D1 U2: the size of the prompt after two procedures moved to skills.
 # Q201: the staged review route added its rules.
-PROMPT_CHARACTER_LIMIT = 49512
+# Q185: the report rule for the one-line `body` added its sentences.
+PROMPT_CHARACTER_LIMIT = 49638
 
 FORBIDDEN_RESIDUE = (
     "mem_save",
@@ -1373,6 +1374,9 @@ class OrcaReportPromptSurfaces(unittest.TestCase):
         "`worker_done` exactly once",
         "Never invent or guess the identifiers",
         "Without an Orca dispatch preamble",
+        # Q185: the broker accepts a one-line body, so the shape comes from short sentences.
+        "Put the result first, then one fact in each sentence, 25 words maximum, with no semicolon",
+        "Give only the identifiers that the brief asks for",
     )
     BULLET_START = "- When a turn starts from an Orca dispatch, report to the coordinator only through `host_orca_report`"
 

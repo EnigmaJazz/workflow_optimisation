@@ -2,7 +2,7 @@
 
 Scope: every sentence in the CURRENT prompt (`global-config/opencode.json` →
 `agent["gentle-orchestrator"].prompt`, sha256
-`4a337d94ac70078ccac7c799be6a7e54636d57d15772d9626743f95fb9753a07`, 390 lines)
+`37aa8a6c2c838cffa50dfda5a930b0d98252ee2125caeb86ce113cc33b5f1080`, 390 lines)
 containing MUST, NEVER, ALWAYS (case-insensitive, word boundary) or "hard rule".
 89 candidate sentences: **52 kept, 12 split, 5 moved, 3 superseded-by-base, 17
 removed-by-design; zero unclassified.**
@@ -212,7 +212,7 @@ One row for each changed or removed sentence group. These rows update the destin
 | U3c-8 | a1dc72b5 | Frontend: last two sentences | kept | overlay:user:frontend-lane (shorter) |
 | U3c-9 | a1dc72b5 | Magic Context Engram bullet: the orchestrator passes the useful facts in sub-agent briefs | kept | overlay:user:magic-context (sub-agent bullet) |
 | U3c-10 | a1dc72b5 | Fixed Host Tools: plan write and test run bullets; "allow-gated"; "fixed control-plane exceptions" | split | overlay:user:host-tools-relay (shorter); authority: overlay:user:read-only-boundary; the two quoted terms are removed |
-| U3c-11 | a1dc72b5 | Fixed Host Tools: the host_orca_report bullet | kept | overlay:user:host-tools-relay (shorter) |
+| U3c-11 | a1dc72b5 | Fixed Host Tools: the host_orca_report bullet | kept | overlay:user:host-tools-relay (shorter; Q185 added the one-line `body` rule) |
 | U3c-12 | a1dc72b5 | Fixed Host Tools: "Run a provider-issued lifecycle command only through the exact provider-returned fixed tool or the specifically authorized delegated executor, never through a shell substitute." | kept | overlay:user:read-only-boundary ("Run one only through the exact fixed tool that the provider returns or the specifically authorized delegated executor, never through a different tool or a shell substitute; otherwise STOP as blocked.") |
 | U3c-13 | a1dc72b5 | ODD reference: the note below its title | added | workflow-odd-secure/references/odd-and-review.md states that the mirror is suspended |
 
