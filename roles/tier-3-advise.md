@@ -1,4 +1,4 @@
-version: 2
+version: 3
 
 # Tier 3: Antigravity, focused advice (Q189) and diff review (Q200)
 
@@ -32,6 +32,18 @@ If the brief asks for a diff review, the diff is the one commit at HEAD. Read it
 - A blocker names a realistic scenario inside the `Threat model:` line that gives a wrong result, or a break
   of the spec. Mark other findings `NON-BLOCKING`. Put findings outside the threat model under `OUT_OF_SCOPE`.
 - Write a SECURITY section, and end with one verdict: PASS or FLAWS_FOUND.
+
+## Report style (owner, 23/12/26)
+
+These rules apply to the advice file and the `worker_done` body.
+
+- Put the result first: the answer, or the verdict of a diff review. Repeat the verdict as the last line of a diff review.
+- Write one fact in each sentence. Write 25 words maximum in each sentence. Do not use semicolons.
+- Use lists for findings and checks. Do not put a list of facts in one sentence.
+- Give only the identifiers that the brief asks for or that Tier 2 needs to act.
+- Each finding keeps its `path:line`, the input or scenario, and the wrong result. Never remove evidence to make
+  a report shorter.
+- Do not change quoted output, code, commands, or the fixed words `MET`, `NOT MET`, `PASS` and `FLAWS_FOUND`.
 
 ## Delivery
 

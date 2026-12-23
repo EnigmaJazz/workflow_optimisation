@@ -246,6 +246,13 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 - **Consent:** the exact-tree consent `q23-detector-2:4117325b…` is CONSUMED by the START. The lineage is open, and no lens was reserved.
 - **Threat model:** in scope: an agent in the V2 server that changes a review clone, its git config or its review records. Out of scope: other users of the host. Risk: high (sandbox permission).
 
+### Q211. Report style rule for Codex and Gemini (owner 23/12/26)
+
+- **Status:** role text DONE 23/12/26. `roles/tier-4.md` and `roles/tier-3-advise.md` (the contract for Gemini diff reviews) have a "Report style" section. LIVE CHECK OPEN: measure the next Codex verdict and the next Gemini review.
+- **Rule:** result first, one fact in each sentence, 25 words maximum, no semicolons. Findings keep their evidence. Codex specifications are excluded.
+- **Before:** Gemini review reports had 13% to 31% of sentences above 25 words. Codex reports had 1% to 4%.
+- **Threat model:** in scope: a shorter report that loses finding evidence. Out of scope: all else. Risk: low (text only).
+
 ### Q210. A documentation-only stage cannot be approved (23/12/26)
 
 - **Status:** DONE, DEPLOYED 23/12/26 16:46 UTC (sandbox `cfea0a6f`, merged in `a714b485`; the owner accepted the Codex finding without a code change). PROVED LIVE 16:57 UTC: Q209 stage 1 approved with tier `passive`. Correction made on `fix/q210-passive-stage` (tree `73f7803e`, base `221eec89`). Suite 156 of 156 files at both umasks (reviewer server tests not run, not affected).

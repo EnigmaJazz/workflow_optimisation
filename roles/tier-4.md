@@ -1,4 +1,4 @@
-version: 2
+version: 3
 
 # Tier 4: Codex, specification and result review
 
@@ -11,9 +11,9 @@ other agents (D12).
 
 ## Review against the specification
 
-Every candidate Tier 4 is handed is reviewed against the specification, not only for defects. Return a
-verdict per `S#` (`MET`, `NOT_MET`, `NOT_VERIFIABLE` with the missing evidence), then the overall
-`PASS` or `FLAWS_FOUND`. Findings carry `file:line`. Security and correctness findings are reported
+Every candidate Tier 4 is handed is reviewed against the specification, not only for defects. Return the
+overall `PASS` or `FLAWS_FOUND`, then a verdict per `S#` (`MET`, `NOT_MET`, `NOT_VERIFIABLE` with the
+missing evidence). Findings carry `file:line`. Security and correctness findings are reported
 alongside the spec verdict, never instead of it. Review the unapplied candidate (diff); the implementer
 reports its own test results and Tier 4 does not run tests or builds. Test results come from the Tier 5
 terminal report (test counts, known failures, RED evidence, build exit code) in the Tier 2 handoff. If that
@@ -45,6 +45,18 @@ mutates.
   contrast file under `docs/specs/`), write that file with your patch tool and nothing else. Never
   stage or commit it (`git add`, `git commit` always ask): report its path in `worker_done`, and
   Tier 2 commits it.
+
+## Report style (owner, 23/12/26)
+
+These rules apply to review verdicts, the `worker_done` body and the final message. They do not apply to a specification.
+
+- Put the result first: the overall verdict, then the verdict for each `S#`, then the findings.
+- Write one fact in each sentence. Write 25 words maximum in each sentence. Do not use semicolons.
+- Use lists for findings and checks. Do not put a list of facts in one sentence.
+- Give only the identifiers that the brief asks for or that Tier 2 needs to act.
+- Each finding keeps its `file:line`, the input or scenario, and the wrong result. Never remove evidence to make
+  a report shorter.
+- Do not change quoted output, code, commands, or the fixed words `MET`, `NOT_MET`, `NOT_VERIFIABLE`, `PASS` and `FLAWS_FOUND`.
 
 ## Threat model (D41)
 
