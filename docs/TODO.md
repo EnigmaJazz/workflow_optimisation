@@ -201,7 +201,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q202. Stage test evidence (D30) never passes: runner configuration and worker image (23/12/26)
 
-- **Status:** DONE 23/12/26, deployed by the owner (sandbox `8c347071`, new worker image, new `broker.env`). Not yet seen live: a stage finish that records a passing test run. Spec: sandbox `docs/specs/q202-stage-evidence-spec.md`.
+- **Status:** DONE 23/12/26, deployed by the owner (sandbox `8c347071`, new worker image, new `broker.env`). Not yet seen live: a stage finish that records a passing test run. Proof planned: `docs/briefs/q108-route-holder-staged.md`. Spec: sandbox `docs/specs/q202-stage-evidence-spec.md`.
 - **Facts (logs, code and a throwaway worker sandbox):**
   1. `BROKER_TEST_RUNNERS` names `/home/linuxbrew/.linuxbrew/bin/{bun,python3}`. The runners run in the worker sandbox, where that folder does not exist: exit 127 in both logs of 22/12/26 22:39. The image has `/usr/bin/python3` (3.13.5) and `/usr/local/bin/bun` (1.3.14). Both paths also exist on the host.
   2. `tests/__pycache__` is git-ignored and is not in `BROKER_EVIDENCE_IGNORED_ALLOW`, so `sandboxTree` gives no tree and no log is written (chain `cff0066b6a86f`).
@@ -228,6 +228,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q108. Daily pre-approved review flow for staged work (D37 as amended 2026-11-21)
 
+- **Next live chain (owner approved 23/12/26):** label `q108-route-holder`, worktree `workflow_optimisation/q108-route-holder` (`f917a078`), brief `docs/briefs/q108-route-holder-staged.md`. It closes the optional test gap below and must prove: a passing stage test run (Q202), an approved staged review, `host_codex_review` (Q195) and the Tier 1 check (Q102 R1). WAITS for the owner's path consent.
 - **Port reviewed (21/12/26, git-checked):** branch `feat/q108-w1-port` at `890e0f3e` (4 commits on `45d4d545`; fast-forward to `main` is possible). Native reviews approved and acknowledged; Codex r2 APPROVE (seq 2176) closed all four r1 findings; 73 focused tests OK. NOT merged: the live broker refuses `:` in labels (`CHAIN_LABEL_INVALID`), so the merge and deploy wait for sandbox Q196. Before the merge: full suite once. Replaces `40e832f` for `main`. Optional: `tests/test_q108_daily_review_consent.py:316-325` does not check which route holds `--committed-only`.
 - **Reconciled 28/11/26 (git-checked):** W1 `40e832f` committed, not on main. Q167 and Q173 merged, so S0 (Q174) and S1 (Q175) can start. W1 stays unmerged until both install.
 - **W1 (2026-11-21):** owner commit `40e832f`, tracker merge `55974e1`; `main` deferred until sandbox Q173, Q174, Q175 install. Native review refused before start (`lens_context_budget_exceeded`, dispatch `ctx_9a823ebf66f4`, no lineage): the regenerated one-line orchestrator prompt in `global-config/opencode.json` (~67K chars) exceeds the lens budget on any split, as in Q154. Owner, verbatim: "Yes" to a native-review exception with the Tier 4 Codex APPROVE (re-check 2) as review evidence, noting this is part of the reason for the intended significant cut-down of the orchestrator prompt (Q90-D1 prompt reduction).
