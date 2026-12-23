@@ -15,7 +15,7 @@ Look first at:
 1. Each caller of `assessmentTier` and `assertAssessmentEnvelope`, for example the task tick path. Find a caller for which `passive` now removes a check that `high` made.
 2. An envelope that is approved now and must be refused.
 
-Risk: medium (approval gate, one protected path).
+Risk: high (approval gate, one protected path).
 Threat model: in scope: a stage that needs a review and is approved without one. Out of scope: a hostile gentle-ai binary, hostile local users.
 
 Give each finding with file, line, a concrete input and the wrong result. Give MET or NOT MET for each requirement. Write a SECURITY section. Put findings beyond the threat model under OUT_OF_SCOPE; they do not block. End with PASS or FLAWS_FOUND.
