@@ -35,7 +35,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "96fea91af4de3ff5b1f461bfa22d96ee2cf3efb4267f384bcc3d599c467bd969"
+CURRENT_PROMPT_SHA256 = "9483a13900864dd3a7dd76df10e227a6993afc3c5c227f376286367a5dc2bb3f"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -1374,7 +1374,9 @@ class OrcaReportPromptSurfaces(unittest.TestCase):
         "Never invent or guess the identifiers",
         "Without an Orca dispatch preamble",
         # Q185: the broker accepts a one-line body, so the shape comes from short sentences.
-        "Put the result first, then one fact in each sentence, 25 words maximum, with no semicolon",
+        "The first sentence gives the result, not what you read or did",
+        "Put one fact in each sentence, 25 words maximum, with no semicolon",
+        "Do not join facts with a comma or",
         "Give only the identifiers that the brief asks for",
     )
     BULLET_START = "- When a turn starts from an Orca dispatch, report to the coordinator only through `host_orca_report`"
