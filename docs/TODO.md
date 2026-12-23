@@ -209,6 +209,10 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Effect until fixed:** the automatic gate and `host_codex_review` refuse staged work; Tier 2 dispatches Codex.
 - **Threat model:** in scope: a failed or missing test run that counts as a pass, or a runner of another project that counts for this one. Out of scope: a worker that forges its own tests. Risk: high (gate evidence).
 
+### Q203. An ordinary review START can use a consent and then be refused (Codex, 23/12/26)
+
+Status: queued. The two START branches without `pinnedHead` in the broker (`sdd-service.ts` `reviewStart`: owner approval and plain-root chain) send only the negotiated target. If the caller omits `contract`, `projection` or `lineage`, gentle-ai 5.3.0 can refuse the START after the broker reserved the consent. The staged route has the correction (`negotiatedStartIdentity`, Q201). Do the same for these two branches. The fault is older than Q201. Risk class: high (consent).
+
 ### Q108. Daily pre-approved review flow for staged work (D37 as amended 2026-11-21)
 
 - **Port reviewed (21/12/26, git-checked):** branch `feat/q108-w1-port` at `890e0f3e` (4 commits on `45d4d545`; fast-forward to `main` is possible). Native reviews approved and acknowledged; Codex r2 APPROVE (seq 2176) closed all four r1 findings; 73 focused tests OK. NOT merged: the live broker refuses `:` in labels (`CHAIN_LABEL_INVALID`), so the merge and deploy wait for sandbox Q196. Before the merge: full suite once. Replaces `40e832f` for `main`. Optional: `tests/test_q108_daily_review_consent.py:316-325` does not check which route holds `--committed-only`.
