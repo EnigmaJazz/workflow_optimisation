@@ -248,7 +248,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q213. Remove the systematic routing guard (owner yes, 23/12/26)
 
-- **Status:** READY. Workflow `chore/q213-remove-routing-guard` (`31ce4092`, `cf28d12b`) and sandbox `chore/q213-check-v2-stack` (`a3073820`). WAITS: owner merge, move of the two live files, derive and V2 restart.
+- **Status:** DONE 23/12/26, merged and deployed by the owner (workflow `c0a13352`, sandbox `41eb9e8b`; V2 started 22:02:40 UTC). Stack check PASS with 9 plugins, and derive has no open change. The two removed live files are in `~/.local/share/opencode-v2/removed-plugins-q213`.
 - **Change:** the plugin, its helper, its tests and its spec are removed. `WORKFLOW.md` "Tiny-fix limits" holds the limits. The sandbox stack check no longer expects the plugin.
 - **Protection lost (stated in `WORKFLOW.md`):** no plugin refuses a `general` or `explore` dispatch during an active Systematic skill. Qualified agent names (`systematic:x:y`) are no longer rewritten.
 - **Live files:** derive does not delete. If `systematic-routing-guard.ts` stays in the V2 config root, V2 loads it.
