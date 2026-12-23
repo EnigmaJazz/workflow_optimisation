@@ -285,7 +285,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q185. ASD-STE100 and quiet reporting across all tiers (owner, 29/11/26)
 
-- **Status:** IN PROGRESS. Parts 1-4 live, persona `custom` is set. Report rule READY 23/12/26: `fix/q185-report-style` (`c297fdff`), waits for the owner merge, derive and restart. Open after that: check the next live master report.
+- **Status:** IN PROGRESS. Parts 1-4 live, persona `custom` is set. Report rule DEPLOYED 23/12/26 (`c297fdff`, merged in `e4f301b6`). Open: check the next live master report.
 - **Cause (23/12/26):** the broker accepts a one-line `body` only (`assertOrcaBody`), so a master cannot send a list. The masters put all facts into long sentences. The two Q108 rebuild reports (seq 2370, 2371) also fail: 7 of 16 sentences have more than 25 words. The new prompt sentences ask for the result first, one fact in each sentence, and only the identifiers that the brief asks for. The broker guard is not changed.
 - **Report check 23/12/26:** three master reports (seq 2341, 2344, 2348) checked for sentence length only. 7 of 43 sentences have more than 25 words (longest 38), and each report is one paragraph. Not a pass. Check the `q108-route-holder` report next; its brief asks for STE and a list.
 - **Status 10/12/26: IN PROGRESS** (parts 1-4 live `edf39ae`; open: one master report checked as STE).
