@@ -43,6 +43,8 @@ Every source change needs the deploy step: `derive --apply`, then restart (`docs
 
 ### Q23. Magic Context mirror flattens tracker newlines
 
+- **Detector (23/12/26):** commit `2a37c601` on `test/q23-detector`, waits for the owner merge to `main`. It holds the staged result `149fd5ce` (chain `cff0066b6a86f`, stage 1). The first complete staged native review (lineage `review-519c797fd5483fbd`) ended `correction_required` with one CRITICAL finding, R3-001. The finding is false: it says that the new test fails, but all 7 tests pass on the exact result. The refuter did not correct it. The owner accepted the stage over this finding.
+
 - **Status:** DONE AND DEPLOYED 22/12/26 (main `bc8e8bf0`). The mirror was already suspended; the unit removed the text that still ordered agents to write and read it. Native review approved, Codex PASS after one fix (tracker readback). Open: three test advisories, spec `docs/specs/q23-detector-spec.md` on `test/q23-detector`, used as the first live staging chain.
 - **Earlier status:** PLANNED.
 - **Prerequisites:** none.
@@ -194,6 +196,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   4. Only `host_stage_approve` makes the review clone (`reviewStageAtClone`), and that is an owner decision after the stage is ready.
 - **Outcome:** the owner records one consent before the work starts. The master then completes the stages and their native reviews without the owner. Host apply and commit stay with the owner.
 - **Content limit (owner decision, 23/12/26, approved):** without the tree, the broker needs another limit against Q196's threat (an agent that puts other content under an approved label). Recommended: the consent names the chain label, the permitted paths and the number of reviews; the broker refuses a stage that changes another path.
+- **Live proof (23/12/26):** the first staged review ran from START to the final state on chain `cff0066b6a86f`, after Q203 and Q204. Not tested live: an approved result, and `host_stage_rework`.
 - **Test case:** chain `cff0066b6a86f` (Q23) stays READY. Since the Q201 deploy, its exact-tree consent of 23/12/26 is in use for the first live staged review.
 - **Threat model:** in scope: a confused agent that starts a review on content outside the approved work, or more reviews than approved. Out of scope: hostile local users, a compromised broker. Risk: high (security guard, consent).
 
