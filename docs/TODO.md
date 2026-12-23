@@ -213,16 +213,23 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q205. A stage test runner for the sandbox repository, and a finish that waits for it (owner approved the design work, 23/12/26)
 
-- **Status:** REVIEWED TWO TIMES, WAITS for the owner. Sandbox worktree `q205-stage-runner` (`feat/q205-stage-runner`, base `99e763ee`, staged tree `840a4b25`), spec `docs/specs/q205-stage-runner-spec.md` there. The owner approved the design. Codex recheck (seq 2354): both first blockers closed, one new blocker (a file list with a `find` error could pass). It is corrected with a test that failed before. The review budget is used, so the owner accepts or refuses the last correction. Full suite at 0002 and 0022: 3850 pass, 0 fail.
+- **Status:** DEPLOYED 23/12/26 (sandbox `54902b62`, merged in `0b5a6311`; the owner accepted the last correction). Worker proof: 156 of 156 files, 91 s. Not yet seen live: a sandbox stage with a passing `broker-tests` run.
 - **Facts:** the suite fits in a worker when each file has its own process: 155 of 155 files in 90 s. `sandbox_finish` gave two false timeouts on the first live test run, because the client waits 30 s for `prepareResult`.
 - **Seen in the same chain:** the writer of a staged chain asked for `sandbox_apply`. Tier 2 refused it. The broker lets a registered stage go through `applyResult` when the prompt is allowed. Not in Q205.
 - **Threat model:** in scope: a failed, partial or missing run that counts as a pass, a hidden exclusion. Out of scope: a worker that forges its tests. Risk: medium.
 
 ### Q206. One dispatch without a workspace refuses each `host_codex_review` of the Run (23/12/26)
 
-- **Status:** IN REVIEW. Sandbox worktree `q206-run-list` (`fix/q206-run-list`, base `99e763ee`, staged tree `b1b738b6`), spec `docs/specs/q206-run-list-spec.md` there. Codex review 1 of 2: `ctx_319ac842bc2b`. Then the owner commit, merge and broker restart.
+- **Status:** DONE, DEPLOYED 23/12/26 (sandbox `1ee35361`, merged in `0b5a6311`), Codex PASS. Proved live: the second Q108 call passed the Run check and stopped at the launch (Q207).
 - **Facts:** the first live staged call (Q108, chain `c97650265f54f`) gave `codex_review_run_refused` before a launch. The Run list holds `ctx_f8585ea2d328` and `ctx_f5f3ed09b647` (abandoned Q111 test dispatches) with no `workspace` field, and `parseOrcaCodexReviewWorkerList` refuses the full list. The corrected parser accepts the live list.
 - **Threat model:** in scope: a review for a worktree or a Run with no live dispatch. Out of scope: hostile Orca output. Risk: medium.
+
+### Q207. `host_codex_review` cannot launch: the broker is not an Orca terminal (23/12/26)
+
+- **Status:** WAITS for the owner decision on the design (it changes S13 of the Q195 spec).
+- **Facts:** the second Q108 call (seq 2357) gave `codex_review_launch_failed`. The same `worker-start` arguments from the broker folder, with no Orca variables and a worktree that does not exist, give `no_active_sender_terminal`. Orca needs a caller terminal, and only the Run coordinator or a worker with an active dispatch can start a worker. Q195 S13 forbids `--from`, so the route could not work live.
+- **Proposed:** the broker passes `--from` with the terminal of the live dispatch that the Run check already finds for this worktree. The caller cannot set it. To prove live: the address that gets the Codex `worker_done`.
+- **Threat model:** in scope: a launch in the name of a terminal of another worktree or Run. Out of scope: hostile Orca output. Risk: medium.
 
 ### Q203. An ordinary review START can use a consent and then be refused (Codex, 23/12/26)
 
