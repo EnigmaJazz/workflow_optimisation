@@ -213,6 +213,17 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner accepted one known limit (spec section 4: the pinned direct branch). spec sandbox `docs/specs/q203-start-identity-spec.md`. It also holds a second correction: a configured project whose folder was removed (`q102-r1b` in `BROKER_PROJECTS`) stopped each staged review with `ENOENT` (first live staged review, chain `cff0066b6a86f`, 23/12/26). The two START branches without `pinnedHead` in the broker (`sdd-service.ts` `reviewStart`: owner approval and plain-root chain) send only the negotiated target. If the caller omits `contract`, `projection` or `lineage`, gentle-ai 5.3.0 can refuse the START after the broker reserved the consent. The staged route has the correction (`negotiatedStartIdentity`, Q201). Do the same for these two branches. The fault is older than Q201. Risk class: high (consent).
 
+### Q204. The V2 server sandbox stops the lens review of a staged clone (first live staged review, 23/12/26)
+
+- **Status:** OPEN, owner decision (sandbox permission change).
+- **Fault:** `host_review_start` made lineage `review-519c797fd5483fbd`, but both lens Tasks were refused (`reviewer_relay_frame_refused`; provider reason `binding_mismatch`).
+- **Cause (tested 23/12/26):** the relay runs `gentle-ai review opencode-transport` in the V2 server sandbox. The nono profile grants `review-clones` as `read` only (`2f96020a`, on purpose). The folder was also made at 10:34:02, after the V2 start at 08:59:03. A copy of the real clone gave: no grant = refused, read grant = refused with the same reason, write grant = prompt received.
+- **Fix proposed:** (a) move `review-clones` from `filesystem.read` to `filesystem.allow` in `nono/profile/opencode-v2-secure.json`; (b) `scripts/start-secure-opencode-v2` makes the folder (mode 0700) before nono starts; (c) tests for both. Then the owner merges and restarts V2.
+- **Alternative:** the broker runs the transport for staged clones. The V2 server keeps read access only. This is a larger change.
+- **Not tested:** the steps after the lens prompt (result capture, validation) on a staged clone.
+- **Consent:** the exact-tree consent `q23-detector-2:4117325b…` is CONSUMED by the START. The lineage is open, and no lens was reserved.
+- **Threat model:** in scope: an agent in the V2 server that changes a review clone, its git config or its review records. Out of scope: other users of the host. Risk: high (sandbox permission).
+
 ### Q108. Daily pre-approved review flow for staged work (D37 as amended 2026-11-21)
 
 - **Port reviewed (21/12/26, git-checked):** branch `feat/q108-w1-port` at `890e0f3e` (4 commits on `45d4d545`; fast-forward to `main` is possible). Native reviews approved and acknowledged; Codex r2 APPROVE (seq 2176) closed all four r1 findings; 73 focused tests OK. NOT merged: the live broker refuses `:` in labels (`CHAIN_LABEL_INVALID`), so the merge and deploy wait for sandbox Q196. Before the merge: full suite once. Replaces `40e832f` for `main`. Optional: `tests/test_q108_daily_review_consent.py:316-325` does not check which route holds `--committed-only`.
