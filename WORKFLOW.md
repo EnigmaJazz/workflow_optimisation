@@ -163,7 +163,7 @@ These limits are the source of truth for the one-way tripwire. A change is not a
 - It touches more than 2 files.
 - It adds or deletes a file.
 - It changes a denylisted path: `verify-workflow.sh`, `global-config/opencode.json`, `global-config/systematic.jsonc`, `global-config/plugins/**`, `**/permissions/**`, `**/auth/**`, `**/crypto/**` or `**/public-api/**`.
-- It writes an executable file: a script or executable extension, or content that opens with a shebang.
+- It writes an executable file: content with a shebang line, or one of these extensions: `.sh`, `.bash`, `.zsh`, `.fish`, `.py`, `.pl`, `.rb`, `.js`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.jsx`, `.ps1`, `.bat`, `.cmd`, `.exe`, `.com`, `.bin`, `.jar`, `.wasm`.
 
 No plugin enforces these limits. The dispatcher applies them.
 <!-- workflow:anchor workflow.tiny-fix-tripwire:end -->
@@ -190,7 +190,7 @@ The `gentle-orchestrator` is a strictly read-only technical lead.
 - Tests, builds, installs, formatters, Git mutation, router-log writes, and project commands are executor work, except the narrowly defined fixed-tool exception below.
 - The orchestrator may draft plan documents through the ask-gated `host_plan_write` fixed tool (plan documents only, never code or configuration) and run narrowly defined, pre-registered tests through the allow-gated `host_test_run` fixed tool (never arbitrary caller argv, pipes, redirects, or shell). These fixed control-plane exceptions grant no generic Bash, edit/write, sandbox mutation, Git, `gh`, or `systemctl` authority, and a failed or unavailable test run is evidence, never permission to widen authority. `host_test_run` is not implemented in the current surface and remains inert until the host tool ships.
 - Provider-issued CLI-shaped lifecycle commands do not grant shell authority. Run them only through an available reviewed fixed/native integration or correctly authorized delegated executor; otherwise stop as blocked.
-- Named Systematic/frontend/review specialists take precedence over generic `explore`/`general`.
+- Named Systematic/frontend/review specialists take precedence over generic `explore`/`general`. No plugin refuses a generic dispatch; the orchestrator applies this rule.
 - When no named specialist owns the work, use `explore` as the read-only researcher fallback and `gentle-ai-worker` as the sandbox writer.
 - Keep primary code review independent of the writer's model family: `gentle-ai-verify-lean` reviews `gentle-ai-worker` work, and the verifier's family pair [`gentle-ai-worker`, `gentle-ai-verify-lean`] enforces it. Provider changes within one family do not count as independence. If a live fallback makes the writer and reviewer share a family, dispatch an authorized independent review specialist before accepting the review; preserve the native review lifecycle rules.
 - The orchestrator must not dispatch a writer that shares its own model family. This applies to every unit, because the orchestrator dispatches every writer directly (`gentle-ai-worker`, or `frontend-apply` for frontend implementation); the verifier's family pair [`gentle-orchestrator`, `gentle-ai-worker`] enforces it. Independence is compared by model family, not provider prefix; provider changes within one family do not count as independence. The writer may be the CLOUD or LOCAL tier, provided its model family differs from the orchestrator's. An unrecognized model family is NOT proven independent and must fail closed; do not silently treat an unknown family as independent.

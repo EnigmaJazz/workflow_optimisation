@@ -30,12 +30,16 @@ PROMPT_TEST = ROOT / "tests" / "test_orchestrator_prompt_source.py"
 
 
 LIMITS_ANCHOR = "workflow.tiny-fix-tripwire"
+EXECUTABLE_EXTENSIONS = (
+    "sh bash zsh fish py pl rb js mjs cjs ts tsx jsx ps1 bat cmd exe com bin jar wasm".split()
+)
 LIMITS = (
     "These limits are the source of truth for the one-way tripwire.",
     "It has more than 20 authored changed lines.",
     "It touches more than 2 files.",
     "It adds or deletes a file.",
-    "It writes an executable file: a script or executable extension, or content that opens with a shebang.",
+    "It writes an executable file: content with a shebang line, or one of these extensions: "
+    + ", ".join(f"`.{ext}`" for ext in EXECUTABLE_EXTENSIONS) + ".",
     "No plugin enforces these limits. The dispatcher applies them.",
 )
 DENYLIST = {
