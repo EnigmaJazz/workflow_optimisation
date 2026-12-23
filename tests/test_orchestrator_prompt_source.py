@@ -35,7 +35,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "5dd1f2c9eb84cc6703deedc398488697a40df8ea8a08ee956548a9fa7255b900"
+CURRENT_PROMPT_SHA256 = "0b59324088ede618fad46f2cdb214ec6b05187d7c28159eadbc6c0c3158669db"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
