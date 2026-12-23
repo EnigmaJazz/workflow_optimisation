@@ -6,6 +6,43 @@ Q-numbers are stable; `scripts/tracker_drift.py` reads this file too. Dated reas
 
 ## Done
 
+### Closed on 23/12/26
+
+### Q111. One master OpenCode 2 orchestrator per repo; background delegation; questions go to the delegating Tier 2
+
+- **Status:** DONE 23/12/26. All parts are live: ask, reply and `read_reply` (live PASS 22/12/26, no terminal input), an answer to a second prompt while a writer ran (live 22/12/26), and `blocked` reported as `failed` (sandbox `20814e13`, workflow `55430633`, deployed 23/12/26).
+- **Before:** IN PROGRESS 22/12/26. Delivered: one master per repository, Run-bound dispatch, the report step (Q104) and background subagents in the prompt.
+  - **Question channel:** `host_orca_report` `ask` (Q171) is the channel. It broke with Orca CLI 1.4.273: a new question returns at once
+    with a new receipt, and the broker reports `unconfirmed` (live capture 22/12/26). The fix is LIVE (sandbox `38c35e67`, merge `f10848ea`, broker
+    restarted 07:09 UTC). Codex PASS (`docs/briefs/q111-ask-receipt-review.md`).
+  - **Live trial (22/12/26):** the ask returned `awaiting_reply` and reached Tier 2. A second prompt got an answer while the writer ran. The
+    `orca orchestration reply` text did not reach the master: Orca gives a CLI command to run, and the master has no shell. Tier 2 sent the
+    answer as a terminal prompt. Until the broker can read a reply, always answer a master in its terminal.
+- **Earlier status:** PLANNED. **Prerequisites:** Q104 (role contracts wired). **Source:** owner, 2026-11-07.
+- **Description:**
+  - **Topology.** Tier 2 delegates to ONE retained OpenCode 2 master (`gentle-orchestrator`) session per
+    repository, never to a fresh session per worktree. The master delegates to PMs (`pm-odd`, `pm-systematic`),
+    which may run in parallel, each in its own worktree. `roles/tier-2.md` and `roles/README.md` say so, and
+    Tier 2 finds the master with `worker-list` before it launches anything. (2026-11-07 Tier 2 launched Q107 and
+    Q109/Q106 as separate sessions with `orca agent launch`; that was the wrong shape and is corrected by this
+    item.)
+  - **Background delegation.** Nothing yet tells the orchestrator to delegate in the background, so a new prompt
+    waits for the running subagent. Add to the orchestrator contract (D32, OpenCode 2 allows background
+    subagents): dispatch PMs and independent subagents in the background, keep the thread free for the next
+    prompt, collect results on completion, and never block on a subagent whose result is not needed to decide the
+    next step. Verify with a probe: a second prompt is answered while a PM runs.
+  - **Questions.** A Tier 5 question goes to the Tier 2 session that delegated the work (not the owner's
+    terminal): Tier 2 answers it from the spec and the queue, takes the advisor when the answer is not clear
+    (advice is evidence, not approval), and holds for the owner only when it needs a product or consent decision.
+    The channel must be one that works (`ask` timed out on the broker, Q104a), so choose it with Q104a. Until
+    then Tier 2 reads blocked terminals itself (`orca terminal read`).
+  - **Report back (found 2026-11-07).** The Q107 session finished and told nobody: no role prompt tells an
+    OpenCode 2 orchestrator to report to Orca (`host_orca_report` `worker_done`, once, at the terminal state), and a
+    session started with `orca agent launch` has no Run to report to. Put the report step in the orchestrator
+    contract (Q104) and make every dispatch Run-bound (below); until then Tier 2 reads terminals after launch.
+  - **Report binding.** Dispatches carry the Run (`--run`) so `worker_done` and questions reach the watcher; a
+    session started with `orca agent launch` is not bound to the Run.
+
 ### Closed on 22/12/26
 
 ### Q13. Cross-project items (old item 8) — agent-sandbox-integration
