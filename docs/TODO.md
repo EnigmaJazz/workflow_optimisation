@@ -185,7 +185,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q201. Staged native review: consent at the start, and a live route (owner, 23/12/26)
 
-- **Status:** QUEUED 23/12/26. The owner must select the content limit (below) before the spec.
+- **Status:** IN PROGRESS 23/12/26. Owner selected the content limit: chain label, permitted paths and number of reviews. Worktree `q201-staged-review`; the spec comes next.
 - **Source:** owner, 23/12/26: for real staged work, the consent must come at the start, because a consent after the stage is ready "defeats the point of staging".
 - **Facts (read in sandbox `20814e13`; not run):**
   1. `reviewConsentRecord` accepts a chain consent only with the exact candidate tree (`CONSENT_LABEL_TREE_REQUIRED`, Q196). The tree exists only after the stage is ready.
@@ -193,7 +193,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
   3. `resolveReviewStartBinding` (`broker/src/sdd-service.ts`) refuses a chain in a D36 worktree project, because `baseProjectID(clone.projectID)` must equal the project id. All feature work uses such worktrees.
   4. Only `host_stage_approve` makes the review clone (`reviewStageAtClone`), and that is an owner decision after the stage is ready.
 - **Outcome:** the owner records one consent before the work starts. The master then completes the stages and their native reviews without the owner. Host apply and commit stay with the owner.
-- **Content limit (owner decision):** without the tree, the broker needs another limit against Q196's threat (an agent that puts other content under an approved label). Recommended: the consent names the chain label, the permitted paths and the number of reviews; the broker refuses a stage that changes another path.
+- **Content limit (owner decision, 23/12/26, approved):** without the tree, the broker needs another limit against Q196's threat (an agent that puts other content under an approved label). Recommended: the consent names the chain label, the permitted paths and the number of reviews; the broker refuses a stage that changes another path.
 - **Test case:** chain `cff0066b6a86f` (Q23) stays READY. The consent recorded on 23/12/26 cannot be used on it.
 - **Threat model:** in scope: a confused agent that starts a review on content outside the approved work, or more reviews than approved. Out of scope: hostile local users, a compromised broker. Risk: high (security guard, consent).
 
