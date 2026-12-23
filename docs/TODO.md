@@ -246,6 +246,15 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 - **Consent:** the exact-tree consent `q23-detector-2:4117325b…` is CONSUMED by the START. The lineage is open, and no lens was reserved.
 - **Threat model:** in scope: an agent in the V2 server that changes a review clone, its git config or its review records. Out of scope: other users of the host. Risk: high (sandbox permission).
 
+### Q213. Remove the systematic routing guard (owner yes, 23/12/26)
+
+- **Status:** READY. Workflow `chore/q213-remove-routing-guard` (`31ce4092`, `cf28d12b`) and sandbox `chore/q213-check-v2-stack` (`a3073820`). WAITS: owner merge, move of the two live files, derive and V2 restart.
+- **Change:** the plugin, its helper, its tests and its spec are removed. `WORKFLOW.md` "Tiny-fix limits" holds the limits. The sandbox stack check no longer expects the plugin.
+- **Protection lost (stated in `WORKFLOW.md`):** no plugin refuses a `general` or `explore` dispatch during an active Systematic skill. Qualified agent names (`systematic:x:y`) are no longer rewritten.
+- **Live files:** derive does not delete. If `systematic-routing-guard.ts` stays in the V2 config root, V2 loads it.
+- **Review:** Gemini FLAWS_FOUND, 1 of 2 (one stale test variable, one lost protection without a statement). Both corrected, no recheck. Full suite: 1742 tests OK.
+- **Reviewer brief lesson:** the Tier 3 hook refuses `git show --stat` and `git grep`, and cuts a large `git show`. For a large diff, write split diff files into the review worktree.
+
 ### Q212. The native review refuses the tracker branch (23/12/26)
 
 - **Status:** CAUSE FOUND, owner pushed the branch 23/12/26 (`93e7a7bb`).
@@ -255,7 +264,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q211. Report style rule for Codex and Gemini (owner 23/12/26)
 
-- **Status:** role text DONE 23/12/26. `roles/tier-4.md` and `roles/tier-3-advise.md` (the contract for Gemini diff reviews) have a "Report style" section. LIVE CHECK OPEN: measure the next Codex verdict and the next Gemini review.
+- **Status:** role text DONE 23/12/26. `roles/tier-4.md` and `roles/tier-3-advise.md` (the contract for Gemini diff reviews) have a "Report style" section. LIVE CHECK PASS 23/12/26: Codex (seq 2375, 2376; longest sentence 23 words) and Gemini (Q213 review; 56 sentences, longest 21 words).
 - **Claude:** DONE 23/12/26 (owner yes). The line "Write one fact in each sentence." is in `~/.claude/output-styles/ste-quiet.md` and `~/.claude/CLAUDE.md`.
 - **Rule:** result first, one fact in each sentence, 25 words maximum, no semicolons. Findings keep their evidence. Codex specifications are excluded.
 - **Before:** Gemini review reports had 13% to 31% of sentences above 25 words. Codex reports had 1% to 4%.
