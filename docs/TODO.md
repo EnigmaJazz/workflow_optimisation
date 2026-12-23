@@ -256,7 +256,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q209. Bun upgrade procedure in the sandbox recovery guide (small live staged chain)
 
-- **Status:** APPROVED and APPLIED by the owner 23/12/26 16:59 UTC, committed on `docs/q209-bun-upgrade`, WAITS for the owner merge (docs only, no restart) (chain `c15c9e1b88b66` stage 1, result `7a1501b0`, tree `70b1434e`, `docs/recovery.md` only, 28 lines, assess passive, no review due). Q205 and Q208 are proved. Q185 passes on length only (seq 2372).
+- **Status:** DONE 23/12/26. APPROVED and APPLIED by the owner 16:59 UTC, committed `ee39424d`, merged in sandbox `cd451724` (chain `c15c9e1b88b66` stage 1, result `7a1501b0`, tree `70b1434e`, `docs/recovery.md` only, 28 lines, assess passive, no review due). Q205 and Q208 are proved. Q185 passes on length only (seq 2372).
 - **Seen:** the master used about 10 minutes and 90K context after the stage was ready. Tier 2 sent it the test-run id, and it reported at once. The cause of the long search is not confirmed.
 - **Scope:** (owner: do the live checks now). Brief `docs/briefs/q209-live-checks.md`, worktree `agent-sandbox-integration/q209-bun-upgrade`. It must prove: one master report passes the Q185 style check, a sandbox stage records a passing `broker-tests` run (Q205), and a worker starts with the broker on Bun 1.4.5 (Q208).
 
@@ -299,7 +299,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q185. ASD-STE100 and quiet reporting across all tiers (owner, 29/11/26)
 
-- **Status:** IN PROGRESS. Parts 1-4 live, persona `custom` is set. Report rule DEPLOYED 23/12/26 (`c297fdff`, merged in `e4f301b6`). Report check after the deploy (seq 2372): 3 sentences, longest 22 words, result first. It fails `one fact in each sentence`: sentence 2 has six facts. WAITS: owner accepts or asks for a further change.
+- **Status:** IN PROGRESS. Parts 1-4 live, persona `custom` is set. Report rule DEPLOYED 23/12/26 (`c297fdff`, merged in `e4f301b6`). Report check after the deploy (seq 2372): 3 sentences, longest 22 words, result first. It fails `one fact in each sentence`: sentence 2 has six facts. The report also came after a Tier 2 message, so it is weak evidence. Owner 23/12/26: keep Q185 OPEN until the next normal Gentle-Orchestrator report. If that report also puts many facts in one sentence, correct the rule.
 - **Cause (23/12/26):** the broker accepts a one-line `body` only (`assertOrcaBody`), so a master cannot send a list. The masters put all facts into long sentences. The two Q108 rebuild reports (seq 2370, 2371) also fail: 7 of 16 sentences have more than 25 words. The new prompt sentences ask for the result first, one fact in each sentence, and only the identifiers that the brief asks for. The broker guard is not changed.
 - **Report check 23/12/26:** three master reports (seq 2341, 2344, 2348) checked for sentence length only. 7 of 43 sentences have more than 25 words (longest 38), and each report is one paragraph. Not a pass. Check the `q108-route-holder` report next; its brief asks for STE and a list.
 - **Status 10/12/26: IN PROGRESS** (parts 1-4 live `edf39ae`; open: one master report checked as STE).
