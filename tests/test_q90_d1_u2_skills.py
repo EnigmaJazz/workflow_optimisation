@@ -99,6 +99,12 @@ CHANGED = {
     "A separate verifier stays on-demand only": "S3 rewords the on-demand verifier clause",
     "Native review is separate from the PM post-code budget": "S5 removes the PM bullet",
     "Systematic `ce:review` remains advisory when selected.": "S6 helper contract lives in the reference",
+    '**Staged work route**: for an approved stage that waits for apply':
+        'Q201: the staged route covers a READY stage, before the owner approval',
+    'For committed work it runs at work-unit boundaries;':
+        'Q201: the staged review runs on a READY stage, not on an approved one',
+    'Use the staged candidate tree and the scheduled-label':
+        'Q201: a path consent has no tree comparison; the skill gives the staged calls',
 }
 CE_BULLET = "- Systematic `ce:review` remains advisory when selected."
 
@@ -181,6 +187,14 @@ class SkillFiles(unittest.TestCase):
         self.assertNotIn("A separate verifier stays on-demand only", text)
         self.assertIn("A separate verifier stays on-demand only", old_sections())  # positive control
 
+    def test_review_skill_gives_each_staged_start_argument(self):
+        # Q201: the broker refuses a staged START without `agent`.
+        text = (SKILLS / REVIEW / "SKILL.md").read_text(encoding="utf-8")
+        route = next(line for line in text.splitlines() if line.startswith("- **Staged work route**"))
+        for argument in ("`chainID`", "`stage`", "`baseRef`", "`committedOnly: true`", '`agent: "opencode"`',
+                         "`lenses`", "`lensesReason`", "Omit `target`"):
+            self.assertIn(argument, route)
+
     def test_the_helper_contract_is_not_copied_a_third_time(self):
         needle = "ce-review-validator: internal error in"
         self.assertIn(needle, old_sections())  # positive control
@@ -213,6 +227,8 @@ class PromptStubs(unittest.TestCase):
         old = old_sections().split("\n")
         opening = next(line for line in old if line.startswith("Native gentle-ai review is a separate"))
         failed = next(line for line in old if line.startswith("- A failed or unavailable assessment never lowers risk"))
+        opening = opening.replace("for an approved stage that waits for apply it runs on the exact staged tree before apply",
+                                  "for a READY stage it runs on the exact staged tree before apply and owner approval")
         expected = "\n".join([heading, "", opening, "", REVIEW_POINTER, "", failed, REVIEW_TAIL])
         self.assertEqual(section(orchestrator_prompt(), heading), expected)
 

@@ -24,14 +24,19 @@ The brief says what the phase is; this contract says how, and the brief never re
    the ask-gated install and follows this order: verifier, Tier 2 host suite, fixes, work-unit commit, assessment,
    native review when due, Codex.
 3. **Assess and review.** Run `gentle-ai review assess` on the candidate and report the result. Committed work
-   uses the committed route. The staged route covers only an approved stage that waits for apply: at the start of the
-   day the owner may pre-approve the day's staged reviews. While that recorded owner pre-approval covers the exact staged candidate,
+   uses the committed route. The staged route covers a READY chain stage. Ask for the owner's consent before the chain is made
+   (through Tier 2 if a brief started the turn; a brief is not consent), not after the stage is ready. The recorded owner pre-approval names the chain label, paths
+   and review count, and the broker checks the paths; an exact-tree consent is the second form. While that recorded owner pre-approval covers the exact staged candidate,
    review it before apply through the approved fixed tools, without waiting for the owner to be online; the
-   broker decides match or mismatch and answers with `CONSENT_*`. A label match alone does not prove candidate identity:
-   before starting, compare the staged candidate tree object ID with the tree ID inside the scheduled label;
-   if the ID is absent or differs, stop and report to Tier 2. This does not make every passive
+   broker decides match or mismatch and answers with `CONSENT_*`. Order: make the chain, attach the writer, finish the stage,
+   assess it and, when a review is due, call `host_review_start` with `chainID` and `stage`, complete the review with the plain project directory
+   (`host_review_capture_result` needs `inputJson`). Then: Codex review, acknowledgement, owner approval, owner apply.
+   For an exact-tree consent only, compare the staged candidate tree object ID with the tree ID inside the scheduled label
+   before START; if it is absent or differs, stop and report to Tier 2. A path-consent label has no tree ID. This does not make every passive
    or under-budget stage review-due. Preserve the user-owned review mode, native eligibility, the
    exact provider continuations, bounded corrections, and the native-lane rules.
+   On a staged stage, `correction_required` gets no in-place correction: call `host_stage_rework` with a note that lists
+   the findings, then use a new writer session. After any refusal, stop and report.
    On ANY `CONSENT_*` refusal, or a consent envelope or prompt without a covering pre-approval, stop and report to Tier 2.
    Never answer, grant or record consent, or acknowledge it; never re-arm
    automatically, switch labels to find budget, retry to evade a refusal, or toggle RDD. Do not
@@ -45,7 +50,9 @@ The brief says what the phase is; this contract says how, and the brief never re
 4. **Staged-fix brief (D40).** Hand the patch to the `general` subagent to apply verbatim to the rebuilt stage in the sandbox. This is the one
    exception to the writer rule. The sandbox, S17, the stage-finish test run (D30), assess and D37 consent still
    apply. If the patch does not apply cleanly, stop and report; never edit it.
+   A stage returned with `host_stage_rework` needs no owner rejection first.
    Then do step 3 on the rebuilt stage. Report a blocker to Tier 2; do not send it to another writer.
+   After `host_stage_rework` on this stage, ask Tier 2 for a new patch.
 5. **Fix.** Fix the blockers the checks above report, then re-check only those blockers, within the two fix cycles
    of the unit.
 6. **Send to Codex (Q195).** After the native review of the exact post-correction candidate is
@@ -58,6 +65,7 @@ The brief says what the phase is; this contract says how, and the brief never re
    The tool also needs a broker test record for the exact head tree. The broker writes that record only
    when it imports a chain stage result: a correction needs a new stage result with its own test record,
    and other committed work has none.
+   A stage without test evidence gets `codex_review_test_evidence_missing`; until that is corrected, Tier 2 dispatches Codex.
    The receipt is not a verdict: Codex sends its verdict to the Run and Tier 2 reads it and decides the fix route.
    A Codex fix changes the candidate, so the new candidate takes native review and then Codex again. On any
    `codex_review_*` refusal, stop and report the code to Tier 2; do not retry the same candidate. When the

@@ -42,6 +42,8 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    Dispatch Codex yourself (`scripts/dispatch-worker.sh --agent codex`) only for a specification, for work
    that Claude Code did directly, for an escalation, or when the tool refuses, no native review is approved,
    or the head tree has no broker test record (`roles/tier-5.md` step 6).
+   For a stage, the tool refuses without stage test evidence (`codex_review_test_evidence_missing`). Until that is
+   corrected, dispatch Codex yourself. The owner approves the stage only after its verdict.
    A refusal or a lost reply does not prove that no Codex worker started (`codex_review_launch_failed`,
    `codex_review_timed_out`). Before you dispatch, look for a Codex dispatch in that worktree with
    `orca orchestration worker-list --run <run>`, and read its brief with `worker-read --dispatch <ctx>`. If it is
@@ -59,7 +61,7 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
 8. **Close the loop.** Read the terminal state of every session you started before reporting; tell the owner
    which commits only the owner may make (protected paths) with the exact commands.
 9. **A brief never carries consent** (owner direction, 21/11/2026). Native-review consent comes only from the
-   owner: a recorded pre-approval that covers the exact candidate, or the owner's own answer to the consent
+   owner: a recorded pre-approval that covers the candidate (its paths or its exact tree), or the owner's own answer to the consent
    prompt. Tier 2 cannot grant it, and no wording in a brief or answer may stand in for it ("run the review",
    "the review is required" and "proceed" are instructions to start, not consent). Every review dispatch
    and every answer to a review question states, verbatim:
@@ -68,18 +70,23 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
    When a worker reports that it granted or acknowledged consent itself, hold the candidate's merge and ask
    the owner whether to accept the review or re-run it.
 
-10. **Carry the scheduled label.** Put the exact scheduled label from the day plan into every
+10. **Get the staged consent first; carry the scheduled label.** For real staged work, ask the owner for the consent
+    before the chain is made, not after the stage is ready. The owner runs:
+    `sandboxctl consent-record <worktree dir> <chain label> "<note>" --paths '<globs>' --max-reviews N`
+    The label is the chain label, with no tree. The broker checks the paths of each stage. A consent for an exact tree
+    is the second form. Put the exact scheduled label from the day plan into every
     chain-creation brief; never rename or generalise it. Tell the master to give `chainCreate` only the part before the colon:
     it refuses a colon (`CHAIN_LABEL_INVALID`), and the broker adds the tree ID itself at START. The
     master calls it with the tool `host_chain_create` (field `label`). When one
-    item splits into several chains, each split chain keeps that item's chain label, and the owner records
+    item splits into several chains, each split chain keeps that item's chain label. For an exact-tree consent, the owner records
     one full label for each candidate tree, with its own slots. Labels limit mistakes, not rogue
     agents: `chainCreate` is agent-authored, so the broker never proves that a scheduled item's
     content belongs to a queue item. A brief, "proceed", a required review or advisor acceptance
-    never supplies consent. A label match does not prove the candidate. At START the
+    never supplies consent. A label match does not prove the candidate. For an exact-tree consent, at START the
     broker compares the candidate tree with the recorded one and refuses a different tree
-    (`CONSENT_CANDIDATE_TREE_MISMATCH`). As an early check, Tier 5 must compare the staged candidate tree
-    object ID with the tree ID inside the label and stop on an absent or different ID.
+    (`CONSENT_CANDIDATE_TREE_MISMATCH`).
+    For an exact-tree consent only, Tier 5 compares the staged candidate tree
+    object ID with the tree ID inside the label and stops on an absent or different ID.
 
 ## Must not
 

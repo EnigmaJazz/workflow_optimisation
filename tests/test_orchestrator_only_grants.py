@@ -1,7 +1,8 @@
 """Pin the grants of the host tools that only the orchestrator has.
 
 `host_git_read` and `host_service_logs` return repository content and service logs.
-The `host_chain_*` tools change staging chain records in the broker (Q108).
+The `host_chain_*` tools change staging chain records in the broker (Q108), and
+`host_stage_rework` returns a READY stage of the orchestrator for rework (Q201).
 Each is `allow` for gentle-orchestrator, `deny` globally, and has no grant in any other agent.
 """
 
@@ -17,6 +18,7 @@ TOOLS = (
     "host_chain_create",
     "host_chain_attach",
     "host_chain_status",
+    "host_stage_rework",
 )
 ORCHESTRATOR = "gentle-orchestrator"
 
