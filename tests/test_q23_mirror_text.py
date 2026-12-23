@@ -9,6 +9,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 
+# Relative paths of the normative files that forbidden_mirror_lines checks for
+# suspended tracker mirror orders, as listed in docs/specs/q23-mirror-text-spec.md.
 S1_FILES = (
     "WORKFLOW.md",
     "global-config/AGENTS.md",
@@ -35,9 +37,6 @@ FORBIDDEN_ORDER_PATTERNS = tuple(
         r"the (?:full|final|complete|ODD) tracker mirror",
         r"Magic Context is its recovery mirror",
         r"in the tracker and mirror",
-        r"in the tracker and Magic Context mirror",
-        r"in the feature document and full Magic Context mirror",
-        r"the task record and its Magic Context mirror",
         r"mirror write and verification|the mirror write is not performed|with mirror write",
         r"for mirror verification|read back the mirror|read back both|on long-chat resume read both",
         r"owns writing and verifying|writes and verifies the",
@@ -75,10 +74,9 @@ def forbidden_mirror_lines(text):
     """Return (line_number, line) for orders on the suspended Magic Context tracker mirror."""
     out = []
     for number, line in enumerate(text.splitlines(), 1):
-        if SUSPENDED_STATEMENT in line:
-            continue
+        remaining = line.replace(SUSPENDED_STATEMENT, "")
         for pattern in FORBIDDEN_ORDER_PATTERNS:
-            if pattern.search(line):
+            if pattern.search(remaining):
                 out.append((number, line.strip()))
                 break
     return out
@@ -92,6 +90,15 @@ class Q23MirrorText(unittest.TestCase):
                 self.assertTrue(path.is_file(), f"{relpath} missing")
                 found = forbidden_mirror_lines(path.read_text(encoding="utf-8"))
                 self.assertEqual(found, [], f"forbidden mirror order in {relpath}: {found}")
+
+    def test_order_after_suspended_statement_is_detected(self):
+        sample = SUSPENDED_STATEMENT + " Record it in the tracker and its Magic Context mirror."
+        found = forbidden_mirror_lines(sample)
+        self.assertEqual(
+            found,
+            [(1, sample.strip())],
+            f"detector missed order on suspended statement line: {found!r}",
+        )
 
     def test_positive_control_catches_synthetic_old_orders(self):
         for sample in SYNTHETIC_OLD_ORDERS:
