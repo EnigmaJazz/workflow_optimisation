@@ -197,6 +197,18 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 - **Test case:** chain `cff0066b6a86f` (Q23) stays READY. The consent recorded on 23/12/26 cannot be used on it.
 - **Threat model:** in scope: a confused agent that starts a review on content outside the approved work, or more reviews than approved. Out of scope: hostile local users, a compromised broker. Risk: high (security guard, consent).
 
+### Q202. Stage test evidence (D30) never passes: runner configuration and worker image (23/12/26)
+
+- **Status:** CAUSE PROVEN 23/12/26; waits for the owner's approval of the fix.
+- **Facts (logs, code and a throwaway worker sandbox):**
+  1. `BROKER_TEST_RUNNERS` names `/home/linuxbrew/.linuxbrew/bin/{bun,python3}`. The runners run in the worker sandbox, where that folder does not exist: exit 127 in both logs of 22/12/26 22:39. The image has `/usr/bin/python3` (3.13.5) and `/usr/local/bin/bun` (1.3.14). Both paths also exist on the host.
+  2. `tests/__pycache__` is git-ignored and is not in `BROKER_EVIDENCE_IGNORED_ALLOW`, so `sandboxTree` gives no tree and no log is written (chain `cff0066b6a86f`).
+  3. Each project must pass each runner (`service.ts` `requiredCommands`), so a workflow stage also needs `broker-unit`.
+  4. With the correct Python path, the workflow suite in the image (stage `149fd5ce`) gives 19 failures and 32 errors in 64 s. Causes seen: no `node`, no `sqlite3`, and the home folder `/nonexistent`. One failure (`test_derive_v2_config` 7b) is not explained.
+- **Fix proposed:** (a) an optional `projects` field for each runner (broker code, S17); (b) runner configuration with `/usr/bin/env HOME=/tmp PYTHONPYCACHEPREFIX=/tmp/pyc` and the image paths, plus the `__pycache__` folders in the allow list; (c) `nodejs` and `sqlite3` in `scripts/build-worker-image`, then an owner rebuild of the image; (d) a run of both suites in the new image before the configuration changes.
+- **Effect until fixed:** the automatic gate and `host_codex_review` refuse staged work; Tier 2 dispatches Codex.
+- **Threat model:** in scope: a failed or missing test run that counts as a pass, or a runner of another project that counts for this one. Out of scope: a worker that forges its own tests. Risk: high (gate evidence).
+
 ### Q108. Daily pre-approved review flow for staged work (D37 as amended 2026-11-21)
 
 - **Port reviewed (21/12/26, git-checked):** branch `feat/q108-w1-port` at `890e0f3e` (4 commits on `45d4d545`; fast-forward to `main` is possible). Native reviews approved and acknowledged; Codex r2 APPROVE (seq 2176) closed all four r1 findings; 73 focused tests OK. NOT merged: the live broker refuses `:` in labels (`CHAIN_LABEL_INVALID`), so the merge and deploy wait for sandbox Q196. Before the merge: full suite once. Replaces `40e832f` for `main`. Optional: `tests/test_q108_daily_review_consent.py:316-325` does not check which route holds `--committed-only`.
