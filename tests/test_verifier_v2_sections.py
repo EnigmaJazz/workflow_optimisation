@@ -159,10 +159,9 @@ class SectionSixPluginMirrors(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.ws, self.v1, self.v2 = self.root / "workspace", self.root / "v1", self.root / "v2"
         self.home, self.shim, self.tmp = self.root / "home", self.root / "bin", self.root / "tmp"
-        for path in (self.ws / "global-config/plugins/lib", self.ws / "tests/routing-guard", self.v1 / "plugins/lib",
+        for path in (self.ws / "global-config/plugins/lib", self.v1 / "plugins/lib",
                      self.v2 / "plugins", self.home, self.shim, self.tmp):
             path.mkdir(parents=True, exist_ok=True)
-        (self.ws / "global-config/plugins/systematic-routing-guard.ts").write_text("guard\n")
         (self.ws / "global-config/plugins/astra-sol-upgrade.ts").write_text("\n".join(ASTRA_MARKERS) + "\n")
         (self.ws / "global-config/plugins/lib/helper.ts").write_text("helper\n")
         for name in ("sandbox-tools.ts", "routing-guard.ts", "reviewer-relay-transport.ts", "lib/broker-client.ts",
@@ -220,7 +219,7 @@ printf 'RESULT FAIL=%s SKIPS=%s\\n' "$FAIL" "${{#SKIPPED_MESSAGES[@]}}"
         self.assertIn("RESULT FAIL=0 SKIPS=0", result.stdout)
         self.assertEqual(self.v1_files(), self.before, "a V2 run must not write into the V1 tree")
         self.assertNotIn("SKIPPED (V2:", result.stdout)
-        for message in ("mirror repair skipped on V2", "routing-guard, plugin-library and Astra mirrors are not written on V2",
+        for message in ("mirror repair skipped on V2", "V1 plugin-library and Astra mirrors are not written on V2",
                         "obsolete-tiering and auto-update-lock checks skipped on V2", "secure-runtime-generation check skipped on V2"):
             self.assertIn(message, result.stdout)
 

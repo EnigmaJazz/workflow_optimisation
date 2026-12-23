@@ -86,8 +86,8 @@ set -uo pipefail
 
 # BEGIN VERIFY_MODULES
 VERIFY_MODULES=(
-  "10-env.sh d0360526eeef62c38d55e7666c65e18257ad2d1658950dbea343d9742a4b06b3"
-  "20-helpers.sh 296ff6f30844bf7b41b8b5e64d88f96f654d5a1655a980a4c2ef07bb3a481201"
+  "10-env.sh 2e40e24ab384302f3b7e8227e04ffc61a66ddbbd6006041b9e74129340b9208f"
+  "20-helpers.sh 41defb1951d0601c30c0e2aec294c145d0655a4f6f635b36207a0963cab26b38"
   "21-opencode-major.sh c904c221e4536a6d2346eef12b8c41a8ccd0302445055f7f0fd3d943601f817f"
   "30-recover-config.sh 50eb3f5592291f08c3121b56cebb572aaa8661c00390e152763ff02a837dd2f7"
   "40-temp-and-routing.sh 8516dec379a9c711ff398d2e6117e3d4df93d49cb02c126419999752f9db65d8"
@@ -100,10 +100,10 @@ VERIFY_MODULES=(
   "55-section-3-skills.sh a0fedd41a62d8ddbedc81fb11430c3bf57b69d980e28640b68ba2b75597d247a"
   "55b-section-3b-prompt-references.sh d65fec7399283d3b95ee0bb03b4945359da73950f0133f158dfe6740a80fc487"
   "56-section-4-5-agents-registry.sh ccab683ef87f3ccd0fefc3f0933cdfebce702f0f55e1b398c5a19e46e9f7e56e"
-  "57-section-6-plugin-mirrors.sh 7ef6e536eae9c58a338dffaf57c049fada267240ffffb23bb15fed423c17310d"
+  "57-section-6-plugin-mirrors.sh f9abb758f70f43a04c4ce76b2b9218e1d38ce8d4dc1fee56537a488fcd9c7180"
   "57b-section-6b-tool-decisions.sh 793aa16c003fc93d36166158ea92e6a50940042b234137b153f9639445d568b0"
-  "58-section-7-recipe.sh d2f110a96748e0b6e106846d5920cf8dab2a57de6b3230b9a3ef90f11874b44e"
-  "59-section-8-9-config-runtime.sh 42f7ae308f24b0f5ec0acc23664de81b302d46cc56c4767f8b2b06ef8c523743"
+  "58-section-7-recipe.sh 96b4cd99a9c66798d781934ebc2834acc904f9b58697492c3f0cece3ccfdbf5a"
+  "59-section-8-9-config-runtime.sh 3be2b68805573d33d2e265f08213ef56e48f5d01f1b83ea9713b09397576a935"
   "60-section-9a-9b-secure-service.sh 5477749994b18573620191eeef79f90d856e16174e527c20bdcc7380a2f8ea64"
   "61-section-10-behavioural.sh 128bae59aa7c2fea31056d3a953552f02c34d79430fbf63b130d684a82ef9488"
   "61b-section-10b-claude-overlay.sh c1e23f35336d55dd1cb3e6c211c8c78e67243a4fa849ac6814903211799ec3cb"
@@ -114,7 +114,7 @@ VERIFY_MODULES=(
   "checkers/check-parallel-dispatch.py d970c748791710131a667b6cc1cd08ea280494c021d9b2bde520b1620208447e"
   "checkers/check-prompt-references.py 42171a0e2859e216c85e3efdb30c3e8553838bf75074cad8ae9421d34f13dce1"
   "checkers/check-q182-v2.cjs 4ea1e98f2b2ee03570366665dcca27f749c8064de3c03487e8e93cddae45b07a"
-  "checkers/check-runtime-agents.cjs f8ff9654eef92fcd8e8bf49f7d8bb551d3a454f67fa0a5b1856e402bfe2295e4"
+  "checkers/check-runtime-agents.cjs 33e7952d53e45b7ec0b691d860fb8278237db81fb0f475d446e1d6671f749e72"
   "checkers/check-stage-review-v2.cjs b02baa701b3d7498d2d816cadf79f6b999c397422ac67b3c5a4a737f2e2a56a7"
   "checkers/check-systematic-resolution.cjs ec8997e05b9b5cc390529abc62bb7608e11cf8885155ef7ea0606ac47bd16499"
   "checkers/oc-probe.sh e5b2ba64cad39b90ef5702dfb00c527bd67a275799b9f5542c5c9f25af117301"

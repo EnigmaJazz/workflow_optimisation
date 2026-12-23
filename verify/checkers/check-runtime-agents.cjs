@@ -1447,7 +1447,7 @@ function orchestratorBriefContractFailures(agents) {
 // Q182 U1b writer-dispatcher allowlist (replaces the PM-only writer check). A
 // writer may be granted (allow/ask by exact key, "*" or a matching glob) only by
 // an agent on its dispatcher list. The permission layer is the refusal; the
-// routing guard only warns; the sandbox broker gates still apply to the writer.
+// sandbox broker gates still apply to the writer.
 // Local-worker dispatch is not covered. The list follows coordinatorAgents, so
 // it is narrowed to the orchestrator.
 const WRITER_DISPATCHERS=[...coordinatorAgents]

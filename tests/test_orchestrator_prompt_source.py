@@ -35,7 +35,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "37aa8a6c2c838cffa50dfda5a930b0d98252ee2125caeb86ce113cc33b5f1080"
+CURRENT_PROMPT_SHA256 = "96fea91af4de3ff5b1f461bfa22d96ee2cf3efb4267f384bcc3d599c467bd969"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -154,9 +154,8 @@ ADVISORY_BUDGET_TERMS = (
     "first correction batch",
     "process defect",
     "Mechanical escalation check after each fix cycle",
-    "TINY_FIX_DENYLIST_PATH_PATTERNS",
-    "no new glob dialect",
-    "hasExecutableFileTripwire",
+    "a changed path on the denylist in `WORKFLOW.md` \"Tiny-fix limits\"",
+    "a new or changed executable or shebang path not in the plan",
     "expected-vs-unexpected",
     "stops for a revised plan, checked again by Tier 2",
     "Fix-cycle ledger",

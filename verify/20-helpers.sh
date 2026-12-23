@@ -85,7 +85,7 @@ check_plugin_loads() {
   local plugin_dir="${1:-$PLUGINS_DIR}" mode="${2:-factory}" failure_policy="${3:-fatal}"
   local scratch_dir plugin output status file_policy tracked checked=0
   # The one tracked-name list: the probe reads PLUGIN_LOAD_CHECK_TRACKED, not its own copy.
-  local tracked_names=" astra-sol-upgrade.ts systematic-routing-guard.ts workflow-health-check.ts "
+  local tracked_names=" astra-sol-upgrade.ts workflow-health-check.ts "
   plugin_dir=$(cd "$plugin_dir" 2>/dev/null && pwd) || {
     plugin_check_failure "$failure_policy" "deployed plugin directory is unavailable: $plugin_dir"
     return
@@ -115,7 +115,7 @@ check_plugin_loads() {
     if [[ "$tracked_names" == *" ${plugin##*/} "* ]]; then tracked=1 file_policy="$failure_policy"; fi
     marker="$scratch_dir/plugin-load-check.marker"
     rm -f "$marker"
-    output=$(cd "$scratch_dir" && PLUGIN_LOAD_CHECK_MARKER="$marker" SYSTEMATIC_ROUTING_GUARD_STATE_ROOT="$scratch_dir" WORKFLOW_HEALTH_CHECK_PROBE=1 PLUGIN_LOAD_CHECK_PATH="$plugin" PLUGIN_LOAD_CHECK_TRACKED="$tracked" PLUGIN_LOAD_CHECK_MODE="$mode" timeout 8s bun --no-install -e '
+    output=$(cd "$scratch_dir" && PLUGIN_LOAD_CHECK_MARKER="$marker" WORKFLOW_HEALTH_CHECK_PROBE=1 PLUGIN_LOAD_CHECK_PATH="$plugin" PLUGIN_LOAD_CHECK_TRACKED="$tracked" PLUGIN_LOAD_CHECK_MODE="$mode" timeout 8s bun --no-install -e '
 const path = process.env.PLUGIN_LOAD_CHECK_PATH
 const knownHooks = new Set(["event", "chat.message", "chat.params", "chat.headers", "permission.ask", "shell.env", "tool.definition", "tool", "tool.execute.before", "tool.execute.after", "auth", "provider", "command.execute.before", "config", "dispose", "experimental.chat.messages.transform", "experimental.session.compacting", "experimental.compaction.autocontinue", "experimental.chat.system.transform", "experimental.text.complete"])
 const v2Hooks = new Set(["session.hook", "tool.hook", "agent.transform"])

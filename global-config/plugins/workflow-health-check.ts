@@ -26,8 +26,7 @@
  *   - the gentle-ai skill registry refresh succeeds
  *   - reviewed workflow plugins are mirrored into ~/.config/opencode/plugins
  *   - this plugin pins the exact reviewed verifier digest
- *   - the Systematic routing guard is deployed and the obsolete tiering plugin
- *     remains disabled
+ *   - the obsolete tiering plugin remains disabled
  *   - the Astra Sol-upgrade plugin is mirrored and its derived runtime aliases
  *     preserve each eligible Sol agent's tools and effective permission authority
  *   - workflow recipe / requirements / routing invariants remain consistent
@@ -93,7 +92,7 @@ const VERIFY_TIMEOUT_MS = 300_000
 // Pinned sha256 digest of the reviewed verify-workflow.sh. Keep this assignment
 // on one line: verify-workflow.sh deliberately parses this source line to confirm
 // that the reviewed plugin and verifier are bound to one another.
-const VERIFY_SCRIPT_SHA256 = "1866b599a38110514143c5a7f2a3bf01cb97301f48f61376a4193ec77c1698b5";
+const VERIFY_SCRIPT_SHA256 = "d3db197a2b33f9fde0b393011e31cc456a46aae09e5fbeb790f9aeb57ebd4fb0";
 
 type HealthState = "clean" | "repaired" | "incomplete" | "failed"
 

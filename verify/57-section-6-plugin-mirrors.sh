@@ -90,43 +90,11 @@ else
   fi
 fi
 
-# The V1 mirror surface below (routing guard, plugin library tree, Astra and the factory probes) is V1 state: on V2 the
+# The V1 mirror surface below (plugin library tree, Astra and the factory probes) is V1 state: on V2 the
 # plugins live in the V2 config root, which section 0's derive owns and section 6's sandbox check compares there.
 if [ "${OC_MAJOR:-0}" = "2" ]; then
-  echo "   info: V1 routing-guard, plugin-library and Astra mirrors are not written on V2; derive and section 0 own the V2 plugin tree"
+  echo "   info: V1 plugin-library and Astra mirrors are not written on V2; derive and section 0 own the V2 plugin tree"
 else
-# New runtime routing guard: reviewed workspace copy is authoritative.
-if [ ! -f "$ROUTING_GUARD_SOURCE" ]; then
-  fail "routing guard source missing: $ROUTING_GUARD_SOURCE"
-else
-  if [ -f "$ROUTING_GUARD_DEPLOYED" ] && cmp -s "$ROUTING_GUARD_SOURCE" "$ROUTING_GUARD_DEPLOYED"; then
-    echo "   ok: systematic-routing-guard.ts mirror is current"
-  else
-    repair_note "re-mirroring systematic-routing-guard.ts from reviewed source"
-    if cp "$ROUTING_GUARD_SOURCE" "$ROUTING_GUARD_DEPLOYED" && cmp -s "$ROUTING_GUARD_SOURCE" "$ROUTING_GUARD_DEPLOYED"; then
-      echo "   ok: systematic-routing-guard.ts mirror restored (restart OpenCode to load it)"
-    else
-      fail "could not re-mirror systematic-routing-guard.ts"
-    fi
-  fi
-fi
-
-# Validate the deployed plugin bytes through the same factory/hook load check.
-# Factory probes run below, after all three reviewed plugin mirrors.
-
-routing_guard_test_home=$(mktemp -d) || {
-  fail "could not create isolated HOME for routing-guard tests"
-  routing_guard_test_home=""
-}
-if [ -n "$routing_guard_test_home" ]; then
-  if (cd "$WORKSPACE" && env HOME="$routing_guard_test_home" bun test tests/routing-guard); then
-    echo "   OK routing guard tests"
-  else
-    fail "routing guard test suite failed"
-  fi
-  rm -rf "$routing_guard_test_home"
-fi
-
 # Astra is exposed through derived aliases rather than a Systematic profile or
 # copied agent definitions. The reviewed local plugin must remain byte-identical
 # to its deployed mirror so Systematic/Gentle AI prompts can continue to update.
@@ -163,7 +131,7 @@ else
         fail "could not re-mirror astra-sol-upgrade.ts"
       fi
     fi
-    # Factory probes run only after all three reviewed plugin mirrors, including Astra, are current.
+    # Factory probes run only after the reviewed plugin mirrors, including Astra, are current.
     check_plugin_loads "$PLUGINS_DIR" factory
   fi
 fi
@@ -259,7 +227,7 @@ else
           "$SERVICE_INVOCATION_ID" "$SERVICE_STARTED_EPOCH" \
         "$OPENCODE_CONFIG_FILE" "$AGENTS_FILE" "$SYSTEMATIC_CONFIG" \
         "$FALLBACK_POLICY_DEPLOYED" "$HEALTH_PLUGIN_DEPLOYED" \
-          "$ROUTING_GUARD_DEPLOYED" "$ASTRA_PLUGIN_DEPLOYED" \
+          "$ASTRA_PLUGIN_DEPLOYED" \
           "$RELAY_PLUGIN_DEPLOYED" "$HOST_APPROVAL_HELPER_DEPLOYED" \
           "$FALLBACK_EXCLUSION_SOURCE" <<'PY_RUNTIME_WITNESS'
 import hashlib

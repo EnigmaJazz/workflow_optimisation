@@ -2,7 +2,7 @@
 
 Scope: every sentence in the CURRENT prompt (`global-config/opencode.json` →
 `agent["gentle-orchestrator"].prompt`, sha256
-`37aa8a6c2c838cffa50dfda5a930b0d98252ee2125caeb86ce113cc33b5f1080`, 390 lines)
+`96fea91af4de3ff5b1f461bfa22d96ee2cf3efb4267f384bcc3d599c467bd969`, 390 lines)
 containing MUST, NEVER, ALWAYS (case-insensitive, word boundary) or "hard rule".
 89 candidate sentences: **52 kept, 12 split, 5 moved, 3 superseded-by-base, 17
 removed-by-design; zero unclassified.**

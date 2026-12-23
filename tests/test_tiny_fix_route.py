@@ -1,15 +1,11 @@
 """Contract checks for the tiny-fix escalation tripwire.
 
-The runtime escalation cannot be exercised by repository tests: the orchestrator
-cannot observe a candidate diff mid-flight. The falsifier is a host workflow that
-allows an over-threshold or denylisted candidate to remain Tiny fix at the
-pre-apply assessment boundary.
+No plugin enforces the limits. The dispatcher applies them from the "Tiny-fix
+limits" section of WORKFLOW.md, so these tests pin that text.
 """
 
-import ast
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
@@ -27,56 +23,42 @@ except ImportError:  # run as a script from tests/
     from orchestrator_prompt import orchestrator_prompt
 
 ROOT = Path(__file__).resolve().parent.parent
-GUARD = ROOT / "global-config" / "plugins" / "systematic-routing-guard.ts"
+WORKFLOW = ROOT / "WORKFLOW.md"
 ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemble-orchestrator-prompt.py"
 CONFIG = ROOT / "global-config" / "opencode.json"
 PROMPT_TEST = ROOT / "tests" / "test_orchestrator_prompt_source.py"
 
 
-def extract_escalation_predicate(source=None):
-    source = source if source is not None else GUARD.read_text(encoding="utf-8")
-    start = source.find("const TINY_FIX_MAX_AUTHORED_CHANGED_LINES =")
-    end = source.find("const normalizeTinyFixWriter", start)
-    if start < 0 or end < 0:
-        raise AssertionError("tiny-fix escalation constants or predicate are missing")
-    return source[start:end]
+LIMITS_ANCHOR = "workflow.tiny-fix-tripwire"
+EXECUTABLE_EXTENSIONS = (
+    "sh bash zsh fish py pl rb js mjs cjs ts tsx jsx ps1 bat cmd exe com bin jar wasm".split()
+)
+LIMITS = (
+    "These limits are the source of truth for the one-way tripwire.",
+    "It has more than 20 authored changed lines.",
+    "It touches more than 2 files.",
+    "It adds or deletes a file.",
+    "It writes an executable file: content with a shebang line, or one of these extensions: "
+    + ", ".join(f"`.{ext}`" for ext in EXECUTABLE_EXTENSIONS) + ".",
+    "No plugin enforces these limits. The dispatcher applies them.",
+)
+DENYLIST = {
+    "verify-workflow.sh", "global-config/opencode.json", "global-config/systematic.jsonc",
+    "global-config/plugins/**", "**/permissions/**", "**/auth/**", "**/crypto/**", "**/public-api/**",
+}
 
 
-def run_escalation_predicate(candidates, source=None):
-    """Execute the extracted shipped TypeScript constants and predicate with Bun."""
-    predicate = extract_escalation_predicate(source)
-    program = (
-        predicate
-        + "\nconst candidates = JSON.parse(process.env.TINY_FIX_CANDIDATES!)"
-        + "\nprocess.stdout.write(JSON.stringify(candidates.map(tinyFixEscalationRequired)))\n"
-    )
-    env = dict(os.environ)
-    env["TINY_FIX_CANDIDATES"] = json.dumps(candidates)
-    proc = subprocess.run(
-        ["bun", "-e", program], capture_output=True, text=True, env=env, check=False
-    )
-    if proc.returncode != 0:
-        raise AssertionError(f"extracted tiny-fix predicate failed to run with Bun: {proc.stderr}")
-    return json.loads(proc.stdout)
-
-
-def assert_escalation_results(actual, expected):
-    if actual != expected:
-        raise AssertionError(f"escalation results {actual!r} != expected {expected!r}")
-
-
-def read_tripwire_constants():
-    source = GUARD.read_text(encoding="utf-8")
-    lines_match = re.search(r"const TINY_FIX_MAX_AUTHORED_CHANGED_LINES = (\d+)", source)
-    files_match = re.search(r"const TINY_FIX_MAX_TOUCHED_FILES = (\d+)", source)
-    denylist_match = re.search(
-        r"const TINY_FIX_DENYLIST_PATH_PATTERNS: readonly string\[\] = (\[[^\]]*\])",
-        source,
-        re.DOTALL,
-    )
-    if not (lines_match and files_match and denylist_match):
-        raise AssertionError("named tiny-fix tripwire constants are missing")
-    return source, int(lines_match.group(1)), int(files_match.group(1)), ast.literal_eval(denylist_match.group(1))
+def tiny_fix_limit_gaps(workflow):
+    """Return the limits that the anchored "Tiny-fix limits" text does not state."""
+    begin, end = (f"<!-- workflow:anchor {LIMITS_ANCHOR}:{edge} -->" for edge in ("begin", "end"))
+    if workflow.count(begin) != 1 or workflow.count(end) != 1:
+        return ["anchor missing or repeated"]
+    section = workflow.split(begin)[1].split(end)[0]
+    gaps = [limit for limit in LIMITS if limit not in section]
+    row = next((line for line in section.splitlines() if "denylisted path" in line), "")
+    if set(re.findall(r"`([^`]+)`", row)) != DENYLIST:
+        gaps.append("denylist")
+    return gaps
 
 
 def tiny_fix_writer_contract_gaps(workflow, config):
@@ -113,14 +95,9 @@ def assert_pm_trace_contract(source):
         "verifies the in-project traces",
         "`ROUTER-LOG.md` row",
         "tracker `## Log` entry",
-        "guard's own diagnostic record",
-        "absence MUST NOT block a unit",
     )
     source = source.casefold()
     missing = [phrase.casefold() for phrase in required_phrases if phrase.casefold() not in source]
-    # Q182 U2: the lean surfaces name the dispatcher, not a PM, as the trace owner.
-    if "not a pm obligation" not in source and "not a dispatcher obligation" not in source:
-        missing.append("not a PM obligation | not a dispatcher obligation")
     if missing:
         raise AssertionError(f"PM trace contract is missing: {missing}")
 
@@ -132,20 +109,19 @@ class TinyFixTripwireContract(unittest.TestCase):
             (ROOT / "global-config" / "skills" / "workflow-odd-secure" / "references" / "odd-and-review.md").read_text(encoding="utf-8"),
             (ROOT / "global-config" / "skills" / "workflow-route" / "SKILL.md").read_text(encoding="utf-8"),
             (ROOT / "global-config" / "skills" / "workflow-odd-secure" / "SKILL.md").read_text(encoding="utf-8"),
-            (ROOT / "odd" / "advice" / "q72-tiny-fix-route.md").read_text(encoding="utf-8"),
         )
-        phrase = "absence MUST NOT block a unit"
+        phrase = "verifies the in-project traces"
         for source in sources:
             with self.subTest(source=source[:80]):
                 assert_pm_trace_contract(source)
                 self.assertIn(phrase, source)
                 with self.assertRaisesRegex(AssertionError, "PM trace contract"):
-                    assert_pm_trace_contract(source.replace(phrase, "removed diagnostic wording"))
+                    assert_pm_trace_contract(source.replace(phrase, "removed trace wording"))
 
         source = sources[0]
         self.assertIn(phrase, source)
         with self.assertRaisesRegex(AssertionError, "PM trace contract"):
-            assert_pm_trace_contract(source.replace(phrase, "removed diagnostic wording"))
+            assert_pm_trace_contract(source.replace(phrase, "removed trace wording"))
 
     def test_dispatcher_specific_writer_families_and_artifact_paths(self):
         workflow = (ROOT / "WORKFLOW.md").read_text(encoding="utf-8")
@@ -162,33 +138,8 @@ class TinyFixTripwireContract(unittest.TestCase):
             f"same-family orchestrator writer was not detected: {gaps}",
         )
 
-    def test_named_constants_and_predicate_are_present(self):
-        source, max_lines, max_files, patterns = read_tripwire_constants()
-        self.assertEqual(max_lines, 20)
-        self.assertEqual(max_files, 2)
-        self.assertTrue(patterns)
-        self.assertIn("tinyFixEscalationRequired", source)
-        self.assertIn("candidate.authoredChangedLines > TINY_FIX_MAX_AUTHORED_CHANGED_LINES", source)
-        self.assertIn("candidate.touchedPaths.length > TINY_FIX_MAX_TOUCHED_FILES", source)
-        self.assertIn("candidate.addedOrDeleted", source)
-
-    def test_denylist_covers_protected_paths_and_permissions_surface(self):
-        for path in (
-            "verify-workflow.sh",
-            "global-config/opencode.json",
-            "global-config/systematic.jsonc",
-            "global-config/plugins/systematic-routing-guard.ts",
-            "global-config/permissions/roles.json",
-        ):
-            with self.subTest(path=path):
-                self.assertEqual(
-                    run_escalation_predicate([{
-                        "authoredChangedLines": 1,
-                        "touchedPaths": [path],
-                        "addedOrDeleted": False,
-                    }]),
-                    [True],
-                )
+    def test_limits_are_stated_in_the_workflow(self):
+        self.assertEqual(tiny_fix_limit_gaps(WORKFLOW.read_text(encoding="utf-8")), [])
 
     def test_prompt_assembler_test_constant_and_embedded_prompt_match(self):
         assembled = subprocess.run([sys.executable, str(ASSEMBLER)], check=True, capture_output=True).stdout
@@ -200,49 +151,14 @@ class TinyFixTripwireContract(unittest.TestCase):
         self.assertEqual(embedded, assembled, "embedded prompt differs from assembler bytes")
 
 
-class RealEscalationPredicate(unittest.TestCase):
-    def test_over_threshold_change_escalates(self):
-        self.assertEqual(run_escalation_predicate([{
-            "authoredChangedLines": 21,
-            "touchedPaths": ["src/fix.ts"],
-            "addedOrDeleted": False,
-        }]), [True])
-
-    def test_over_file_cap_escalates(self):
-        self.assertEqual(run_escalation_predicate([{
-            "authoredChangedLines": 1,
-            "touchedPaths": ["a.ts", "b.ts", "c.ts"],
-            "addedOrDeleted": False,
-        }]), [True])
-
-    def test_denylisted_path_escalates(self):
-        self.assertEqual(run_escalation_predicate([{
-            "authoredChangedLines": 1,
-            "touchedPaths": ["global-config/opencode.json"],
-            "addedOrDeleted": False,
-        }]), [True])
-
-    def test_benign_tiny_change_does_not_escalate(self):
-        self.assertEqual(run_escalation_predicate([{
-            "authoredChangedLines": 1,
-            "touchedPaths": ["src/fix.ts"],
-            "addedOrDeleted": False,
-        }]), [False])
-
-
 class PositiveControl(unittest.TestCase):
-    def test_perturbed_real_predicate_trips_the_result_assertion(self):
-        source = GUARD.read_text(encoding="utf-8")
-        original = "candidate.authoredChangedLines > TINY_FIX_MAX_AUTHORED_CHANGED_LINES"
-        self.assertIn(original, source)
-        perturbed = source.replace(original, "false", 1)
-        actual = run_escalation_predicate([{
-            "authoredChangedLines": 21,
-            "touchedPaths": ["src/fix.ts"],
-            "addedOrDeleted": False,
-        }], source=perturbed)
-        with self.assertRaisesRegex(AssertionError, "escalation results"):
-            assert_escalation_results(actual, [True])
+    def test_each_changed_limit_is_detected(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        for limit in LIMITS:
+            with self.subTest(limit=limit):
+                self.assertEqual(tiny_fix_limit_gaps(workflow.replace(limit, "changed")), [limit])
+        self.assertEqual(tiny_fix_limit_gaps(workflow.replace(", `**/auth/**`", "")), ["denylist"])
+        self.assertEqual(tiny_fix_limit_gaps(workflow.replace(LIMITS_ANCHOR, "gone")), ["anchor missing or repeated"])
 
 
 if __name__ == "__main__":

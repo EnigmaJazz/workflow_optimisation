@@ -142,7 +142,7 @@ ANCHOR_MANIFEST=(
   "workflow.orchestrator-native-review~$ROUTER_SKILLS_SOURCE/orchestrator-native-review/SKILL.md~global-config/skills/orchestrator-native-review/SKILL.md~next_transition.command"
   "workflow.agents.secure-router~$AGENTS_SOURCE~global-config/AGENTS.md~skill({name:\"workflow-route\"})"
   "workflow.tiny-fix~$WORKFLOW~WORKFLOW.md~Tiny fix selects one delegated"
-  "workflow.tiny-fix-tripwire~$ROUTING_GUARD_SOURCE~systematic-routing-guard.ts~TINY_FIX_MAX_AUTHORED_CHANGED_LINES"
+  "workflow.tiny-fix-tripwire~$WORKFLOW~WORKFLOW.md~more than 20 authored changed lines"
   "workflow.tiny-fix-odd-route~$ROUTER_SKILLS_SOURCE/workflow-odd-secure/SKILL.md~workflow-odd-secure tiny-fix route~Tiny-fix route:"
   "workflow.tiny-fix-overlay~$WORKSPACE/global-config/prompts/gentle-orchestrator/overlay.md~orchestrator inline boundary~Upstream's “small tasks stay inline” wording is NOT adopted"
   "workflow.pm-brief-readback~$WORKSPACE/global-config/prompts/gentle-orchestrator/overlay.md~PM brief unit-start anchor~exact literal last-line text"
@@ -166,7 +166,7 @@ ANCHOR_TOKENS=(
   # WORKFLOW.md
   "workflow.tiny-fix~$WORKFLOW~WORKFLOW.md~Tiny fix selects one delegated writer per the dispatcher-specific selection in the Task Classes row"
   "workflow.tiny-fix~$WORKFLOW~WORKFLOW.md~The one-way tripwire remains an escalation-only pre-install guard"
-  "workflow.tiny-fix-tripwire~$ROUTING_GUARD_SOURCE~systematic-routing-guard.ts~TINY_FIX_MAX_AUTHORED_CHANGED_LINES"
+  "workflow.tiny-fix-tripwire~$WORKFLOW~WORKFLOW.md~more than 20 authored changed lines"
   "workflow.route-skill.route-statement~$ROUTER_SKILLS_SOURCE/workflow-route/SKILL.md~workflow-route tiny-fix route~Tiny-fix route:"
   "workflow.tiny-fix-odd-route~$ROUTER_SKILLS_SOURCE/workflow-odd-secure/SKILL.md~workflow-odd-secure tiny-fix route~Tiny-fix route: the orchestrator dispatches the writer"
   "workflow.tiny-fix-overlay~$WORKSPACE/global-config/prompts/gentle-orchestrator/overlay.md~orchestrator inline boundary~Upstream's “small tasks stay inline” wording is NOT adopted"
