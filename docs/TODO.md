@@ -248,7 +248,8 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q210. A documentation-only stage cannot be approved (23/12/26)
 
-- **Status:** IN REVIEW 23/12/26. Correction staged on `fix/q210-passive-stage` (base `221eec89`), brief `docs/briefs/q210-codex-review.md`. It blocks the Q209 approval.
+- **Status:** WAITS for the owner decision, 23/12/26. Correction staged on `fix/q210-passive-stage` (tree `73f7803e`, base `221eec89`). Suite 156 of 156 files at both umasks (reviewer server tests not run, not affected). It blocks the Q209 approval.
+- **Codex (seq 2373):** FLAWS_FOUND, no approval bypass, S3 MET. S1 and S2 fail only for an envelope with both `risk: "passive"` and an explicit `tier`. Tier 2 proposes no code change: the existing rule is that an explicit tier wins, gentle-ai 5.3.0 sent no `tier` field, and the gate still refuses a due review. The brief did not state that exception.
 - **Facts:** `gentle-ai` 5.3.0 returns `risk: "passive"` for a stage with no executable change. The broker approval gate accepts only `high`, `medium` and `low`, so `stageApprove` refused Q209 stage 1 (16:40:14 UTC, `STAGE_ASSESS_FAILED`). The stage stays READY and nothing was applied.
 - **Correction:** the gate accepts `passive` only with `review_due: false`. A due review or an unknown risk is still refused.
 - **Threat model:** in scope: a stage that needs a review and is approved without one. Out of scope: a hostile gentle-ai binary. Risk: medium.
