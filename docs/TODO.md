@@ -248,7 +248,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q210. A documentation-only stage cannot be approved (23/12/26)
 
-- **Status:** DEPLOYED 23/12/26 16:46 UTC (sandbox `cfea0a6f`, merged in `a714b485`; the owner accepted the Codex finding without a code change). Open: the Q209 approval proves it live. Correction made on `fix/q210-passive-stage` (tree `73f7803e`, base `221eec89`). Suite 156 of 156 files at both umasks (reviewer server tests not run, not affected).
+- **Status:** DONE, DEPLOYED 23/12/26 16:46 UTC (sandbox `cfea0a6f`, merged in `a714b485`; the owner accepted the Codex finding without a code change). PROVED LIVE 16:57 UTC: Q209 stage 1 approved with tier `passive`. Correction made on `fix/q210-passive-stage` (tree `73f7803e`, base `221eec89`). Suite 156 of 156 files at both umasks (reviewer server tests not run, not affected).
 - **Codex (seq 2373):** FLAWS_FOUND, no approval bypass, S3 MET. S1 and S2 fail only for an envelope with both `risk: "passive"` and an explicit `tier`. Tier 2 proposes no code change: the existing rule is that an explicit tier wins, gentle-ai 5.3.0 sent no `tier` field, and the gate still refuses a due review. The brief did not state that exception.
 - **Facts:** `gentle-ai` 5.3.0 returns `risk: "passive"` for a stage with no executable change. The broker approval gate accepts only `high`, `medium` and `low`, so `stageApprove` refused Q209 stage 1 (16:40:14 UTC, `STAGE_ASSESS_FAILED`). The stage stays READY and nothing was applied.
 - **Correction:** the gate accepts `passive` only with `review_due: false`. A due review or an unknown risk is still refused.
@@ -256,7 +256,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q209. Bun upgrade procedure in the sandbox recovery guide (small live staged chain)
 
-- **Status:** STAGE READY 23/12/26, WAITS for the owner decision (chain `c15c9e1b88b66` stage 1, result `7a1501b0`, tree `70b1434e`, `docs/recovery.md` only, 28 lines, assess passive, no review due). Q205 and Q208 are proved. Q185 passes on length only (seq 2372).
+- **Status:** APPROVED and APPLIED by the owner 23/12/26 16:59 UTC, committed on `docs/q209-bun-upgrade`, WAITS for the owner merge (docs only, no restart) (chain `c15c9e1b88b66` stage 1, result `7a1501b0`, tree `70b1434e`, `docs/recovery.md` only, 28 lines, assess passive, no review due). Q205 and Q208 are proved. Q185 passes on length only (seq 2372).
 - **Seen:** the master used about 10 minutes and 90K context after the stage was ready. Tier 2 sent it the test-run id, and it reported at once. The cause of the long search is not confirmed.
 - **Scope:** (owner: do the live checks now). Brief `docs/briefs/q209-live-checks.md`, worktree `agent-sandbox-integration/q209-bun-upgrade`. It must prove: one master report passes the Q185 style check, a sandbox stage records a passing `broker-tests` run (Q205), and a worker starts with the broker on Bun 1.4.5 (Q208).
 
