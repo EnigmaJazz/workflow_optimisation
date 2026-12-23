@@ -7,6 +7,8 @@ Run id: `run_699dda9dd007`. Chain: `cff0066b6a86f`, label `q23-detector-2`, stag
 
 Outcome: a completed native review of the READY stage 1. The stage stays unapplied.
 
+Second dispatch (23/12/26): the `ENOENT` of `q102-r1b` is corrected and live. Do all steps again from step 1.
+
 Changes since your last turn: the broker, the plugin and your prompt are new (Q201). Staged review now has a live route.
 Read again the skill `orchestrator-native-review`, "Staged work route", and the Tier 5 contract, step "Assess and review".
 
