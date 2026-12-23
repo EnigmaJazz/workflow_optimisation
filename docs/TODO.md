@@ -246,6 +246,10 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 - **Consent:** the exact-tree consent `q23-detector-2:4117325b…` is CONSUMED by the START. The lineage is open, and no lens was reserved.
 - **Threat model:** in scope: an agent in the V2 server that changes a review clone, its git config or its review records. Out of scope: other users of the host. Risk: high (sandbox permission).
 
+### Q209. Bun upgrade procedure in the sandbox recovery guide (small live staged chain)
+
+- **Status:** IN PROGRESS 23/12/26 (owner: do the live checks now). Brief `docs/briefs/q209-live-checks.md`, worktree `agent-sandbox-integration/q209-bun-upgrade`. It must prove: one master report passes the Q185 style check, a sandbox stage records a passing `broker-tests` run (Q205), and a worker starts with the broker on Bun 1.4.5 (Q208).
+
 ### Q208. Bun 1.4.5 on the host
 
 - **Status:** DONE, DEPLOYED 23/12/26 13:53 UTC (sandbox `0f0a91b3`, merged in `221eec89`). The live broker runs on Bun 1.4.5.
