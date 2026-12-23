@@ -7,7 +7,9 @@ Specs in this worktree:
 - `docs/specs/q201-u5-stage-rework-spec.md` (T11 and section 8 are not in this diff)
 - `docs/specs/q202-stage-evidence-spec.md`
 
-Gemini reviewed each unit before this review. U4 had one blocker: the staged START dropped the negotiated identity. The correction is `negotiatedStartIdentity` in `broker/src/sdd-runtime.ts`.
+Gemini reviewed each unit before this review. U4 had one blocker: the staged START dropped the negotiated identity. The correction is `negotiatedStartIdentity` in `broker/src/sdd-runtime.ts`. Q202 had one blocker: `collectTestEvidence` accepted a bound log of a runner that is not a runner of the project. It now uses `runnersForProject`.
+
+Test evidence on this tree or on its unit trees: the changed test files and the Codex review, gate, stage, policy and validation files pass, 0 fail. The full suite runs after this review.
 
 Look first at:
 1. A staged review START that uses the consent of a different commit, tree, branch or path set, or that starts more reviews than `--max-reviews` permits.

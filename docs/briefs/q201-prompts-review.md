@@ -1,6 +1,6 @@
 # Diff review brief: workflow prompts and grants for the staged review (Q201)
 
-Review the diff `git diff HEAD^ HEAD` in this worktree (tree 0f032928f18ccedfac8db9b4c283d0659e48cafa). Review only; do not change code and do not run tests.
+Review the diff `git diff HEAD^ HEAD` in this worktree (the change has tree 0f032928f18ccedfac8db9b4c283d0659e48cafa; HEAD also holds review-input/). Review only; do not change code and do not run tests.
 Specs (copies in this worktree): `review-input/q201-staged-review-spec.md` (S12 to S20, section 9) and `review-input/q201-u5-stage-rework-spec.md` (sections 8 and 9).
 Test evidence: 1340 tests in the affected modules, 1339 pass, 1 skipped, 0 fail. The prompt assembly check exits 0.
 
