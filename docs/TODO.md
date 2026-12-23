@@ -213,7 +213,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q205. A stage test runner for the sandbox repository, and a finish that waits for it (owner approved the design work, 23/12/26)
 
-- **Status:** DEPLOYED 23/12/26 (sandbox `54902b62`, merged in `0b5a6311`; the owner accepted the last correction). Worker proof: 156 of 156 files, 91 s. Not yet seen live: a sandbox stage with a passing `broker-tests` run.
+- **Status:** DEPLOYED 23/12/26 (sandbox `54902b62`, merged in `0b5a6311`; the owner accepted the last correction). Worker proof: 156 of 156 files, 91 s. PROVED LIVE 23/12/26: Q209 stage 1, run `e5bdf5ed`, exit 0, 156 of 156 files, tree equal to the stage tree.
 - **Facts:** the suite fits in a worker when each file has its own process: 155 of 155 files in 90 s. `sandbox_finish` gave two false timeouts on the first live test run, because the client waits 30 s for `prepareResult`.
 - **Seen in the same chain:** the writer of a staged chain asked for `sandbox_apply`. Tier 2 refused it. The broker lets a registered stage go through `applyResult` when the prompt is allowed. Not in Q205.
 - **Threat model:** in scope: a failed, partial or missing run that counts as a pass, a hidden exclusion. Out of scope: a worker that forges its tests. Risk: medium.
@@ -248,11 +248,13 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q209. Bun upgrade procedure in the sandbox recovery guide (small live staged chain)
 
-- **Status:** IN PROGRESS 23/12/26 (owner: do the live checks now). Brief `docs/briefs/q209-live-checks.md`, worktree `agent-sandbox-integration/q209-bun-upgrade`. It must prove: one master report passes the Q185 style check, a sandbox stage records a passing `broker-tests` run (Q205), and a worker starts with the broker on Bun 1.4.5 (Q208).
+- **Status:** STAGE READY 23/12/26, WAITS for the owner decision (chain `c15c9e1b88b66` stage 1, result `7a1501b0`, tree `70b1434e`, `docs/recovery.md` only, 28 lines, assess passive, no review due). Q205 and Q208 are proved. Q185 passes on length only (seq 2372).
+- **Seen:** the master used about 10 minutes and 90K context after the stage was ready. Tier 2 sent it the test-run id, and it reported at once. The cause of the long search is not confirmed.
+- **Scope:** (owner: do the live checks now). Brief `docs/briefs/q209-live-checks.md`, worktree `agent-sandbox-integration/q209-bun-upgrade`. It must prove: one master report passes the Q185 style check, a sandbox stage records a passing `broker-tests` run (Q205), and a worker starts with the broker on Bun 1.4.5 (Q208).
 
 ### Q208. Bun 1.4.5 on the host
 
-- **Status:** DONE, DEPLOYED 23/12/26 13:53 UTC (sandbox `0f0a91b3`, merged in `221eec89`). The live broker runs on Bun 1.4.5.
+- **Status:** DONE, DEPLOYED 23/12/26 13:53 UTC (sandbox `0f0a91b3`, merged in `221eec89`). The live broker runs on Bun 1.4.5. A worker start is proved live (Q209 stage 1; the worker has Bun 1.3.14).
 - **Facts:** Bun 1.3.14 stalls in parallel test runs. On 1.4.5 the broker suite gives 3854 pass, 0 fail, and the reviewer server tests 614 of 614, at both umasks. Bun 1.4 `spawnSync` waits for each holder of the output pipes, as Node does; one test needed a correction. The worker image keeps 1.3.14 until its next build.
 
 ### Q108. Daily pre-approved review flow for staged work (D37 as amended 2026-11-21)
@@ -289,7 +291,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q185. ASD-STE100 and quiet reporting across all tiers (owner, 29/11/26)
 
-- **Status:** IN PROGRESS. Parts 1-4 live, persona `custom` is set. Report rule DEPLOYED 23/12/26 (`c297fdff`, merged in `e4f301b6`). Open: check the next live master report.
+- **Status:** IN PROGRESS. Parts 1-4 live, persona `custom` is set. Report rule DEPLOYED 23/12/26 (`c297fdff`, merged in `e4f301b6`). Report check after the deploy (seq 2372): 3 sentences, longest 22 words, result first. It fails `one fact in each sentence`: sentence 2 has six facts. WAITS: owner accepts or asks for a further change.
 - **Cause (23/12/26):** the broker accepts a one-line `body` only (`assertOrcaBody`), so a master cannot send a list. The masters put all facts into long sentences. The two Q108 rebuild reports (seq 2370, 2371) also fail: 7 of 16 sentences have more than 25 words. The new prompt sentences ask for the result first, one fact in each sentence, and only the identifiers that the brief asks for. The broker guard is not changed.
 - **Report check 23/12/26:** three master reports (seq 2341, 2344, 2348) checked for sentence length only. 7 of 43 sentences have more than 25 words (longest 38), and each report is one paragraph. Not a pass. Check the `q108-route-holder` report next; its brief asks for STE and a list.
 - **Status 10/12/26: IN PROGRESS** (parts 1-4 live `edf39ae`; open: one master report checked as STE).
