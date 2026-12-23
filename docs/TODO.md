@@ -213,10 +213,16 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q205. A stage test runner for the sandbox repository, and a finish that waits for it (owner approved the design work, 23/12/26)
 
-- **Status:** IMPLEMENTED, not reviewed. Sandbox worktree `q205-stage-runner` (`feat/q205-stage-runner`, base `99e763ee`), spec `docs/specs/q205-stage-runner-spec.md` there. WAITS: owner approval of the design, then one Codex review, the full suite and the owner deploy.
+- **Status:** REVIEWED TWO TIMES, WAITS for the owner. Sandbox worktree `q205-stage-runner` (`feat/q205-stage-runner`, base `99e763ee`, staged tree `840a4b25`), spec `docs/specs/q205-stage-runner-spec.md` there. The owner approved the design. Codex recheck (seq 2354): both first blockers closed, one new blocker (a file list with a `find` error could pass). It is corrected with a test that failed before. The review budget is used, so the owner accepts or refuses the last correction. Full suite at 0002 and 0022: 3850 pass, 0 fail.
 - **Facts:** the suite fits in a worker when each file has its own process: 155 of 155 files in 90 s. `sandbox_finish` gave two false timeouts on the first live test run, because the client waits 30 s for `prepareResult`.
 - **Seen in the same chain:** the writer of a staged chain asked for `sandbox_apply`. Tier 2 refused it. The broker lets a registered stage go through `applyResult` when the prompt is allowed. Not in Q205.
 - **Threat model:** in scope: a failed, partial or missing run that counts as a pass, a hidden exclusion. Out of scope: a worker that forges its tests. Risk: medium.
+
+### Q206. One dispatch without a workspace refuses each `host_codex_review` of the Run (23/12/26)
+
+- **Status:** IN REVIEW. Sandbox worktree `q206-run-list` (`fix/q206-run-list`, base `99e763ee`, staged tree `b1b738b6`), spec `docs/specs/q206-run-list-spec.md` there. Codex review 1 of 2: `ctx_319ac842bc2b`. Then the owner commit, merge and broker restart.
+- **Facts:** the first live staged call (Q108, chain `c97650265f54f`) gave `codex_review_run_refused` before a launch. The Run list holds `ctx_f8585ea2d328` and `ctx_f5f3ed09b647` (abandoned Q111 test dispatches) with no `workspace` field, and `parseOrcaCodexReviewWorkerList` refuses the full list. The corrected parser accepts the live list.
+- **Threat model:** in scope: a review for a worktree or a Run with no live dispatch. Out of scope: hostile Orca output. Risk: medium.
 
 ### Q203. An ordinary review START can use a consent and then be refused (Codex, 23/12/26)
 
