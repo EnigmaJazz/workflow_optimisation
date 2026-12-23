@@ -248,7 +248,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q208. Bun 1.4.5 on the host
 
-- **Status:** READY 23/12/26, waits for the owner: merge `fix/q208-bun-145` (`0f0a91b3`), `npm install -g bun@1.4.5`, broker restart.
+- **Status:** DONE, DEPLOYED 23/12/26 13:53 UTC (sandbox `0f0a91b3`, merged in `221eec89`). The live broker runs on Bun 1.4.5.
 - **Facts:** Bun 1.3.14 stalls in parallel test runs. On 1.4.5 the broker suite gives 3854 pass, 0 fail, and the reviewer server tests 614 of 614, at both umasks. Bun 1.4 `spawnSync` waits for each holder of the output pipes, as Node does; one test needed a correction. The worker image keeps 1.3.14 until its next build.
 
 ### Q108. Daily pre-approved review flow for staged work (D37 as amended 2026-11-21)
