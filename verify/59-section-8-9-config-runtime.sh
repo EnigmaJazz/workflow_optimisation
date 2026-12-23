@@ -39,7 +39,7 @@ else
   LIST_STATUS=0
   (
     cd "$AGENT_PROBE_CWD" || exit 1
-    export WORKFLOW_HEALTH_CHECK_PROBE=1 SYSTEMATIC_ROUTING_GUARD_MODE=off
+    export WORKFLOW_HEALTH_CHECK_PROBE=1
     if [ "${OC_MAJOR:-0}" = "2" ]; then
       # V2 has no `agent list` or `debug agent <name>`: one `debug agents` call, rewritten into the V1 shapes.
       V2_AGENTS_RAW="$TMP_DIR/opencode-v2-debug-agents.json"
@@ -129,7 +129,6 @@ else
         cd "$AGENT_PROBE_CWD" || exit 1
         status=0
         WORKFLOW_HEALTH_CHECK_PROBE=1 \
-        SYSTEMATIC_ROUTING_GUARD_MODE=off \
         timeout 15s bash "$OC_PROBE" debug agent "$name" \
           >"$DEBUG_AGENT_DIR/$name.json" 2>"$DEBUG_AGENT_DIR/$name.stderr" || status=$?
         printf '%s\n' "$status" >"$DEBUG_AGENT_DIR/$name.status"

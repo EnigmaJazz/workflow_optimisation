@@ -1,6 +1,6 @@
 """verify/20-helpers.sh plugin load check after Q184 S2 U2.
 
-The tracked plugins (astra-sol-upgrade.ts, systematic-routing-guard.ts, workflow-health-check.ts) must
+The tracked plugins (astra-sol-upgrade.ts, workflow-health-check.ts) must
 export a callable `setup` and must not carry an own `server` property (Q184 S2 U2). The tracked probe
 calls setup with a stub context, requires at least one hook registration (`agent.transform` counts),
 requires cleanup to dispose every registered handle, writes its success marker to a separate file

@@ -272,8 +272,7 @@ class RealConfig(unittest.TestCase):
     def test_the_root_has_the_files_v2_reads_and_not_the_ones_it_ignores(self):
         names = {p.relative_to(self.out).as_posix() for p in self.out.rglob("*") if p.is_file()}
         for needed in ("opencode.json", "cli.json", "AGENTS.md", "systematic.jsonc", "rate-limit-fallback.json",
-                       "plugins/systematic-routing-guard.ts", "plugins/workflow-health-check.ts", "plugins/astra-sol-upgrade.ts",
-                       "plugins/lib/routing-guard-helpers.ts"):
+                       "plugins/workflow-health-check.ts", "plugins/astra-sol-upgrade.ts"):
             self.assertIn(needed, names)
         self.assertNotIn("tui.json", names)
 

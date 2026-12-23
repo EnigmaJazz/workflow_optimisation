@@ -13,7 +13,6 @@ except ImportError:  # run as a script from tests/
 
 REPO = Path(__file__).resolve().parent.parent
 CONFIG_PATH = REPO / "global-config/opencode.json"
-HELPERS_PATH = REPO / "global-config/plugins/lib/routing-guard-helpers.ts"
 
 
 def model_family(value):
@@ -72,17 +71,6 @@ def assert_task_target_allowed(test_case, targets, target):
     test_case.assertEqual(targets.get(target), "allow")
 
 
-def configured_writers(config):
-    helpers = HELPERS_PATH.read_text(encoding="utf-8")
-    match = re.search(r"const ODD_SPECIALIST_WRITERS: readonly string\[\] = \[\.\.\.SPECIALIST_WRITERS(?:,\s*([^\]]*))?\]", helpers)
-    if match:
-        specialist = re.search(r"const SPECIALIST_WRITERS: readonly string\[\] = \[([^\]]+)\]", helpers)
-        names = re.findall(r'"([a-z0-9-]+)"', specialist.group(1))
-        names.extend(re.findall(r'"([a-z0-9-]+)"', match.group(1) or ""))
-        return names
-    raise AssertionError("ODD_SPECIALIST_WRITERS definition was not found")
-
-
 def extract_function(script, name):
     start = script.index(f"function {name}(")
     brace = script.index("{", start)
@@ -118,23 +106,6 @@ class ModelIndependence(unittest.TestCase):
         assert_task_target_allowed(self, targets, "gentle-ai-worker-local")
         # Q182 U1b (A5): the orchestrator dispatches the cloud writer directly; an explicit allow, not the "ask" wildcard.
         self.assertEqual(targets.get("gentle-ai-worker"), "allow")
-
-    def test_every_odd_writer_is_in_the_coverage_inventory(self):
-        expected = {
-            "general",
-            "systematic-implementer",
-            "frontend-dev",
-            "frontend-dev-premium",
-            "frontend-apply",
-            "frontend-apply-local",
-            "jd-fix-agent",
-            "pr-comment-resolver",
-            "bug-reproduction-validator",
-            "design-iterator",
-            "gentle-ai-worker",
-            "gentle-ai-worker-local",
-        }
-        self.assertEqual(set(configured_writers(self.config)), expected)
 
 
 class PositiveControl(unittest.TestCase):

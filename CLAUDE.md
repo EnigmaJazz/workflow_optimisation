@@ -26,10 +26,6 @@ deploys and self-heals all of it. Changes here take effect in every project on t
 ## Commands
 
 ```bash
-# Routing guard tests (bun). The throwaway HOME is required: the suite refuses a real HOME.
-HOME="$(mktemp -d)" bun test tests/routing-guard
-HOME="$(mktemp -d)" bun test tests/routing-guard -t "<test name pattern>"
-
 # Python tests (change-set tool, plugin cache integrity)
 python3 -m unittest discover -s tests
 python3 -m unittest tests/test_changeset.py -v
@@ -67,19 +63,10 @@ manifest and the pin; `check` verifies without writing), then deploy: `derive --
 Tests that parse the verifier read it through `tests/verifier_source.py`. See `WORKFLOW.md`
 "Health-check plugin lifecycle".
 
-**Routing guard** (`global-config/plugins/systematic-routing-guard.ts`, design in
-`docs/specs/routing-guard-q03.md`). Warning-only apart from one generic-task block. It records
-per-session state under `~/.local/share/opencode/routing-keys/<session>/`: workflow keys minted
-by loading a `workflow-*` skill (30 min inactivity TTL, inherited across up to three ancestor
-sessions), and route-namespaced stage markers (`artifact-<route>-<stage>`, `skill-<name>`).
-`ROUTE_STAGES` declares each route's stages and which writing specialists a stage unlocks
-(deny by default). `SYSTEMATIC_ROUTING_GUARD_STATE_ROOT` relocates all of that state and exists
-for tests only. Where the spec and the tests disagree, the tests win.
-
 **Route skills** (`global-config/skills/workflow-*`): `workflow-route` is loaded for every task
 and selects `workflow-odd-secure` or `workflow-sdd-secure`. The specialist
-policy is therefore stated in three places that must agree: the guard's `ROUTE_STAGES`, the task
-permissions in `opencode.json`, and these skills.
+policy is therefore stated in two places that must agree: the task permissions in `opencode.json`
+and these skills.
 
 **Change-set tool** (`scripts/changeset.py`, spec `docs/specs/changeset-tool.md`). Applies and
 reverts declarative edits to files git cannot reach (`~/.claude/CLAUDE.md`, gentle-ai-managed
