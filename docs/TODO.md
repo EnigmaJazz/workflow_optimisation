@@ -246,6 +246,13 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 - **Consent:** the exact-tree consent `q23-detector-2:4117325b…` is CONSUMED by the START. The lineage is open, and no lens was reserved.
 - **Threat model:** in scope: an agent in the V2 server that changes a review clone, its git config or its review records. Out of scope: other users of the host. Risk: high (sandbox permission).
 
+### Q212. The native review refuses the tracker branch (23/12/26)
+
+- **Status:** CAUSE FOUND, owner pushed the branch 23/12/26 (`93e7a7bb`).
+- **Cause:** `gentle-ai review` compares HEAD with the pushed branch tip. The branch had 490 commits that were not pushed, so each start gave `lens_context_budget_exceeded`.
+- **Second case:** if the pushed tip equals HEAD, the tool compares with `origin/HEAD` (`origin/main`, 13/11/26). That gives 509 files and the same refusal.
+- **Rule (owner approved the push, 23/12/26):** Tier 2 pushes only this branch to `origin` at each unit end, after the review. It keeps the newest commit unpushed: `git push origin HEAD~1:refs/heads/Enigmajazz/multi-tier-orchestration-spec`. Never force.
+
 ### Q211. Report style rule for Codex and Gemini (owner 23/12/26)
 
 - **Status:** role text DONE 23/12/26. `roles/tier-4.md` and `roles/tier-3-advise.md` (the contract for Gemini diff reviews) have a "Report style" section. LIVE CHECK OPEN: measure the next Codex verdict and the next Gemini review.
