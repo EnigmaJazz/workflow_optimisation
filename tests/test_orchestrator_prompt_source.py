@@ -35,7 +35,7 @@ ASSEMBLER = ROOT / "global-config" / "prompts" / "gentle-orchestrator" / "assemb
 CONFIG = ROOT / "global-config" / "opencode.json"
 WORKFLOW = ROOT / "WORKFLOW.md"
 
-CURRENT_PROMPT_SHA256 = "0b59324088ede618fad46f2cdb214ec6b05187d7c28159eadbc6c0c3158669db"
+CURRENT_PROMPT_SHA256 = "4a337d94ac70078ccac7c799be6a7e54636d57d15772d9626743f95fb9753a07"
 # Pins the config tree with agent["gentle-orchestrator"].prompt removed.
 # The assembler regenerates the prompt; deliberate non-prompt changes must update this pin in the same commit
 # (Q142's seat/catalog changes required this re-pin; docs/TODO.md:2629).
@@ -59,7 +59,8 @@ CURRENT_PROMPT_SHA256 = "0b59324088ede618fad46f2cdb214ec6b05187d7c28159eadbc6c0c
 # Q178 Gate 14 added the two q178-relay-owner read denies to the top-level read map.
 # Q179 U1 added top-level "autoupdate": false and "automations": false.
 # Q179 U4a set the AFT source pin to 0.66.0 so every derived pin stays exact.
-NONPROMPT_CONFIG_SHA256 = "93b80d6df1a431110275b79cef480b66dc83342db0a709565b4f0c4fad9f3224"
+# Q201 U5 added host_stage_rework: global deny, orchestrator allow.
+NONPROMPT_CONFIG_SHA256 = "c62b62b235bf58eca82cf9c68b32aae51212b42a33022453a05c0da5aeaa6f98"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",
@@ -97,7 +98,8 @@ SIGNATURES = {
 
 ROLE_TIER5 = ROOT / "roles" / "tier-5.md"
 # Q90-D1 U2: the size of the prompt after two procedures moved to skills.
-PROMPT_CHARACTER_LIMIT = 47997
+# Q201: the staged review route added its rules.
+PROMPT_CHARACTER_LIMIT = 49512
 
 FORBIDDEN_RESIDUE = (
     "mem_save",

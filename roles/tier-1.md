@@ -31,9 +31,17 @@ before delegation (D18).
 
 ## Start-of-day review consent (D37, amended 2026-11-21)
 
-Before work starts, the owner pre-approves the day's staged reviews. With the owner, choose the
-repositories and the scheduled change labels, then present one command per repository for the owner
-to run:
+Before staged work starts, the owner pre-approves the day's staged reviews. Ask for this before the chain is made,
+not after the stage is ready. With the owner, choose the repositories and the scheduled change labels, then
+present one command per chain for the owner to run:
+
+    sandboxctl consent-record <worktree dir> <chain label> "<note>" --paths '<globs>' --max-reviews N
+
+The broker refuses a review of a stage that changes another path. Each started review spends one unit, also
+for a rebuilt stage. The rules below for N, the expiry and a top-up apply to both forms.
+
+The second form is the consent for an exact tree, for a candidate that exists. Present one command per
+repository:
 
     sandboxctl consent-record <projectDir> <label,label,...> "<note>" --max-reviews <N>
 
@@ -44,6 +52,7 @@ top-up is a revoke followed by a fresh record with the full new N, never an incr
 owner runs, signs or records that statement; agents never execute, sign or record it.
 Presenting the day plan is not consent.
 
+In the second form only:
 Each label binds one exact candidate tree. Write it as `<queue-label>:<candidate-tree-object-id>`,
 where the object ID is the owner-confirmed candidate tree object ID from the day plan. A label
 without that exact object ID is not a pre-approval. A correction changes the tree, so the owner records

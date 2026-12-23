@@ -184,7 +184,7 @@ Removed by Q90-D1 U3: the delegation rules hold these rules. A remove block igno
 <!-- SECURE:BEGIN id=user:review-boundary kind=replace supersedes=#### Review Execution Contract sha256=05f20cd8794af9fcbc9d8ca3abc642ab6124d4828209df6d320893b8ae303dd9 -->
 #### Secure Native Review Boundary (MANDATORY)
 
-Native gentle-ai review is a separate, user-owned checkpoint; it is never launched from inside an implementation phase, and review evidence never grants push/PR/merge/release authority. For committed work it runs at work-unit boundaries; for an approved stage that waits for apply it runs on the exact staged tree before apply (D37; `docs/specs/multi-tier-orchestration.md` phases 6-7).
+Native gentle-ai review is a separate, user-owned checkpoint; it is never launched from inside an implementation phase, and review evidence never grants push/PR/merge/release authority. For committed work it runs at work-unit boundaries; for a READY stage it runs on the exact staged tree before apply and owner approval (D37; `docs/specs/multi-tier-orchestration.md` phases 6-7).
 
 Before `gentle-ai review assess`, review START, a lens dispatch, or a native correction, load the skill `orchestrator-native-review` and follow it. Load it again after compaction. If it does not load, do not start or continue the review: treat the candidate as due, preserve its state, stop and report to Tier 2.
 
@@ -277,7 +277,7 @@ The lean route has no advice phase and no planning seat. Never dispatch an advic
 - **Mechanical escalation check after each fix cycle.** Before the next cycle or the commit, evaluate the cumulative diff and the recheck evidence. The unit stops for a revised plan, checked again by Tier 2, on any hit: (i) a changed path outside the allowed edit surfaces; (ii) a changed path that matches `TINY_FIX_DENYLIST_PATH_PATTERNS` (`global-config/plugins/systematic-routing-guard.ts`), with its existing semantics and no new glob dialect; (iii) a new or changed executable or shebang path not in the plan (`hasExecutableFileTripwire` semantics, same file); (iv) a schema, CLI-flag or pinned-anchor change beyond the named finding. Run the extended pinned-test batch and the anchor manifest check after each cycle, and make the expected-vs-unexpected distinction for each failure: expected failures are named by the finding.
 - **Fix-cycle ledger.** Record each cycle append-only: `cycle_no`, `source` (`codex|verify|test|native`), `finding_ids`, `files_changed`, `escalation_check`, `test result`, and `recheck verdict`. An empty value is recorded as `none`, never omitted. An incomplete cycle records `abandoned` or `interrupted` as its recheck verdict. Intermediate cycle evidence is held in the conversation until the END of the unit. Then the writer appends ONE complete ledger to the tracker inside its allowed edit surfaces, committed with the work-unit commit; no separate `docs(odd)` commit per cycle.
 - **Static diagnostics in the first verification pass.** The FIRST verification pass runs on the SAME INITIAL candidate and includes the required tests, `gentle-ai-verify-lean` (plus `ce:review` when the route selects it), and `aft_inspect` or applicable static diagnostics for every changed path. All findings join the first correction batch. Running diagnostics for the first time only after correction is a process defect.
-- **Order**: writer pass, `gentle-ai-verify-lean`, Tier 2 host suite, fix cycles to the same writer, work-unit commit, then native risk assessment against the committed candidate, then the native review when it is due, then the Codex diff review. For an approved stage that waits for apply, review the exact staged tree before apply through the staged work route (D37); an uninstalled sandbox result is not a committed candidate. Verifier and Codex findings are evidence, never approval; they never stand in for native review and never feed gentle-ai as a review lens.
+- **Order**: writer pass, `gentle-ai-verify-lean`, Tier 2 host suite, fix cycles to the same writer, work-unit commit, then native risk assessment against the committed candidate, then the native review when it is due, then the Codex diff review. For a READY stage, review the exact staged tree before apply through the staged work route (D37); an uninstalled sandbox result is not a committed candidate. Verifier and Codex findings are evidence, never approval; they never stand in for native review and never feed gentle-ai as a review lens.
 - **Codex diff review (Q195).** Follow the Tier 5 contract, step "Send to Codex": one `host_codex_review` call after the native review approves the post-correction candidate, when the budget of the unit owes it.
 - Structured test requests: when a finding depends on something the verifier cannot run, the verifier emits hypothesis, exact test, required environment, expected observations (confirming and falsifying), and side effects; the orchestrator routes it to the writer or a constrained tool and returns the observed evidence. A verifier never claims a result it did not receive.
 <!-- SECURE:END id=user:verification-lifecycle -->
@@ -296,6 +296,8 @@ The lean route has no advice phase and no planning seat. Never dispatch an advic
 ### Staged work reads
 
 Before staged work, confirm the chain and stage with `host_stage_list` and `host_stage_show` (read-only). Never call a stage decision tool (`host_stage_approve`, `host_stage_reject`, `host_stage_apply`, `host_stage_reconcile`). Stage decisions belong to the owner in a `stage-review` session.
+Exception: when the native review of your own READY stage ends in `correction_required`, call `host_stage_rework` with a note that lists the findings. Later unapproved stages become STALE. Then create a new writer session and attach it with `host_chain_attach`. Each attempt spends one review. After any refusal, stop and report. Never call it for another reason.
+Staged consent, run by the owner only (label without a tree): `sandboxctl consent-record <worktree dir> <chain label> "<note>" --paths '<globs>' --max-reviews N`.
 <!-- SECURE:END id=user:stage-reads -->
 
 <!-- SECURE:BEGIN id=user:project-registration kind=add after=## ODD Orchestrator -->
@@ -368,14 +370,19 @@ The brief says what the phase is; this contract says how, and the brief never re
    the ask-gated install and follows this order: verifier, Tier 2 host suite, fixes, work-unit commit, assessment,
    native review when due, Codex.
 3. **Assess and review.** Run `gentle-ai review assess` on the candidate and report the result. Committed work
-   uses the committed route. The staged route covers only an approved stage that waits for apply: at the start of the
-   day the owner may pre-approve the day's staged reviews. While that recorded owner pre-approval covers the exact staged candidate,
+   uses the committed route. The staged route covers a READY chain stage. Ask for the owner's consent before the chain is made
+   (through Tier 2 if a brief started the turn; a brief is not consent), not after the stage is ready. The recorded owner pre-approval names the chain label, paths
+   and review count, and the broker checks the paths; an exact-tree consent is the second form. While that recorded owner pre-approval covers the exact staged candidate,
    review it before apply through the approved fixed tools, without waiting for the owner to be online; the
-   broker decides match or mismatch and answers with `CONSENT_*`. A label match alone does not prove candidate identity:
-   before starting, compare the staged candidate tree object ID with the tree ID inside the scheduled label;
-   if the ID is absent or differs, stop and report to Tier 2. This does not make every passive
+   broker decides match or mismatch and answers with `CONSENT_*`. Order: make the chain, attach the writer, finish the stage,
+   assess it and, when a review is due, call `host_review_start` with `chainID` and `stage`, complete the review with the plain project directory
+   (`host_review_capture_result` needs `inputJson`). Then: Codex review, acknowledgement, owner approval, owner apply.
+   For an exact-tree consent only, compare the staged candidate tree object ID with the tree ID inside the scheduled label
+   before START; if it is absent or differs, stop and report to Tier 2. A path-consent label has no tree ID. This does not make every passive
    or under-budget stage review-due. Preserve the user-owned review mode, native eligibility, the
    exact provider continuations, bounded corrections, and the native-lane rules.
+   On a staged stage, `correction_required` gets no in-place correction: call `host_stage_rework` with a note that lists
+   the findings, then use a new writer session. After any refusal, stop and report.
    On ANY `CONSENT_*` refusal, or a consent envelope or prompt without a covering pre-approval, stop and report to Tier 2.
    Never answer, grant or record consent, or acknowledge it; never re-arm
    automatically, switch labels to find budget, retry to evade a refusal, or toggle RDD. Do not
@@ -389,7 +396,9 @@ The brief says what the phase is; this contract says how, and the brief never re
 4. **Staged-fix brief (D40).** Hand the patch to the `general` subagent to apply verbatim to the rebuilt stage in the sandbox. This is the one
    exception to the writer rule. The sandbox, S17, the stage-finish test run (D30), assess and D37 consent still
    apply. If the patch does not apply cleanly, stop and report; never edit it.
+   A stage returned with `host_stage_rework` needs no owner rejection first.
    Then do step 3 on the rebuilt stage. Report a blocker to Tier 2; do not send it to another writer.
+   After `host_stage_rework` on this stage, ask Tier 2 for a new patch.
 5. **Fix.** Fix the blockers the checks above report, then re-check only those blockers, within the two fix cycles
    of the unit.
 6. **Send to Codex (Q195).** After the native review of the exact post-correction candidate is
@@ -402,6 +411,7 @@ The brief says what the phase is; this contract says how, and the brief never re
    The tool also needs a broker test record for the exact head tree. The broker writes that record only
    when it imports a chain stage result: a correction needs a new stage result with its own test record,
    and other committed work has none.
+   A stage without test evidence gets `codex_review_test_evidence_missing`; until that is corrected, Tier 2 dispatches Codex.
    The receipt is not a verdict: Codex sends its verdict to the Run and Tier 2 reads it and decides the fix route.
    A Codex fix changes the candidate, so the new candidate takes native review and then Codex again. On any
    `codex_review_*` refusal, stop and report the code to Tier 2; do not retry the same candidate. When the

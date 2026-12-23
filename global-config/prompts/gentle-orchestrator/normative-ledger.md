@@ -2,9 +2,9 @@
 
 Scope: every sentence in the CURRENT prompt (`global-config/opencode.json` →
 `agent["gentle-orchestrator"].prompt`, sha256
-`0b59324088ede618fad46f2cdb214ec6b05187d7c28159eadbc6c0c3158669db`, 380 lines)
+`4a337d94ac70078ccac7c799be6a7e54636d57d15772d9626743f95fb9753a07`, 390 lines)
 containing MUST, NEVER, ALWAYS (case-insensitive, word boundary) or "hard rule".
-88 candidate sentences: **51 kept, 12 split, 5 moved, 3 superseded-by-base, 17
+89 candidate sentences: **52 kept, 12 split, 5 moved, 3 superseded-by-base, 17
 removed-by-design; zero unclassified.**
 
 Rows 1-72 were extracted from the pre-T3a1 prompt (sha256
@@ -34,7 +34,8 @@ Q108 consent sentence contains `never`; its content survives in
 `user:daily-review-consent` block into the Tier 5 role contract, which the new block carries
 verbatim from `roles/tier-5.md`. Rows 85-89 classify the other contract sentences that contain
 `never`, and cite Q104 as their source; they survive in that block, so they are `kept`. The
-contract heading `## Must not` is a heading, not a sentence, so it has no row. The counts
+contract heading `## Must not` is a heading, not a sentence, so it has no row. Row 90 is the Q201
+rework sentence; it contains `never` and survives in `overlay:user:stage-reads`, so it is `kept`. The counts
 are tallied from these rows, not predicted.
 
 Classification meanings:
@@ -139,6 +140,7 @@ prompt and its wiring are produced by `global-config/prompts/gentle-orchestrator
 | 87 | Q104 | "Minimal never removes tests, required validation or the Risk line." | kept | overlay:user:tier5-role-contract |
 | 88 | Q104 | "A phase on a staging chain stays staged and unapplied: never install it for a check." | kept | overlay:user:tier5-role-contract |
 | 89 | Q104 | "For a feature-branch work-unit commit, the master calls the ask-gated `host_git_commit` itself and never delegates it." | kept | overlay:user:tier5-role-contract |
+| 90 | Q201 | "Never call it for another reason." | kept | overlay:user:stage-reads |
 
 ## Q90-D1 U2: two procedures moved to skills
 
