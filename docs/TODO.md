@@ -226,7 +226,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q207. `host_codex_review` cannot launch: the broker is not an Orca terminal (23/12/26)
 
-- **Status:** IN REVIEW (Codex 1 of 2). The owner approved the design on 23/12/26. Sandbox worktree `q207-launch-sender` (`fix/q207-launch-sender`, base `0b5a6311`), spec `docs/specs/q207-launch-sender-spec.md` there. Live probes proved the launch and the address of the report: the master while its dispatch is open, then the Run. Then the owner commit, merge and broker restart, and one more Q108 call.
+- **Status:** DONE, DEPLOYED 23/12/26 (sandbox `6202f64d`), Codex PASS, suite 3854 pass at both umasks. PROVED LIVE 23/12/26 12:25 UTC: the third Q108 call started Codex `ctx_0a9fe607f6ed` (broker log `codexReview` ok).
 - **Facts:** the second Q108 call (seq 2357) gave `codex_review_launch_failed`. The same `worker-start` arguments from the broker folder, with no Orca variables and a worktree that does not exist, give `no_active_sender_terminal`. Orca needs a caller terminal, and only the Run coordinator or a worker with an active dispatch can start a worker. Q195 S13 forbids `--from`, so the route could not work live.
 - **Proposed:** the broker passes `--from` with the terminal of the live dispatch that the Run check already finds for this worktree. The caller cannot set it. To prove live: the address that gets the Codex `worker_done`.
 - **Threat model:** in scope: a launch in the name of a terminal of another worktree or Run. Out of scope: hostile Orca output. Risk: medium.
