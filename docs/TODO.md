@@ -199,7 +199,7 @@ https://opencode.ai/v2/docs/build/plugins/migrate-v1, npm):
 
 ### Q202. Stage test evidence (D30) never passes: runner configuration and worker image (23/12/26)
 
-- **Status:** CAUSE PROVEN 23/12/26; waits for the owner's approval of the fix.
+- **Status:** IN PROGRESS 23/12/26 (owner approved the fix). Spec: sandbox `docs/specs/q202-stage-evidence-spec.md` on `feat/q202-stage-evidence`.
 - **Facts (logs, code and a throwaway worker sandbox):**
   1. `BROKER_TEST_RUNNERS` names `/home/linuxbrew/.linuxbrew/bin/{bun,python3}`. The runners run in the worker sandbox, where that folder does not exist: exit 127 in both logs of 22/12/26 22:39. The image has `/usr/bin/python3` (3.13.5) and `/usr/local/bin/bun` (1.3.14). Both paths also exist on the host.
   2. `tests/__pycache__` is git-ignored and is not in `BROKER_EVIDENCE_IGNORED_ALLOW`, so `sandboxTree` gives no tree and no log is written (chain `cff0066b6a86f`).
