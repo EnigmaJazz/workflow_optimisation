@@ -60,7 +60,7 @@ CURRENT_PROMPT_SHA256 = "0b39fa79f22d779d3f32ba6906dba42a3f0af60046d70e7a6740d72
 # Q179 U1 added top-level "autoupdate": false and "automations": false.
 # Q179 U4a set the AFT source pin to 0.66.0 so every derived pin stays exact.
 # Q201 U5 added host_stage_rework: global deny, orchestrator allow.
-NONPROMPT_CONFIG_SHA256 = "c62b62b235bf58eca82cf9c68b32aae51212b42a33022453a05c0da5aeaa6f98"
+NONPROMPT_CONFIG_SHA256 = "4a6fc558c187b40cbcbcdd66e8783b69f0bd119f1583269f7f04afcb469a2353"
 
 REQUIRED_IDS = (
     "user:read-only-boundary",

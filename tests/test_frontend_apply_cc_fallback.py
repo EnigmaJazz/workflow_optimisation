@@ -1,4 +1,4 @@
-"""frontend-apply runs on hy4-flash, which the proxy serves on Go only. When Go quota runs out,
+"""frontend-apply runs on hy4-flash (Hy4.1 Flash on OpenCode Go), which the proxy serves on Go only. When Go quota runs out,
 its first fallback must be the @worker alias, which the proxy sends to Command Code first
 (owner, 04/12/26)."""
 import json

@@ -2185,7 +2185,7 @@
           }
         },
         "hy4-flash": {
-          "name": "Hy4 flash",
+          "name": "Hy4.1 flash",
           "provider": {
             "npm": "@ai-sdk/openai-compatible",
             "api": "http://127.0.0.1:8788/v1"
