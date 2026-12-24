@@ -34,7 +34,6 @@ unverified" means the evidence is ambiguous; the line says what would confirm it
 2. **Q111** question channel: DONE 23/12/26, deployed and live (`docs/TODO-DONE.md`).
 3. **Q197** final Sonnet and Opus split: approved; apply on 03/01/27 at 12:00, or earlier if the usage check warns.
 - **First live use:** DONE 23/12/26 for Q195, Q108 and Q102 R1 (chain `c97650265f54f`). The Q185 report check is also done.
-- **Measure, then decide:** Q132 (Gemini lens).
 - **Other repository or upstream:** Q118 (sandbox), Q194 (gentle-ai).
 - **Parked:** Q112, Q119. Q101 (one-week usage ledger and a role umbrella) closes with Q119.
 
@@ -257,7 +256,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q212. The native review refuses the tracker branch (23/12/26)
 
-- **Status:** CAUSE FOUND, owner pushed the branch 23/12/26 (`93e7a7bb`).
+- **Status:** DONE 23/12/26. Cause found, owner pushed the branch (`93e7a7bb`), and small native reviews work.
 - **Cause:** `gentle-ai review` compares HEAD with the pushed branch tip. The branch had 490 commits that were not pushed, so each start gave `lens_context_budget_exceeded`.
 - **Second case:** if the pushed tip equals HEAD, the tool compares with `origin/HEAD` (`origin/main`, 13/11/26). That gives 509 files and the same refusal.
 - **Acknowledgement (owner, 23/12/26):** Tier 2 acknowledges a tracker-branch review without a question only if it is approved, low risk, document files only and without lenses.
@@ -302,7 +301,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 - **Source:** owner, 2026-11-07; rewritten 2026-11-21 (owner: consent "pre-approved at the start of the day", reviews "continue throughout the day on staged work", final commit and apply "with user input").
 - **Description:** put the amended D37 flow into practice: the start-of-day consent step in the Tier 1 daily routine and `roles/tier-1.md`/`tier-2.md`; Tier 5 masters and PMs run native review on a staged candidate only under a matching pre-approval and otherwise stop and report, never grant; the end-of-day sign-off, apply and commit stay with the owner; drop the live-consent and owner-present wording from the deployed prompts (with Q104). Then the end-to-end trial on one real staged change.
 
-- **Advisor triggers in every runtime (owner, 2026-11-07).** The Claude rule is
+- **Advisor triggers in every runtime (owner, 2026-11-07): CLOSED**, the advisor lanes were dropped with the lean route (triage 28/11/26, Q182). The Claude rule is
   `changesets/claude-advisor-triggers/`. Put the same triggers (fix did not clear the failure, cause or menu
   about to reach the owner, retry hook, step costing the owner an action, competing plans, critical or
   security issue without a simple fix, repeated dispatch rounds) into the OpenCode 2 role prompts
@@ -357,7 +356,8 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q132. Trial a no-tool Gemini model as a review lens (owner, 2026-11-08)
 
-- **Status:** READY to measure. Native review works since 12/12/26; measure the lens for one month, then the owner decides. Reviewed 21/12/26 (git-checked).
+- **Status:** CLOSED, discarded by the owner 24/12/26. No native review lens uses Gemini: `asi-review-risk` uses `opencode-go/minimax-m4`. The old `review-risk` agent still names `google/gemini-4-neon`, but the orchestrator may not call it (`deny`). Gemini diff reviews on Antigravity (Q200) are separate and continue.
+- **Earlier status:** READY to measure (reviewed 21/12/26).
 
 - **Owner 28/11/26:** The Gemini review lens is already active. Keep it for now: review has been out of action, so measure its real use once native review works again (Q178), then decide whether a month of reviews justifies it.
 - **Earlier status:** PLANNED; not part of Q131 and must not widen it.
