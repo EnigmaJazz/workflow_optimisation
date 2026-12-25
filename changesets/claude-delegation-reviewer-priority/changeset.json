@@ -1,0 +1,18 @@
+{
+  "schema": "workflow-changeset/v1",
+  "id": "claude-delegation-reviewer-priority",
+  "description": "Global Claude rule: risk selects the reviewer before quota does (review note R2-002).",
+  "ops": [
+    {
+      "op": "file_remove",
+      "file": "~/.claude/rules/delegation.md",
+      "expect_sha256": "acaed10268225972a07b990fe0770db704af83d9f0a54c67a5bbf48d73d6f396"
+    },
+    {
+      "op": "file_create",
+      "file": "~/.claude/rules/delegation.md",
+      "content_file": "delegation.md",
+      "mode": "0644"
+    }
+  ]
+}

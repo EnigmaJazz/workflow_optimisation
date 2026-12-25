@@ -372,7 +372,8 @@ This is an exception to the Claude-direct window: plans and code stay in Claude 
 
 Gemini is a substitute for Codex, not an addition. One change gets one reviewer: Gemini or Codex, not both.
 
-- **Select** the reviewer with more quota left. If both have quota, prefer Codex for high and Gemini for low and medium.
+- **Select** by risk first. For high risk, use Codex while it has quota, also if Gemini has more quota left.
+  For low and medium risk, use the reviewer with more quota left. If the quota is equal, use Gemini.
 - **Two cycles maximum (D43, strict).** One change gets one review and one delta recheck, in total for both reviewers.
   A change of reviewer does not start a new budget. Review units that ship together as one combined candidate.
 - After cycle 2, do not dispatch a third review. Tier 2 corrects and tests the remaining findings, or asks the owner.

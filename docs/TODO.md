@@ -251,6 +251,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 - **Fault 1:** `host_codex_review` prepends `roles/tier-4.md` from workflow `main`. That copy was version 1. It had no command policy, report style, threat model rule (D41) or blocker bar (D43). A dispatch by Tier 2 uses the tracker copy, which is current.
 - **Fault 2:** the tracker copy of `roles/tier-5.md` was older than the live OpenCode prompt. It is now equal to `main`.
 - **Fault 3:** `~/.claude/rules/delegation.md` gave no repository path and no review route for a Claude Code diff. Fixed and live (change set `claude-delegation-review-route`).
+- **Review notes (25/12/26, owner yes):** R2-001: `roles/tier-5.md` now names exact-tree consent as the timing exception. R2-002: risk selects the reviewer before quota (`roles/tier-2.md`, change set `claude-delegation-reviewer-priority`, waits for the owner apply). The live OpenCode prompt and workflow `main` keep the old tier-5 text.
 - **Checked in session records:** Codex loads its full global file and the Tier 4 contract. OpenCode has the Tier 5 contract in its live prompt. Antigravity dispatches carry the Tier 3 contract.
 
 ### Q213. Remove the systematic routing guard (owner yes, 23/12/26)
