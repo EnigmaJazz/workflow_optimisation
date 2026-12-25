@@ -247,7 +247,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q214. Each agent loads its current rules (owner question, 25/12/26)
 
-- **Status:** READY for the owner merge of `fix/codex-role-v3` (`c22abbad`). No deploy or restart: the broker reads the file at each call.
+- **Status:** DONE 25/12/26, merged by the owner (workflow `644cdd63`). No deploy or restart was necessary: the broker reads the file at each call. No live `host_codex_review` call was made after the merge.
 - **Fault 1:** `host_codex_review` prepends `roles/tier-4.md` from workflow `main`. That copy was version 1. It had no command policy, report style, threat model rule (D41) or blocker bar (D43). A dispatch by Tier 2 uses the tracker copy, which is current.
 - **Fault 2:** the tracker copy of `roles/tier-5.md` was older than the live OpenCode prompt. It is now equal to `main`.
 - **Fault 3:** `~/.claude/rules/delegation.md` gave no repository path and no review route for a Claude Code diff. Fixed and live (change set `claude-delegation-review-route`).
