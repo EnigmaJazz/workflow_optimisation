@@ -48,10 +48,18 @@ class RoleFiles(unittest.TestCase):
 
     def test_minimality_pending_owner_review(self):
         for t in TIERS:
-            if t == "tier-5":
+            if t in ("tier-4", "tier-5"):
                 continue
             with self.subTest(tier=t):
                 self.assertIn("pending owner review", section(read(t), "Minimality").lower())
+
+    def test_tier4_is_the_current_review_contract(self):
+        # The broker prepends this copy to each host_codex_review brief; an old copy lost these sections.
+        text = read("tier-4")
+        for heading in ("## Command policy (Codex)", "## Report style", "## Threat model (D41)", "## Blocker bar (D43)"):
+            with self.subTest(heading=heading):
+                self.assertIn(heading, text)
+        self.assertNotIn("pending owner review", section(text, "Minimality").lower())
 
     def test_tier5_minimality_is_owner_approved(self):
         self.assertNotIn("pending owner review", section(read("tier-5"), "Minimality").lower())
