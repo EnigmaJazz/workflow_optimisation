@@ -245,6 +245,14 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 - **Consent:** the exact-tree consent `q23-detector-2:4117325b…` is CONSUMED by the START. The lineage is open, and no lens was reserved.
 - **Threat model:** in scope: an agent in the V2 server that changes a review clone, its git config or its review records. Out of scope: other users of the host. Risk: high (sandbox permission).
 
+### Q214. Each agent loads its current rules (owner question, 25/12/26)
+
+- **Status:** READY for the owner merge of `fix/codex-role-v3` (`c22abbad`). No deploy or restart: the broker reads the file at each call.
+- **Fault 1:** `host_codex_review` prepends `roles/tier-4.md` from workflow `main`. That copy was version 1. It had no command policy, report style, threat model rule (D41) or blocker bar (D43). A dispatch by Tier 2 uses the tracker copy, which is current.
+- **Fault 2:** the tracker copy of `roles/tier-5.md` was older than the live OpenCode prompt. It is now equal to `main`.
+- **Fault 3:** `~/.claude/rules/delegation.md` gave no repository path and no review route for a Claude Code diff. Fixed and live (change set `claude-delegation-review-route`).
+- **Checked in session records:** Codex loads its full global file and the Tier 4 contract. OpenCode has the Tier 5 contract in its live prompt. Antigravity dispatches carry the Tier 3 contract.
+
 ### Q213. Remove the systematic routing guard (owner yes, 23/12/26)
 
 - **Status:** DONE 23/12/26, merged and deployed by the owner (workflow `c0a13352`, sandbox `41eb9e8b`; V2 started 22:02:40 UTC). Stack check PASS with 9 plugins, and derive has no open change. The two removed live files are in `~/.local/share/opencode-v2/removed-plugins-q213`.

@@ -107,7 +107,7 @@ class Tier4(unittest.TestCase):
 
     def test_command_policy_and_test_evidence_rules(self):
         t = read("tier-4")
-        self.assertIn("version: 2", t)
+        self.assertIn("version: 3", t)
         policy = section(t, "Command policy (Codex)")
         for marker in ("Run without approval", "Always asks for approval", "orca orchestration", "git status", "Never `sed -n`"):
             with self.subTest(marker=marker):
