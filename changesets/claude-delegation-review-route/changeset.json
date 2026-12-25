@@ -1,0 +1,18 @@
+{
+  "schema": "workflow-changeset/v1",
+  "id": "claude-delegation-review-route",
+  "description": "Global Claude rule: give the path of the orchestration repository and the review route for a diff that Claude Code wrote.",
+  "ops": [
+    {
+      "op": "file_remove",
+      "file": "~/.claude/rules/delegation.md",
+      "expect_sha256": "ea14494be7995c2263b1c0bc2b829d7691bb422ef3ee47b82e803537727b3c58"
+    },
+    {
+      "op": "file_create",
+      "file": "~/.claude/rules/delegation.md",
+      "content_file": "delegation.md",
+      "mode": "0644"
+    }
+  ]
+}
