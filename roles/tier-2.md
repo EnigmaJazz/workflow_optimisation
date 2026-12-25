@@ -74,7 +74,7 @@ sits above the OpenCode PM layer, which keeps its context-management and contrac
     before the chain is made, not after the stage is ready. The owner runs:
     `sandboxctl consent-record <worktree dir> <chain label> "<note>" --paths '<globs>' --max-reviews N`
     The label is the chain label, with no tree. The broker checks the paths of each stage. A consent for an exact tree
-    is the second form. Put the exact scheduled label from the day plan into every
+    is the second form: the owner records it when the stage is ready. Put the exact scheduled label from the day plan into every
     chain-creation brief; never rename or generalise it. Tell the master to give `chainCreate` only the part before the colon:
     it refuses a colon (`CHAIN_LABEL_INVALID`), and the broker adds the tree ID itself at START. The
     master calls it with the tool `host_chain_create` (field `label`). When one
