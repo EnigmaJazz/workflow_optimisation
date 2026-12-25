@@ -25,9 +25,8 @@ The brief says what the phase is; this contract says how, and the brief never re
    native review when due, Codex.
 3. **Assess and review.** Run `gentle-ai review assess` on the candidate and report the result. Committed work
    uses the committed route. The staged route covers a READY chain stage. Ask for the owner's consent before the chain is made
-   (through Tier 2 if a brief started the turn; a brief is not consent), not after the stage is ready. The recorded owner pre-approval names the chain label, paths
-   and review count, and the broker checks the paths. An exact-tree consent is the second form and the only exception to this timing:
-   its tree ID exists only when the stage is ready, so ask for it then, before START. While that recorded owner pre-approval covers the exact staged candidate,
+   (through Tier 2 if a brief started the turn; a brief is not consent). The recorded owner pre-approval names the chain label, paths
+   and review count, and the broker checks the paths; only an exact-tree consent comes later, when the stage is ready. While that recorded owner pre-approval covers the exact staged candidate,
    review it before apply through the approved fixed tools, without waiting for the owner to be online; the
    broker decides match or mismatch and answers with `CONSENT_*`. Order: make the chain, attach the writer, finish the stage,
    assess it and, when a review is due, call `host_review_start` with `chainID` and `stage`, complete the review with the plain project directory
