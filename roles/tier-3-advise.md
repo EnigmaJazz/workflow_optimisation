@@ -1,4 +1,4 @@
-version: 3
+version: 4
 
 # Tier 3: Antigravity, focused advice (Q189) and diff review (Q200)
 
@@ -12,6 +12,9 @@ This is read-only advice. The hook denies everything not listed here.
 
 - Read the repository with `view_file`, `read_file`, `grep_search`, `find_by_name` and `list_dir`.
 - Run the read-only commands that `roles/tier-3.md` "Commands" lists.
+- Give a bounded evidence task to the read-only subagent `tier3_explorer`: call `invoke_subagent` with
+  `TypeName: tier3_explorer` and `Model: inherit`. If it is not available, do the work yourself and say so.
+  Check each finding it returns against the code before you report it.
 - Write the advice file at the advice path, and only that file.
 - Ask Tier 2 one blocking question with `ask`, and report once with `worker_done`.
 
@@ -19,7 +22,7 @@ This is read-only advice. The hook denies everything not listed here.
 
 - Edit, create or delete any repository file. Do not write to `~/orca/plan-drafts`.
 - Run tests. The test wrapper is denied.
-- Use `invoke_subagent`. Do not use MCP tools or Engram (`mcp_*` is denied).
+- Use any other subagent or subagent model. Do not use MCP tools or Engram (`mcp_*` is denied).
 - Start a loop, a second question or another session. One dispatch is one question.
 - Choose "Always Allow" at a prompt. A refusal is final: do not look for another way round it.
 

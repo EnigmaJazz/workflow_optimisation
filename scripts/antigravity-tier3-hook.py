@@ -16,7 +16,8 @@ A slot without `tier3Mode`, or with `"draft"`, keeps the rules above, and draft 
 `tier3-advice-*` worktree.
 Advise mode (Q189): a slot with `tier3Mode: "advise"` and a `tier3-advice-*` worktree follows the draft rules, with
 the write target and the worker_done --report-path both the exact advice file ~/orca/advice/<repo>/<cid>.md, plus
-`read_file`; `invoke_subagent` is denied. A slot `model`, if present, must be in the mode allowlist (required for advise).
+`read_file`. `invoke_subagent` takes only `tier3_explorer`, as in draft mode (owner 26/12/26).
+A slot `model`, if present, must be in the mode allowlist (required for advise).
 """
 import json
 import os
@@ -50,7 +51,8 @@ COMMAND_KEYS = {"CommandLine", "WaitMsBeforeAsync", "NotificationTimeoutSeconds"
 ADVICE_PREFIX = "tier3-advice-"
 # Per-mode model allowlists, first = default. scripts/dispatch-worker.sh keeps the same table (a test checks they agree).
 MODEL_ALLOW = {"draft": ("gemini-pro-orchestrator-neon", "claude-sonnet-5-5-high"),
-               "advise": ("claude-opus-5-5-high", "gemini-pro-orchestrator-neon", "gemini-4-carbon-high", "gemini-4-neon-high"),
+               "advise": ("claude-opus-5-5-high", "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator",
+                          "gemini-4-carbon-high", "gemini-4-neon-high"),
                "implement": ("gemini-pro-orchestrator-neon",)}
 ADVISE_READ_ARGS = dict(READ_ARGS, read_file=("Path", {"StartLine", "EndLine", "ByteOffset"}))
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\Z")
@@ -378,8 +380,6 @@ def check_tool(sc, name, args, mode):
     if name in WRITE_TOOLS:
         return check_write(sc, name, args, mode)
     if name == "invoke_subagent":
-        if sc.advise:
-            raise Deny("advise mode allows no subagent")
         only_keys(args, EXPLORER_KEYS)
         if args.get("TypeName") != EXPLORER or args.get("Model") not in EXPLORER_MODELS:
             raise Deny("only tier3_explorer with Model inherit (or omitted) may be invoked")

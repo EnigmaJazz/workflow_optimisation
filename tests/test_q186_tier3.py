@@ -2091,11 +2091,11 @@ class _Q189Models:
         self.launch(self.AARGS + ["--model", "gemini-pro-orchestrator-neon"], self.awt)  # Q200 review
         self.assertEqual((self.slot()["tier3Mode"], self.slot()["model"]), ("advise", "gemini-pro-orchestrator-neon"))
         self.slot_path.unlink()
-        for m in ("gemini-4-carbon-high", "gemini-4-neon-high"):  # Carbon and Neon comparison (owner 26/12/26)
+        for m in ("gemini-pro-orchestrator", "gemini-4-carbon-high", "gemini-4-neon-high"):  # Carbon and Neon comparison (owner 26/12/26)
             self.launch(self.AARGS + ["--model", m], self.awt)
             self.assertEqual((self.slot()["tier3Mode"], self.slot()["model"]), ("advise", m))
             self.slot_path.unlink()
-        for m in ("gemini-3-pro", "gemini-pro-orchestrator", "claude-sonnet-5-5-high", "claude-opus-5-5-medium"):
+        for m in ("gemini-3-pro", "gemini-pro", "claude-sonnet-5-5-high", "claude-opus-5-5-medium"):
             with self.subTest(m=m):
                 self.refused(*self.AARGS, "--model", m, wt=self.awt)
         plain = self.add_wt("tier3-plain", "adv/p")
@@ -2147,10 +2147,19 @@ class HookAdvise(HookBase):
         self.deny(self.write(self.home / "orca/plan-drafts/repo/chg-1.md"))
         self.deny(self.write(self.advice_dir / "other.md"))
         self.deny(self.cmd(send_line(extra=" --report-path %s" % (self.drafts / "chg-1.md"))))
-        self.deny(self.run_hook(self.payload("invoke_subagent", {"TypeName": "tier3_explorer", "Model": "inherit"})))
         self.deny(self.run_hook(self.payload("mcp_engram_mem_search", {"query": "x"})))
         self.deny(self.cmd("/x/scripts/tier3-run-tests.sh py"))
         self.deny(self.run_hook(self.payload("bogus_tool", {})))
+
+    def test_only_the_pinned_explorer_may_be_invoked(self):
+        call = lambda args: self.run_hook(self.payload("invoke_subagent", args))
+        good = {"TypeName": "tier3_explorer", "Model": "inherit", "Prompt": "find callers"}
+        self.allow(call(good))
+        self.allow(call({"TypeName": "tier3_explorer"}))
+        for bad in (dict(good, TypeName="general"), dict(good, TypeName="evidence_collector"), dict(good, Model="pro"),
+                    dict(good, Cwd=str(self.home)), dict(good, Unknown="x"), {}):
+            with self.subTest(bad=bad):
+                self.deny(call(bad))
 
     def test_symlink_and_hardlink_advice_targets_are_denied(self):
         self.allow(self.write(self.advice))  # control
@@ -2168,7 +2177,7 @@ class HookAdvise(HookBase):
         self.allow(call())
         self.write_slot(tier3Mode="advise", model="gemini-pro-orchestrator-neon")  # Q200 review
         self.allow(call())
-        for m in ("gemini-4-carbon-high", "gemini-4-neon-high"):  # Carbon and Neon comparison (owner 26/12/26)
+        for m in ("gemini-pro-orchestrator", "gemini-4-carbon-high", "gemini-4-neon-high"):  # Carbon and Neon comparison (owner 26/12/26)
             self.write_slot(tier3Mode="advise", model=m)
             self.allow(call())
         for over in ({"model": "gemini-3-pro"}, {"model": "claude-sonnet-5-5-high"},
