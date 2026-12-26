@@ -2091,6 +2091,9 @@ class _Q189Models:
         self.launch(self.AARGS + ["--model", "gemini-pro-orchestrator-neon"], self.awt)  # Q200 review
         self.assertEqual((self.slot()["tier3Mode"], self.slot()["model"]), ("advise", "gemini-pro-orchestrator-neon"))
         self.slot_path.unlink()
+        self.launch(self.AARGS + ["--model", "gemini-pro-orchestrator"], self.awt)  # Carbon review (owner 26/12/26)
+        self.assertEqual((self.slot()["tier3Mode"], self.slot()["model"]), ("advise", "gemini-pro-orchestrator"))
+        self.slot_path.unlink()
         for m in ("gemini-3-pro", "claude-sonnet-5-5-high", "claude-opus-5-5-medium"):
             with self.subTest(m=m):
                 self.refused(*self.AARGS, "--model", m, wt=self.awt)
@@ -2163,6 +2166,8 @@ class HookAdvise(HookBase):
         self.write_slot(tier3Mode="advise", model="claude-opus-5-5-high")
         self.allow(call())
         self.write_slot(tier3Mode="advise", model="gemini-pro-orchestrator-neon")  # Q200 review
+        self.allow(call())
+        self.write_slot(tier3Mode="advise", model="gemini-pro-orchestrator")  # Carbon review (owner 26/12/26)
         self.allow(call())
         for over in ({"model": "gemini-3-pro"}, {"model": "claude-sonnet-5-5-high"},
                      {"model": "claude-opus-5-5-medium"}, {}):
