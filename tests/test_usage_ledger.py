@@ -2696,10 +2696,47 @@ class Work(Case):
         self.start("one", self.a)
         self.use(self.a, "02:00")
         self.quota("claude", 14, "03:00")
-        self.use(self.b, "03:30", tokens=900)  # before the new period starts at 04:00
         self.use(self.a, "04:30")
         self.quota("claude", 3, "05:00", resets="2026-12-11T04:00:00.000Z")
         self.assertEqual(self.used("one"), 4 + 3)
+
+    def test_first_use_of_a_31_day_month_counts(self):
+        self.quota("opencode-go", 40, "00:10", window="month", resets="2026-12-04T01:30:00.000Z")
+        self.start("one", self.a)
+        self.use(self.a, "02:00", sub="opencode-go")
+        self.quota("opencode-go", 2, "02:30", window="month", resets="2027-01-04T01:30:00.000Z")
+        self.assertEqual(self.used("one", "opencode-go", "month"), 2)
+
+    def test_resets_that_differ_by_seconds_are_one_period(self):
+        self.start("one", self.a)
+        self.quota("openai", 50, "00:30")
+        self.use(self.a, "02:00", sub="openai")
+        self.quota("openai", 51, "03:00", resets="2026-12-09T00:00:02.000Z")
+        self.assertEqual(self.used("one", "openai"), 1)
+
+    def test_zero_cost_rows_are_divided_by_tokens(self):
+        self.start("one", self.a)
+        self.use(self.a, "02:00", cost=0.0)
+        self.quota("claude", 13, "03:00")
+        self.assertEqual(self.used("one"), 3)
+
+    def test_antigravity_increase_sampled_after_the_end_or_from_unused_counts(self):
+        self.quota("antigravity", 0, "01:50", resets=None)
+        self.start("one", self.a, at="02:01")
+        self.end("one", at="02:08")
+        self.start("later", self.b, at="02:30")
+        self.quota("antigravity", 4, "02:10")
+        self.assertEqual((self.used("one", "antigravity"), self.used("later", "antigravity")), (4, None))
+
+    def test_linked_folder_matches_both_names(self):
+        link = self.tmp / "link"
+        link.symlink_to(self.a)
+        self.start("one", link)
+        self.use(link, "02:00")
+        self.use(self.a, "02:10")
+        self.use("/elsewhere", "02:20", tokens=200)
+        self.quota("claude", 14, "03:00")
+        self.assertEqual(self.used("one"), 2)
 
     def test_go_and_command_code_are_separate_and_use_the_proxy_load(self):
         self.start("one", self.a)
@@ -2790,9 +2827,15 @@ class OpenCodeFolders(Case):
                       " cache_write int, output int)")
             c.execute("insert into requests values (5,?,'gone','a','m',null,'go',1,1,1,1)", (iso(utcnow()),))
             c.commit()
+        with contextlib.closing(sqlite3.connect(proxy)) as c:
+            c.execute("insert into requests values (6,?,'new','a','m',null,'go',1,1,1,1)", (iso(utcnow()),))
+            c.commit()
+        with contextlib.closing(sqlite3.connect(self.db)) as c:
+            c.execute("update usage set key='6' where key='5'")
+            c.commit()
         self.sync("--proxy", proxy, "--opencode-db", oc, expect=3)  # this fixture has no session_message table
-        self.assertEqual({r["key"]: r["project"] for r in self.rows()},
-                         {"1": "/work/old", "2": "/work/new", "3": "/work/new", "4": None, "5": "/kept", "6": None})
+        self.assertEqual({r["key"]: r["project"] for r in self.rows() if r["source"] != "manual"},
+                         {"1": "/work/old", "2": "/work/new", "3": "/work/new", "4": None, "5": None, "6": "/kept"})
 
 
 if __name__ == "__main__":

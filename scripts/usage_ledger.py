@@ -214,7 +214,7 @@ def put(db, **row):
         db.execute(f"INSERT INTO usage ({','.join(COLS)}) VALUES ({','.join(':' + c for c in COLS)})", v)
         return "inserted"
     old = dict(zip(COLS, old))
-    if v["project"] is None:  # a session that OpenCode deleted later keeps its known folder
+    if v["project"] is None or (old["project"] and v["source"] in ("opencode", "opencode-v2")):  # keep a known folder
         v["project"] = old["project"]
     try:
         stale = parse_ts(old["ts"]) > parse_ts(v["ts"])
@@ -951,6 +951,7 @@ def v2_sync(db, a, floor_ms, floor_day):
             con.close()
     except sqlite3.Error:
         raise BadSource()
+    fill_projects(db, dirs)
     counts = {"inserted": 0, "updated": 0, "unchanged": 0}
     seen = len(rows) + bad
     rejected = bad
@@ -1431,6 +1432,7 @@ def route(db, a):
 
 WORK_NAME = r"[a-z0-9][a-z0-9-]{0,63}"
 WORK_WINDOWS = ("7d", "month")  # a 5h percentage has no meaning for work that takes days
+RESET_JITTER = timedelta(minutes=5)  # one period can report resets that differ by seconds
 UNDIVIDED = ("antigravity", "antigravity-3p")  # quota only, no token rows: the increase is an upper limit
 
 
@@ -1447,22 +1449,42 @@ def token_weight(r):
     return r["input"] + 5 * r["output"] + 0.1 * r["cache_read"] + 1.25 * r["cache_write"]
 
 
-def quota_rises(samples, window):
-    """(from, to, points) for each new highest percentage in each quota period. Late, lower samples do not count."""
-    cycles = {}
-    for s in merge_estimated_resets([s for s in samples if s["resets_at"] is not None]):
-        cycles.setdefault(s["resets_at"], []).append(dict(s, when=parse_ts(s["ts"])))
-    rises, first_period = [], True
-    for reset in sorted(cycles, key=parse_ts):
-        ordered = sorted(cycles[reset], key=lambda s: s["when"])
-        since, highest = parse_ts(reset) - timedelta(hours=WINDOW_HOURS[window]), 0.0
-        if first_period:  # what came before the first sample of the ledger is not known
-            since, highest = ordered[0]["when"], ordered[0]["used_pct"]
-        for s in ordered:
+def quota_periods(samples):
+    """[(reset, samples)] in time order. Resets that differ by a few minutes are one period."""
+    known = [dict(s, when=parse_ts(s["ts"]), reset=parse_ts(s["resets_at"]))
+             for s in merge_estimated_resets(samples) if s["resets_at"] is not None]
+    periods, previous = [], None
+    for s in sorted(known, key=lambda s: s["reset"]):
+        if previous is None or s["reset"] - previous > RESET_JITTER:
+            periods.append((s["reset"], []))
+        periods[-1][1].append(s)
+        previous = s["reset"]
+    return [(reset, sorted(group, key=lambda s: s["when"])) for reset, group in periods]
+
+
+def quota_rises(samples):
+    """(since, polled, until, points) for each new highest percentage in each quota period.
+
+    `since` is the previous highest value, or the start of the period; `polled` is the previous sample.
+    Late, lower samples do not count. What came before the first sample of the ledger is not known."""
+    rises, last_reset = [], None
+    # an unused subscription can report 0% without a reset time
+    seen = [parse_ts(s["ts"]) for s in samples if s["resets_at"] is None and s["used_pct"] == 0]
+    for reset, group in quota_periods(samples):
+        first = group[0]["when"]
+        before = max((t for t in seen if t < first), default=None)
+        if before is None:
+            since, highest = first, group[0]["used_pct"]
+        else:  # a period starts at the reset of the period before it, or earlier if the provider gives a new one
+            since, highest = last_reset if last_reset and last_reset < first else before, 0.0
+        polled = since
+        for s in group:
             if s["used_pct"] > highest:
-                rises.append((since, s["when"], s["used_pct"] - highest))
+                rises.append((since, polled, s["when"], s["used_pct"] - highest))
                 since, highest = s["when"], s["used_pct"]
-        first_period = False
+            polled = s["when"]
+        seen += [s["when"] for s in group]
+        last_reset = reset
     return rises
 
 
@@ -1505,16 +1527,16 @@ def work_usage(db, works, now):
                 entries[sub]["windows"][window] = 0.0
         rows = sorted(usage.get(sub, []), key=lambda r: r["when"])
         times = [r["when"] for r in rows]
-        for since, until, points in quota_rises(samples, window):
+        for since, polled, until, points in quota_rises(samples):
             if sub in UNDIVIDED:
                 for w in works:
-                    if w["from"] < until <= w["to"]:
+                    if w["from"] < until and polled < w["to"]:
                         entry = out[w["name"]].setdefault(sub, {"windows": {}, "shared": False})
                         entry["windows"][window] = entry["windows"].get(window, 0.0) + points
                 continue
             inside = rows[bisect.bisect_right(times, since):bisect.bisect_right(times, until)]
             # the proxy knows the exact load of its rows; one interval never mixes the two measures
-            exact = all(r["cost_usd"] is not None for r in inside)
+            exact = all(r["cost_usd"] is not None for r in inside) and any(r["cost_usd"] for r in inside)
             loads = [r["cost_usd"] if exact else token_weight(r) for r in inside]
             total = sum(loads)
             for r, load in zip(inside, loads):
@@ -1552,7 +1574,8 @@ def work_time(a):
 def work_start(db, a):
     if not re.fullmatch(WORK_NAME, a.name) or not re.fullmatch(WORK_NAME, a.project):
         die("--name and --project allow only lower-case letters, digits and hyphens")
-    when, folders = work_time(a), sorted({os.path.realpath(os.path.expanduser(f)) for f in a.folder})
+    when, folders = work_time(a), sorted({  # agents record a linked folder by either name
+        path(os.path.expanduser(f)) for f in a.folder for path in (os.path.abspath, os.path.realpath)})
     absent = [f for f in folders if not os.path.isdir(f)]
     if absent and not a.at:  # the worktree of past work can be gone
         die(f"folder not found: {absent[0]}")
