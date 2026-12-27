@@ -319,7 +319,10 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q112. Cost learning, estimation and cross-project prioritisation (owner, 2026-11-07)
 
-- **Status:** PARKED until the paused projects resume. The usage ledger exists (Q120). Reviewed 21/12/26 (git-checked).
+- **Status:** IN REVIEW (27/12/26). First version on workflow branch `feat/q112-work-units` at `8e1ba999`; role text at tracker `029cbeaf`.
+- **Owner 27/12/26:** resumed, small first version approved. Percentage of quota is the only measure; cost in dollars is not used.
+  OpenCode Go and Command Code are separate. Priority is the Todoist priority (P1 high, P2 normal, P3 low, P4 not set) and changes often.
+  Projects come from `~/second-brain/1_projects/`. Deadlines come after five finished examples of a size. Automatic allocation is not built.
 
 - **Owner 28/11/26:** KEEP, PARKED with Q119: cross-project prioritisation matters once the paused projects resume. The per-dispatch cost record and headroom routing land first in Q120/Q183.
 - **Earlier status:** PLANNED. **Prerequisites:** the usage ledger (Q101, D25), Q111 (master per repo). Design item first; no code before the owner approves the shape.
