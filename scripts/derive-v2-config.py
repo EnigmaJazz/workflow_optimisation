@@ -45,6 +45,7 @@ publication; derive does not attest the launcher or runtime discovery. The safe 
 kept and is never weakened by a path `chmod`.
 """
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
@@ -274,17 +275,23 @@ def derive_plugins(plugins, fork_dir=None, fork_ref=None):
 def scan_tools(sandbox_repo):
     """The sandbox tool table: {tool: asks for approval in code}."""
     tools = {}
-    for path in sorted((Path(sandbox_repo) / "opencode/plugins/lib").glob("tool-specs-*.ts")):
+    paths = sorted((Path(sandbox_repo) / "opencode/plugins/lib").glob("tool-specs-*.ts"))
+    if not paths:  # no table means no check of any sandbox tool
+        raise DeriveError(f"no sandbox tools found: {sandbox_repo} has no opencode/plugins/lib/tool-specs-*.ts; check --sandbox-repo")
+    for path in paths:
         parts = re.split(r"\n  ([a-z_]+): defineTool\(\{", path.read_text(encoding="utf-8"))
         for i in range(1, len(parts), 2):
             tools[parts[i]] = bool(re.search(r"ask\(", parts[i + 1]))
     return tools
 
 
-# (agent, approval tool) pairs the owner decided should be allowed outright even though V2 will not prompt for them.
-# Empty: the owner reversed the 2026-10-30 orchestrator host_review_start allow on 2026-11-22 (Q173 S3 requires "ask"
-# for every agent that can call it). Anything that allows an approval tool is reported.
-INTENDED_APPROVAL_ALLOWS = set()
+# (agent, approval tool) pairs the owner decided should be allowed outright even though V2 will not prompt for them:
+# the acknowledgement of an approved review (Q135, 2026-11-10) and the five review captures (2026-11-17).
+# host_review_start is NOT here: the owner reversed that allow on 2026-11-22 (Q173 S3 requires "ask" for every agent
+# that can call it). Any other allow of an approval tool is reported, and the verifier fails on it.
+INTENDED_APPROVAL_ALLOWS = {("gentle-orchestrator", tool) for tool in (
+    "host_review_acknowledge_approved", "host_review_capture_result", "host_review_capture_refuter",
+    "host_review_capture_validation", "host_review_capture_correction_plan", "host_review_capture_unachievable")}
 
 
 def check_rules(config, tools, intended=None):
@@ -300,7 +307,8 @@ def check_rules(config, tools, intended=None):
         for tool, asks in tools.items():
             if not asks:
                 continue
-            effect = rules.get(tool, permission.get(tool))
+            # V2 takes the last matching rule: the global rules come first, then the agent's own rules.
+            effect = [value for key, value in (*permission.items(), *rules.items()) if fnmatch.fnmatchcase(tool, key)][-1]
             if isinstance(effect, dict):
                 effect = effect.get("*")
             if effect not in ("ask", "deny") and (name, tool) not in intended:
@@ -506,6 +514,10 @@ def apply_v2_grep_policy(config, orchestrator="gentle-orchestrator"):
         agent_permission = agent["permission"] = {}
     if not isinstance(agent_permission, dict):
         raise DeriveError(f"native grep policy: {orchestrator}.permission is not an object, so it cannot carry the allow")
+    grep = agent_permission.get("grep")
+    if "deny" in (grep.values() if isinstance(grep, dict) else (grep,)):  # the allow below would remove it
+        raise DeriveError(f"native grep policy: the source denies grep for {orchestrator}, but the global rule is ask; "
+                          "set the global rule to deny to remove native grep on V2")
     permission["grep"] = "deny"
     agent_permission["grep"] = "allow"
     return [f"native grep: global policy deny and {orchestrator} allow on V2 (V2 uses the last matching rule, so a global allow would expose it to plugin-owned agents)"]
@@ -636,9 +648,10 @@ def apply_v2_reviewer_read_denies(config):
             incomplete.append(f"{name}.{key}")
     if incomplete:
         raise DeriveError("reviewer deny-last enumeration incomplete: " + ", ".join(incomplete))
+    unscoped = [name for name, key in enumerated if key.startswith("grep")]
     return [f"reviewer-root read denies: {len(denies)} path patterns on read and {len(REVIEWER_DENY_KEYS) - 1} tool keys; "
-            f"{len(enumerated)} agent override(s) enumerated and re-denied last; grep stays checker-mandated "
-            f"(global deny, orchestrator allow) so that content-read channel is R1 OPEN, not path-scoped"]
+            f"{len(enumerated) - len(unscoped)} agent override(s) enumerated and re-denied last; grep stays checker-mandated "
+            f"(global deny, allow without a path limit for: {', '.join(unscoped) or 'no agent'}) so that content-read channel is R1 OPEN, not path-scoped"]
 
 
 # Mirrors global-config/plugins/astra-sol-upgrade.ts (tests/test_derive_v2_config.py pins the two together).
@@ -2850,6 +2863,16 @@ def main(argv=None):
             if overlap:
                 print(f"[derive-v2] refused: {overlap}", file=sys.stderr)
                 return 2
+            chosen, source = Path(candidate).resolve(), Path(args.source).resolve()
+            if chosen.is_relative_to(source) or source.is_relative_to(chosen):
+                print(f"[derive-v2] refused: the destination {chosen} overlaps the source {source}", file=sys.stderr)
+                return 2
+    # The Systematic HOME file depends only on the parent folder, so a sibling of the live root would replace the live file.
+    if args.target and Path(args.target).resolve() != DEFAULT_ROOT.resolve() and \
+            systematic_home_dest(Path(args.target).resolve()) == systematic_home_dest(DEFAULT_ROOT.resolve()):
+        print(f"[derive-v2] refused: {args.target} is beside the live config root, so this run would replace the live Systematic overlay; "
+              "use a target in another folder", file=sys.stderr)
+        return 2
     try:
         if args.out:
             # The legacy --out branch derives into a temporary directory and publishes through the SAME preflight as

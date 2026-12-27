@@ -1204,8 +1204,8 @@ def check(db, a):
             if not latest or now - latest[0] > timedelta(hours=t["max_age_hours"]):
                 print(f"{sub}\t{window}\tunknown\tno recent sample")
                 continue
-            _, ts, pct, _ = latest
-            state = quota_state(pct, t)
+            ts = latest[1]
+            pct, state = window_state(db, sub, window, t, now)
             worst = max(worst, state)
             print(f"{sub}\t{window}\t{STATES[state]}\t{pct:.15g}% (sample {ts})")
     return worst

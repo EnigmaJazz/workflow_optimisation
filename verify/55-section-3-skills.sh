@@ -16,27 +16,22 @@ if [ -n "$ACTIVE_SKILLS" ]; then
 
   # Systematic now registers its bundled skills directly. Old symlinks under
   # ~/.config/opencode/skills only make OpenCode discover the same skill twice.
-  REMOVED_LINKS=0
+  # Report only: the verifier is a check, and a link can be the owner's own.
+  FOUND_LINKS=0
   if [ -d "$SKILLS_DIR" ]; then
     while IFS= read -r -d '' link; do
       raw_target=$(readlink "$link" 2>/dev/null || true)
       resolved_target=$(readlink -f "$link" 2>/dev/null || true)
       if [[ "$raw_target" == *"/@fro.bot/systematic/"* ]] || \
          [[ "$resolved_target" == *"/@fro.bot/systematic/"* ]]; then
-        repair_note "removing obsolete Systematic skill symlink: $link -> $raw_target"
-        if rm -- "$link"; then
-          REMOVED_LINKS=$((REMOVED_LINKS + 1))
-        else
-          fail "could not remove obsolete Systematic skill symlink: $link"
-        fi
+        echo "   advisory: redundant Systematic skill symlink (OpenCode finds the skill twice; remove the link by hand): $link -> $raw_target"
+        FOUND_LINKS=$((FOUND_LINKS + 1))
       fi
     done < <(find "$SKILLS_DIR" -mindepth 1 -maxdepth 1 -type l -print0 2>/dev/null)
   fi
 
-  if [ "$REMOVED_LINKS" -eq 0 ]; then
+  if [ "$FOUND_LINKS" -eq 0 ]; then
     echo "   ok: no redundant Systematic skill symlinks"
-  else
-    echo "   ok: removed $REMOVED_LINKS redundant Systematic skill symlink(s)"
   fi
 fi
 

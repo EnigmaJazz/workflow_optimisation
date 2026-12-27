@@ -93,6 +93,12 @@ class ConfigAndUnits(unittest.TestCase):
         self.assertEqual(status, "FAIL")
         self.assertIn("cannot parse", detail)
 
+    def test_a_permission_warning_fails_even_with_nothing_pending(self):
+        out = "[derive-v2] WARNING: agent a: approval tool t is 'allow', so V2 will not prompt for it\n[derive-v2] dry-run - nothing was written.\n"
+        status, _, detail = self.m.check_config_in_sync(runner({"derive-v2-config": (0, out, "")}))
+        self.assertEqual(status, "FAIL")
+        self.assertIn("approval tool t", detail)
+
     def test_a_derive_failure_fails(self):
         self.assertEqual(self.m.check_config_in_sync(runner({"derive-v2-config": (2, "", "[derive-v2] refused: x\n")}))[0], "FAIL")
 
@@ -108,7 +114,7 @@ class RegistrationErrors(unittest.TestCase):
     def setUp(self):
         self.m = load()
         self.log = Path(tempfile.mkdtemp()) / "opencode.log"
-        self.start = "Fri 2026-10-30 10:00:00 GMT"
+        self.start = "@1793354400"  # 2026-10-30T10:00:00Z; the unix form has no time zone
         self.fake = runner({"ActiveEnterTimestamp": (0, self.start + "\n", "")})
 
     def test_a_rejected_registration_after_the_start_fails_and_names_the_tool(self):

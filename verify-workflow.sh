@@ -87,8 +87,8 @@ set -uo pipefail
 # BEGIN VERIFY_MODULES
 VERIFY_MODULES=(
   "10-env.sh 2e40e24ab384302f3b7e8227e04ffc61a66ddbbd6006041b9e74129340b9208f"
-  "20-helpers.sh 41defb1951d0601c30c0e2aec294c145d0655a4f6f635b36207a0963cab26b38"
-  "21-opencode-major.sh c904c221e4536a6d2346eef12b8c41a8ccd0302445055f7f0fd3d943601f817f"
+  "20-helpers.sh 832c7003342c2afe060dfab5d66f20cf4307138cc612825e93c36db43a3e0929"
+  "21-opencode-major.sh 7ea8f7b5432b20fc7e85d7972a9517b83457ddabdfb12f07c9cf262f905dfa86"
   "30-recover-config.sh 50eb3f5592291f08c3121b56cebb572aaa8661c00390e152763ff02a837dd2f7"
   "40-temp-and-routing.sh 8516dec379a9c711ff398d2e6117e3d4df93d49cb02c126419999752f9db65d8"
   "41-checker-systematic.sh d2b24934715d00f7d56fc86402bc20554bd9665b18f43c613ea19c402ad3dd14"
@@ -97,7 +97,7 @@ VERIFY_MODULES=(
   "51-section-1-gentle-ai.sh 60fb3f944efe602aee7752b13aac9cadafcbb977785554eda5489f784db04d7b"
   "52-section-2-systematic-install.sh e77d591c848140f313d6cd1ae03697a52a21c7fcd51c99fcdf84903599703858"
   "53-section-2b-magic-context.sh 935a9d8b0b131e78814fd5c8d6d9c8770fbc9487f41993007321a25fe3541691"
-  "55-section-3-skills.sh a0fedd41a62d8ddbedc81fb11430c3bf57b69d980e28640b68ba2b75597d247a"
+  "55-section-3-skills.sh 7ed237b48166d30d959b58c230d2d683312df22bb2d14bc0596a0b4b5418c49e"
   "55b-section-3b-prompt-references.sh d65fec7399283d3b95ee0bb03b4945359da73950f0133f158dfe6740a80fc487"
   "56-section-4-5-agents-registry.sh ccab683ef87f3ccd0fefc3f0933cdfebce702f0f55e1b398c5a19e46e9f7e56e"
   "57-section-6-plugin-mirrors.sh f9abb758f70f43a04c4ce76b2b9218e1d38ce8d4dc1fee56537a488fcd9c7180"
@@ -122,7 +122,7 @@ VERIFY_MODULES=(
   "checkers/sandbox-tool-decisions.py f41c7462f36aee16235fbb9d6d3921e77f669218aacfbf91948067941d180732"
   "checkers/v2-agents-shim.cjs 93e716e96f9cc7cdcfaa73ecf7e64bed42bbbab70a04240b6433108353cf11e6"
   "checkers/v2-codegraph-grant-check.py 48988a33851707194e483eddada5f4973cb2defee47a4fdce4346535c5f3a1f7"
-  "checkers/v2-config-check.py d1b3df3161a7b9b18f21d42610dcabff6951886d171ebc5caccadd39aebd79ae"
+  "checkers/v2-config-check.py d4dfc3a7fa9df898df3a940ef12eb6d66169615fb28d71a10ced1f2ba5bb698e"
   "checkers/v2-expected-versions.json cf74fe0858dffda646a2852b5640dcf2c56e1c1ce00dff731ea9943d61e65a1f"
   "checkers/v2-github-mcp-check.py fa24359ddfcf24c21d52f4cfc2948a5813167116fb2574cc98b82f2edce9d386"
   "checkers/v2-plugin-resolve.py 5792db1b5ddf8b3bc72f03546d2046946a6b3a6404843aafa52d2e51cd4a0bbd"

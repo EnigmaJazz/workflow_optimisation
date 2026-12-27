@@ -109,3 +109,7 @@ if [ "$OC_MAJOR" = "2" ] && [ -z "${WORKFLOW_VERIFY_SYSTEMATIC_CONFIG:-}" ]; the
   SYSTEMATIC_CONFIG="$V2_BASE_DIR/config/home/.config/opencode/systematic.jsonc"
 fi
 OC_PROBE="$VERIFY_MODULE_DIR/checkers/oc-probe.sh"
+# This check reads WORKSPACE, so it runs after V2 selects its own checkout above.
+if [ "$RECOVERY_ONLY" -eq 0 ] && [ "${WORKFLOW_VERIFY_PLUGIN_LOADS_ONLY:-0}" != "1" ]; then
+  check_embedded_orchestrator_prompt
+fi

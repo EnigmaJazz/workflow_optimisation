@@ -33,6 +33,12 @@ SANDBOX = Path.home() / "agent-sandbox-integration"
 CHECKER = REPO / "verify" / "checkers" / "v2-config-check.py"
 
 
+def empty_tool_table(lib):
+    """A sandbox tool table with no tools: derive refuses a checkout without a table."""
+    lib.mkdir(parents=True)
+    (lib / "tool-specs-x.ts").write_text("")
+
+
 def load() -> Any:
     """Import the script under test from its path. A missing spec or loader is an environment failure, not a result."""
     spec = importlib.util.spec_from_file_location("derive_v2", SCRIPT)
@@ -169,9 +175,12 @@ class Checks(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertIn("worker", warnings[0])
 
-    def test_no_agent_is_intended_to_allow_an_approval_tool(self):
-        # Owner 2026-11-22 (Q173 S3): the orchestrator's host_review_start is "ask", so no allow is intended.
-        self.assertEqual(self.m.INTENDED_APPROVAL_ALLOWS, set())
+    def test_only_the_owner_decided_approval_allows_are_intended(self):
+        # Q135 (2026-11-10) and the five captures (2026-11-17). Owner 2026-11-22 (Q173 S3): host_review_start is "ask".
+        self.assertEqual({agent for agent, _ in self.m.INTENDED_APPROVAL_ALLOWS}, {"gentle-orchestrator"})
+        self.assertEqual({tool for _, tool in self.m.INTENDED_APPROVAL_ALLOWS}, {
+            "host_review_acknowledge_approved", "host_review_capture_result", "host_review_capture_refuter",
+            "host_review_capture_validation", "host_review_capture_correction_plan", "host_review_capture_unachievable"})
 
     def test_an_orchestrator_review_start_allow_now_warns(self):
         config = {"permission": {"host_review_start": "deny"},
@@ -183,6 +192,17 @@ class Checks(unittest.TestCase):
     def test_ask_or_deny_for_approval_tools_gives_no_warning(self):
         config = {"permission": {"tool_plain": "deny", "tool_asks": "deny"}, "agent": {"a": {"permission": {"tool_asks": "ask"}}}}
         self.assertEqual(self.m.check_rules(config, {"tool_plain": False, "tool_asks": True}), [])
+
+    def test_a_later_wildcard_allow_over_an_ask_is_reported(self):
+        # V2 takes the last matching rule, so the exact key alone does not decide.
+        config = {"permission": {"tool_asks": "deny"}, "agent": {"worker": {"permission": {"tool_asks": "ask", "tool_*": "allow"}}}}
+        self.assertEqual(len(self.m.check_rules(config, {"tool_asks": True})), 1)
+        config["agent"]["worker"]["permission"] = {"tool_*": "allow", "tool_asks": "ask"}
+        self.assertEqual(self.m.check_rules(config, {"tool_asks": True}), [])
+
+    def test_a_global_wildcard_after_the_exact_rule_is_reported(self):
+        config = {"permission": {"tool_asks": "ask", "*": "allow"}, "agent": {"worker": {}}}
+        self.assertEqual(len(self.m.check_rules(config, {"tool_asks": True})), 1)
 
     def test_v1_root_paths_in_mcp_commands_are_reported(self):
         config = {"mcp": {"vision": {"type": "local", "command": ["python3", str(Path.home() / ".config/opencode/mcp/v/server.py")]}}}
@@ -743,6 +763,15 @@ class V2GrepPolicy(unittest.TestCase):
             self.assertIn(fragment, str(raised.exception))
             self.assertEqual(config["permission"]["grep"], "ask")  # nothing half-applied
 
+    def test_an_explicit_orchestrator_deny_is_refused_not_reversed(self):
+        for grep in ("deny", {"*": "deny"}, {"*": "allow", "secret/**": "deny"}):
+            with self.subTest(grep=grep):
+                config = self.config()
+                config["agent"]["gentle-orchestrator"]["permission"] = {"grep": grep}
+                with self.assertRaisesRegex(self.m.DeriveError, "denies grep"):
+                    self.m.apply_v2_grep_policy(config)
+                self.assertEqual(config["permission"]["grep"], "ask")
+
     def test_a_global_that_is_not_ask_needs_no_orchestrator(self):
         self.assertEqual(self.m.apply_v2_grep_policy({"permission": {"grep": "deny"}, "agent": {}}), [])
 
@@ -865,6 +894,7 @@ class GentleAiSkills(unittest.TestCase):
     def test_missing_required_skill_raises_with_both_search_paths(self):
         (self.src / "opencode.json").write_text(json.dumps({}))
         name = self.m.GENTLE_AI_SKILLS[0]
+        empty_tool_table(self.tmp / "sandbox/opencode/plugins/lib")
         with self.assertRaises(self.m.DeriveError) as raised:
             self.m.build(self.src, self.tmp / "sandbox", self.stage, self.tmp / "v2", self.live)
         message = str(raised.exception)
@@ -925,7 +955,7 @@ class CliTree(unittest.TestCase):
         self.write_config({"plugin": [], "permission": {"tool_plain": "deny"}})
         self.m.HOME = self.tmp
         self.m.V1_ROOTS = (self.v1,)
-        self.m.DEFAULT_ROOT = self.tmp / "default-root"
+        self.m.DEFAULT_ROOT = self.tmp / "live" / "default-root"
         self.m.GENTLE_AI_SKILLS_DIR = self.gentle
         self.m.RATE_LIMIT_FORK_SOURCE = self.tmp / "no-fork"
 
@@ -1277,7 +1307,7 @@ class Apply(unittest.TestCase):
         for name in ("AGENTS.md", "systematic.jsonc", "rate-limit-fallback.json"):
             (self.src / name).write_text(name)
         self.sandbox = self.tmp / "sb"
-        (self.sandbox / "opencode/plugins/lib").mkdir(parents=True)
+        empty_tool_table(self.sandbox / "opencode/plugins/lib")
         self.target = self.tmp / "target"
 
     def run_script(self, *extra):
@@ -1321,7 +1351,7 @@ class Apply(unittest.TestCase):
         self.assertIn("refused", r.stderr)
         self.assertEqual([p for p in outside.rglob("*") if p.is_file()], [])  # nothing written through the link
         self.assertFalse(self.target.exists())  # and the primary tree was never published either
-        published = [p for p in self.tmp.rglob("*") if p.is_file() and self.src.parent not in p.parents]
+        published = [p for p in self.tmp.rglob("*") if p.is_file() and self.src.parent not in p.parents and self.sandbox not in p.parents]
         self.assertEqual(published, [])  # no partial tree anywhere else in the run's roots
 
     def test_apply_refuses_a_v1_root(self):
@@ -1951,7 +1981,7 @@ class MainModeDescriptorPublish(unittest.TestCase):
     def main_args(self, root):
         src = main_source(root)
         sandbox = root / "sb"
-        (sandbox / "opencode/plugins/lib").mkdir(parents=True)
+        empty_tool_table(sandbox / "opencode/plugins/lib")
         target = root / "cfg" / "config" / "opencode"
         return src, sandbox, target
 
@@ -4161,7 +4191,7 @@ class ReviewerConfigNameScreen(unittest.TestCase):
     def test_main_mode_is_unaffected_by_the_screen_and_the_variable(self):
         (self.tmp / "m").mkdir()
         src = main_source(self.tmp / "m")
-        (self.tmp / "sb/opencode/plugins/lib").mkdir(parents=True)
+        empty_tool_table(self.tmp / "sb/opencode/plugins/lib")
         for directory, name in ((self.root / "config", "opencode.jsonc"), (self.home_cfg, "opencode.json"), (self.target, "opencode.jsonc")):
             (directory / name).write_text("{}")
         r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(src), "--sandbox-repo", str(self.tmp / "sb"), "--target", str(self.target)],
@@ -4230,7 +4260,7 @@ class MainOverlapGuard(unittest.TestCase):
         self.home = self.tmp / "home"
         self.src = main_source(self.tmp)
         self.sandbox = self.tmp / "sb"
-        (self.sandbox / "opencode/plugins/lib").mkdir(parents=True)
+        empty_tool_table(self.sandbox / "opencode/plugins/lib")
 
     def run_main(self, *extra):
         return subprocess.run([sys.executable, str(SCRIPT), "--source", str(self.src),
@@ -4253,6 +4283,27 @@ class MainOverlapGuard(unittest.TestCase):
             self.assertIn("overlap", r.stderr)
             self.assertFalse(candidate.exists(), flag)
         self.assertEqual([p for p in reviewer.rglob("*") if p.is_file()], [])  # nothing appeared under the root
+
+    def test_the_source_tree_is_refused_as_a_destination(self):
+        before = (self.src / "opencode.json").read_bytes()
+        for flag in ("--target", "--out"):
+            for candidate in (self.src, self.src / "nested"):
+                r = self.run_main(flag, str(candidate), *(["--apply"] if flag == "--target" else []))
+                self.assertEqual(r.returncode, 2, f"{flag} {candidate}" + r.stdout + r.stderr)
+                self.assertIn("source", r.stderr)
+        self.assertEqual((self.src / "opencode.json").read_bytes(), before)
+
+    def test_a_sibling_of_the_live_target_cannot_replace_the_live_systematic_overlay(self):
+        r = self.run_main("--target", str(self.home / ".local/share/opencode-v2/config/opencode-test"), "--apply")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("live Systematic overlay", r.stderr)
+        self.assertFalse((self.home / ".local/share/opencode-v2/config").exists())
+
+    def test_an_empty_tool_inventory_is_refused(self):
+        r = subprocess.run([sys.executable, str(SCRIPT), "--source", str(self.src), "--sandbox-repo", str(self.tmp / "missing"),
+                            "--target", str(self.tmp / "t")], capture_output=True, text=True, env={**os.environ, "HOME": str(self.home)})
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("no sandbox tools", r.stderr)
 
     def test_a_v1_root_is_still_refused(self):
         r = self.run_main("--target", str(self.home / ".config/opencode"))
@@ -4434,8 +4485,9 @@ class MainReviewerReadDenies(unittest.TestCase):
     def test_the_count_matches_the_enumerated_agent_overrides(self):
         config = self.config()
         notes = self.m.apply_v2_reviewer_read_denies(config)
-        # read + one per key + the checker-mandated orchestrator grep allow
-        self.assertIn(f"{len(self.KEYS) + 2} agent override(s)", notes[0])
+        # read + one per key; the grep allow is named, not counted as protected
+        self.assertIn(f"{len(self.KEYS) + 1} agent override(s)", notes[0])
+        self.assertIn("without a path limit for: orchestrator", notes[0])
 
     def test_a_scalar_ask_is_widened_to_a_wildcard_allow_map_with_denies_last(self):
         # V2's documented precedence is the last matching rule, so a scalar "ask" has to become a map whose
@@ -4489,7 +4541,7 @@ class FileAccessInventory(unittest.TestCase):
         cls.canonical = json.loads((src / "opencode.json").read_text())
         cls.canonical["plugin"] = ["@fro.bot/systematic@3.31.4"]
         (src / "opencode.json").write_text(json.dumps(cls.canonical))
-        (tmp / "sb/opencode/plugins/lib").mkdir(parents=True)
+        empty_tool_table(tmp / "sb/opencode/plugins/lib")
         live = tmp / "live"
         for name in ("work-unit-commits", "chained-pr"):
             (live / "skills" / name).mkdir(parents=True)
@@ -4568,7 +4620,7 @@ class MainProjectionOnCanonical(unittest.TestCase):
         config = json.loads((src / "opencode.json").read_text())
         config["plugin"] = ["@fro.bot/systematic@3.31.4"]  # the fork/vendor path is not under test here
         (src / "opencode.json").write_text(json.dumps(config))
-        (tmp / "sb/opencode/plugins/lib").mkdir(parents=True)  # empty tool table: no external checkout needed
+        empty_tool_table(tmp / "sb/opencode/plugins/lib")  # empty tool table: no external checkout needed
         live = tmp / "live"
         for name in ("work-unit-commits", "chained-pr"):
             (live / "skills" / name).mkdir(parents=True)
@@ -4638,7 +4690,7 @@ class MainModeContract(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.home = self.tmp / "home"
         self.sandbox = self.tmp / "sb"
-        (self.sandbox / "opencode/plugins/lib").mkdir(parents=True)
+        empty_tool_table(self.sandbox / "opencode/plugins/lib")
 
     def run_main(self, source, target, home, *extra):
         return subprocess.run([sys.executable, str(SCRIPT), "--source", str(source),

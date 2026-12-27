@@ -6,6 +6,7 @@ for a missing include target, so each of these must fail loudly here.
 """
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -129,6 +130,17 @@ class VerifierStaticCheckTests(unittest.TestCase):
                 result = self.run_check(fixture_root(tmp, **arguments))
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(code, result.stdout)
+
+
+    def test_a_failed_check_reaches_the_shell_function(self):
+        body = verifier_text().split("check_embedded_orchestrator_prompt() {", 1)[1].split("\n}", 1)[0]
+        for arguments, expected in (({}, "OK"), ({"content": b"old\n"}, "FAIL")):
+            with self.subTest(expected), tempfile.TemporaryDirectory() as tmp:
+                script = ("fail() { echo FAIL; }\ncheck_embedded_orchestrator_prompt() {" + body +
+                          "\n}\nout=$(check_embedded_orchestrator_prompt)\ncase \"$out\" in FAIL*) echo FAIL;; *) echo OK;; esac\n")
+                result = subprocess.run(["bash", "-c", script], env={**os.environ, "WORKSPACE": str(fixture_root(tmp, **arguments))},
+                                        capture_output=True, text=True, timeout=40)
+                self.assertEqual(result.stdout.strip(), expected, result.stderr)
 
 
 class RuntimeAgentsResolverTests(unittest.TestCase):
