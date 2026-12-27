@@ -412,6 +412,11 @@ Most dispatches are medium. There is no daily Codex budget, because use is not t
 
 Put the level in the brief's Risk line. Fix work for Codex findings does not go to Codex (Delegating table).
 
+Use `gpt-6.2-sol` for all Codex reviews and audits. Use `gpt-6.3-astra` only when the owner asks for it (owner,
+27/12/26). In six pairs of the same task on 26/12/26 and 27/12/26 the two models found mostly the same faults.
+Estimate for the six pairs together: Sol used about 20% less of the 5-hour window. Astra used less in two of them,
+one audit and the only diff review.
+
 ## Minimality
 
 Plan the smallest set of stages and work units that meets the requirement; no
