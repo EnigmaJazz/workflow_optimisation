@@ -85,10 +85,15 @@
     }
   },
   "route_pools": {
-    "opencode": {
+    "opencode-go": {
       "model": "deepseek-v4.1-flash",
       "members": [
-        "opencode-go",
+        "opencode-go"
+      ]
+    },
+    "opencode-cc": {
+      "model": "deepseek-v4.1-flash",
+      "members": [
         "opencode-cc"
       ]
     },
@@ -128,7 +133,8 @@
   },
   "route_tasks": {
     "question": [
-      "opencode",
+      "opencode-go",
+      "opencode-cc",
       "codex",
       "claude"
     ],
@@ -141,7 +147,8 @@
     "implement": [
       "antigravity",
       "claude",
-      "opencode"
+      "opencode-go",
+      "opencode-cc"
     ],
     "advise": [
       "antigravity-claude",
