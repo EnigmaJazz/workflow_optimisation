@@ -507,6 +507,17 @@ class QuotaCheck(Case):
         out = self.qcheck(expect=1)
         self.assertIn("downgrade-model\t89.99999% (sample", out)
 
+    def test_a_window_that_reset_after_the_sample_is_empty_as_in_route(self):
+        self.put(100)
+        self.assertEqual(self.qcheck(expect=2).split("\t")[2], "skip-tier3")
+        c = sqlite3.connect(self.db)
+        try:
+            c.execute("update quota set resets_at='2026-12-04T11:30:00Z'")
+            c.commit()
+        finally:
+            c.close()
+        self.assertEqual(self.qcheck().split("\t")[2], "ok")
+
     def test_newest_sample_wins_over_an_older_higher_one(self):
         self.put(95, ts="2026-12-04T10:00:00Z")  # same second: string order and time order differ
         self.put(10, ts="2026-12-04T10:00:00.500Z")

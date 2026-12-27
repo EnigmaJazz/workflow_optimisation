@@ -710,6 +710,19 @@ class Revert(Case):
         self.assertEqual(code, 0)
         self.assertEqual(stat.S_IMODE(removed.stat().st_mode), 0o755)
 
+    def test_a_relative_journal_root_can_be_reverted_from_another_folder(self):
+        removed = self.root / "old.txt"
+        removed.write_bytes(b"keep me\n")
+        self.write_set([{"op": "file_remove", "file": str(removed), "expect_sha256": sha256(b"keep me\n")}])
+        self.journals.mkdir(exist_ok=True)
+        run = subprocess.run([sys.executable, str(SCRIPT), "apply", "--set", str(self.set_dir), "--journal-root", self.journals.name,
+                              "--allow-root", str(self.root)], capture_output=True, text=True, timeout=60, cwd=self.journals.parent)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertFalse(removed.exists())
+        code, report, _ = self.revert(self.only_journal())
+        self.assertEqual(code, 0, report)
+        self.assertEqual(removed.read_bytes(), b"keep me\n")
+
     def test_interrupted_file_remove_is_restored_by_revert(self):
         removed = self.root / "old.txt"
         removed.write_bytes(b"keep me\n")

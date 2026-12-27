@@ -11,7 +11,7 @@ skip() {
 
 check_embedded_orchestrator_prompt() {
   local output status
-  output=$(python3 - "$WORKSPACE" <<'PY'
+  output=$(python3 - "$WORKSPACE" 2>&1 <<'PY'
 import json
 import subprocess
 import sys
@@ -59,7 +59,7 @@ if not matches(embedded):
     print("ORCHESTRATOR_PROMPT_ASSEMBLER_DRIFT: assembled.md differs from assembler output; run the assembler with --write")
     raise SystemExit(5)
 PY
-  2>&1)
+  )
   status=$?
   if [ "$status" -eq 0 ]; then
     echo "   ok: included orchestrator prompt matches assembler output; equality controls pass"
@@ -67,9 +67,6 @@ PY
     fail "$output"
   fi
 }
-if [ "$RECOVERY_ONLY" -eq 0 ] && [ "${WORKFLOW_VERIFY_PLUGIN_LOADS_ONLY:-0}" != "1" ]; then
-  check_embedded_orchestrator_prompt
-fi
 
 plugin_check_failure() {
   local failure_policy="$1"

@@ -65,6 +65,12 @@ class Checker(unittest.TestCase):
         _, out = Fixture("[derive-v2] would /r/opencode.json\n" + marker).run()
         self.assertTrue(out.startswith("error\t"), out)
 
+    def test_a_permission_warning_is_an_error_even_without_drift(self):
+        _, out = Fixture("[derive-v2] WARNING: agent a: approval tool t is 'allow', so V2 will not prompt for it\n"
+                         "[derive-v2] dry-run - nothing was written.").run()
+        self.assertTrue(out.startswith("error\t1 permission or path warning(s)"), out)
+        self.assertIn("approval tool t", out)
+
     def test_output_without_the_completion_marker_is_never_clean(self):
         for output in ("", "[derive-v2] note: dropped 1 legacy setting"):
             _, out = Fixture(output).run()

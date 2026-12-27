@@ -268,6 +268,19 @@ class SectionThreeRetiredCommandsOnV2(unittest.TestCase):
         env.update(HOME=str(home), TMPDIR=str(tmp))
         return subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
 
+    def test_the_skills_section_never_removes_a_link(self):
+        section = (REPO / "verify/55-section-3-skills.sh").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            skills, target = Path(tmp) / "skills", Path(tmp) / "node_modules/@fro.bot/systematic/skills/mine"
+            skills.mkdir()
+            target.mkdir(parents=True)
+            (skills / "mine").symlink_to(target)
+            script = ("set -u\nOC_MAJOR=2\nREQUIRED_SKILLS=()\nACTIVE_SKILLS=/nonexistent\n"
+                      f"SKILLS_DIR={shlex.quote(str(skills))}\nfail() {{ :; }}\nskip() {{ :; }}\n" + section)
+            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
+            self.assertTrue((skills / "mine").is_symlink(), result.stdout + result.stderr)
+            self.assertIn("advisory: redundant Systematic skill symlink", result.stdout)
+
     def test_t3c_v2_retired_command_scan_is_a_single_info_line_never_a_skip(self):
         result = self.run_block(2, with_retired_command=True)
         self.assertNotIn("command not found", result.stderr)

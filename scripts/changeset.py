@@ -1013,7 +1013,8 @@ def build_parser():
         else:
             s.add_argument("--set", required=True)
         if name != "status":
-            s.add_argument("--journal-root", required=True)
+            # The journal records backup paths below this folder, and a revert can start from another folder.
+            s.add_argument("--journal-root", required=True, type=os.path.abspath)
             s.add_argument("--verify-cmd")
             s.add_argument("--dry-run", action="store_true")
     return p

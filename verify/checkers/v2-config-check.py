@@ -37,6 +37,10 @@ def main(argv):
     if not any("dry-run - nothing was written" in line for line in lines):
         print("error\tderive gave no dry-run completion marker; its output cannot be trusted as a clean result")
         return 0
+    unsafe = [line.split("WARNING: ", 1)[1] for line in lines if line.startswith("[derive-v2] WARNING: ")]
+    if unsafe:
+        print(f"error\t{len(unsafe)} permission or path warning(s) from derive: " + "; ".join(unsafe[:2])[:300])
+        return 0
     # Only derive's own change lines count ("[derive-v2] would replace <path>"); a note that merely contains the word does not.
     # A line that starts like a change line but does not have that shape means derive's output changed: say so, never read it as clean.
     changes = [line.strip() for line in lines if line.strip().startswith("[derive-v2] would")]

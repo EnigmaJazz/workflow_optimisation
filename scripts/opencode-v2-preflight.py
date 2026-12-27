@@ -70,6 +70,9 @@ def check_config_in_sync(runner=run):
                              "--sandbox-repo", str(SANDBOX), "--target", str(V2_ROOT / "config/opencode")])
     if code != 0:
         return "FAIL", "config in sync", (err or out).strip().splitlines()[-1][:160] if (err or out).strip() else f"derive exited {code}"
+    unsafe = [line.split("WARNING: ", 1)[1] for line in out.splitlines() if line.startswith("[derive-v2] WARNING: ")]
+    if unsafe:
+        return "FAIL", "config in sync", f"{len(unsafe)} permission or path warning(s) from derive: " + unsafe[0][:140]
     # Only derive's own change lines count ("[derive-v2] would replace <path>"); a note that merely contains the word does not.
     # A line that starts like one but has another shape means derive's output changed: fail rather than read it as in sync.
     changes = [line.strip() for line in out.splitlines() if line.strip().startswith("[derive-v2] would")]
@@ -95,9 +98,9 @@ def check_units_changeset(runner=run):
 
 
 def check_registration_errors(runner=run, log=V2_ROOT / "data/opencode/log/opencode.log"):
-    code, out, _ = runner(["systemctl", "--user", "show", "secure-opencode-v2.service", "-p", "ActiveEnterTimestamp", "--value"])
+    code, out, _ = runner(["systemctl", "--user", "show", "secure-opencode-v2.service", "-p", "ActiveEnterTimestamp", "--value", "--timestamp=unix"])
     try:
-        since = datetime.strptime(out.strip(), "%a %Y-%m-%d %H:%M:%S %Z").replace(tzinfo=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+        since = datetime.fromtimestamp(int(out.strip().lstrip("@")), timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
         lines = log.read_text(errors="replace").splitlines()
     except (ValueError, OSError):
         return "WARN", "tool registration", "could not read the service start time or the V2 log"
