@@ -379,6 +379,12 @@ class Report(Case):
         self.assertIn(["2026-11-05", "sub", "1", "1", "7", "0", "0", "0"], lines)
         self.assertEqual(sum(1 for l in lines if l[0] == "2026-11-04"), 5)
 
+    def test_days_are_london_days(self):
+        self.record("sub", "1", "2026-07-01T23:30:00Z", input="5")  # 00:30 on 2 July in London
+        self.assertIn("2026-07-02\tsub\t1\t1\t5", self.run_cli("report"))
+        self.assertIn("2026-07-02\tsub", self.run_cli("report", "--day", "2026-07-02"))
+        self.assertNotIn("sub", self.run_cli("report", "--day", "2026-07-01"))
+
     def test_tier_from_config_mapping_and_unattributed(self):
         self.run_cli("record", "--subscription", "openai", "--ts", "2026-11-04T10:00:00Z",
                      "--project", "/work/spec/sub", "--model", "gpt-x")
@@ -1789,6 +1795,28 @@ class Rollup(Case):
         self.assertEqual((q["observed_increase_pct"], q["comparable_delta_count"]), (5.0, 1))
         self.assertEqual(q["reset_peaks"], [{"resets_at": r2, "max_used_pct": 8.0},
                                             {"resets_at": r1, "max_used_pct": 25.0}])
+
+    def test_claude_reset_estimates_of_one_cycle_are_one_peak(self):
+        def line(ts, pct, resets_at, window="7d"):
+            return dict(source="claude-statusline", subscription="claude", window=window,
+                        ts=ts, used_pct=pct, resets_at=resets_at)
+        self.seed(quota=[
+            line("2026-11-04T10:05:00.000Z", 20.0, "2026-11-06T14:05:00.000Z"),
+            line("2026-11-04T10:15:00.000Z", 25.0, "2026-11-06T14:15:00.000Z"),
+            line("2026-11-04T10:20:00.000Z", 21.0, "2026-11-06T14:20:00.000Z"),  # an idle session, late value
+            line("2026-11-04T10:25:00.000Z", 26.0, "2026-11-06T14:25:00.000Z"),
+            line("2026-11-06T20:00:00.000Z", 1.0, "2026-11-13T14:00:00.000Z"),
+            line("2026-11-06T20:10:00.000Z", 3.0, "2026-11-13T13:10:00.000Z"),
+            # Exact provider resets stay separate, also when they are near each other.
+            dict(ts="2026-11-04T10:05:00.000Z", used_pct=20.0, resets_at="2026-11-06T14:05:00.000Z"),
+            dict(ts="2026-11-04T10:15:00.000Z", used_pct=25.0, resets_at="2026-11-06T14:15:00.000Z")])
+        quota = json.loads(self.rollup("2026-11-04", "2026-11-06", "--json"))["period"]["quota"]
+        claude, exact = quota["claude"]["7d"], quota["opencode-go"]["7d"]
+        self.assertEqual((claude["observed_increase_pct"], claude["comparable_delta_count"]), (8.0, 4))
+        self.assertEqual(claude["reset_peaks"],
+                         [{"resets_at": "2026-11-06T14:05:00.000Z", "max_used_pct": 26.0},
+                          {"resets_at": "2026-11-13T13:10:00.000Z", "max_used_pct": 3.0}])
+        self.assertEqual((exact["observed_increase_pct"], len(exact["reset_peaks"])), (None, 2))
 
     def test_zero_sample_and_unknown_reset_are_not_missing(self):
         self.seed(quota=[

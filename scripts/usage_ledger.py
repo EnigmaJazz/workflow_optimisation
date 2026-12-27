@@ -1150,12 +1150,15 @@ def load_rows(db, cfg, window_hours=5):
 
 
 def report(db, a):
-    rows = [r for r in load_rows(db, load_config(a.config), a.window_hours)
-            if r["ts"].startswith(a.day or "") and (r["project"] or "").startswith(a.project or "")
+    tz = _tz()  # local days, as in rollup
+    loaded = [dict(r, day=parse_ts(r["ts"]).astimezone(tz).date().isoformat())
+              for r in load_rows(db, load_config(a.config), a.window_hours)]
+    rows = [r for r in loaded
+            if r["day"].startswith(a.day or "") and (r["project"] or "").startswith(a.project or "")
             and (not a.stage or r["stage"] == a.stage or (r["source"] == "opencode" and r["agent"] == a.stage))]
     days, windows = {}, {}
     for r in rows:
-        t = days.setdefault((r["ts"][:10], r["subscription"], r["tier"]), [0] * 5)
+        t = days.setdefault((r["day"], r["subscription"], r["tier"]), [0] * 5)
         for i, v in enumerate((r["calls"], r["input"], r["output"], r["cache_read"], r["cache_write"])):
             t[i] += v
         if "window" in r:
@@ -1494,8 +1497,26 @@ def rollup_usage(rows, labels, cfg):
     return out
 
 
+def merge_estimated_resets(samples):
+    """Give the Claude samples of one window cycle the same reset.
+
+    The status line shows a truncated countdown, so each sample estimates its own reset time. Estimates at most
+    SAME_CYCLE apart are one cycle. The earliest one is the label, because an estimate is never before the real reset.
+    Resets that a provider reports exactly do not change."""
+    labels, label, previous = {}, None, None
+    for reset in sorted({s["resets_at"] for s in samples
+                         if s["source"] == "claude-statusline" and s["resets_at"] is not None}, key=parse_ts):
+        when = parse_ts(reset)
+        if previous is None or when - previous > SAME_CYCLE:
+            label = reset
+        labels[reset], previous = label, when
+    return [dict(s, resets_at=labels.get(s["resets_at"], s["resets_at"]))
+            if s["source"] == "claude-statusline" else s for s in samples]
+
+
 def rollup_quota_entry(samples, start, end, window):
-    """Sampled lower bound: deltas only within one exact non-NULL reset, anchor included."""
+    """Sampled lower bound: deltas only within one non-NULL reset cycle, anchor included."""
+    samples = merge_estimated_resets(samples)
     inside = [s for s in samples if start <= parse_ts(s["ts"]) < end]
     by_reset = {}
     for sample in samples:
@@ -1504,6 +1525,12 @@ def rollup_quota_entry(samples, start, end, window):
     increase, comparable = 0.0, 0
     for reset in sorted(by_reset):
         ordered = sorted(by_reset[reset], key=lambda s: (parse_ts(s["ts"]), s["source"]))
+        # An idle Claude session keeps an old status line, so a lower value is late, not a decrease: use the highest.
+        highest = 0.0
+        for i, sample in enumerate(ordered):
+            if sample["source"] == "claude-statusline":
+                highest = max(highest, sample["used_pct"])
+                ordered[i] = dict(sample, used_pct=highest)
         before = [s for s in ordered if parse_ts(s["ts"]) < start]
         previous = before[-1] if before else None  # nearest pre-interval anchor
         for sample in (s for s in ordered if start <= parse_ts(s["ts"]) < end):
