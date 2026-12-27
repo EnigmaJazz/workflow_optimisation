@@ -319,7 +319,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q112. Cost learning, estimation and cross-project prioritisation (owner, 2026-11-07)
 
-- **Status:** IN REVIEW (27/12/26). First version on workflow branch `feat/q112-work-units` at `8e1ba999`; role text at tracker `029cbeaf`.
+- **Status:** READY TO MERGE (27/12/26). First version on workflow branch `feat/q112-work-units` at `0ba212e8`; Gemini review and recheck done, all findings corrected or accepted; role text at tracker `029cbeaf`.
 - **Owner 27/12/26:** resumed, small first version approved. Percentage of quota is the only measure; cost in dollars is not used.
   OpenCode Go and Command Code are separate. Priority is the Todoist priority (P1 high, P2 normal, P3 low, P4 not set) and changes often.
   Projects come from `~/second-brain/1_projects/`. Deadlines come after five finished examples of a size. Automatic allocation is not built.
