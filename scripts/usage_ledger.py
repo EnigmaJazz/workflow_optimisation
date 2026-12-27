@@ -1469,14 +1469,16 @@ def quota_rises(samples):
     Late, lower samples do not count. What came before the first sample of the ledger is not known."""
     rises, last_reset = [], None
     # an unused subscription can report 0% without a reset time
-    seen = [parse_ts(s["ts"]) for s in samples if s["resets_at"] is None and s["used_pct"] == 0]
+    unused = [parse_ts(s["ts"]) for s in samples if s["resets_at"] is None and s["used_pct"] == 0]
+    seen = list(unused)
     for reset, group in quota_periods(samples):
         first = group[0]["when"]
         before = max((t for t in seen if t < first), default=None)
         if before is None:
             since, highest = first, group[0]["used_pct"]
         else:  # a period starts at the reset of the period before it, or earlier if the provider gives a new one
-            since, highest = last_reset if last_reset and last_reset < first else before, 0.0
+            starts = [t for t in unused if t < first] + ([last_reset] if last_reset and last_reset < first else [])
+            since, highest = max(starts, default=before), 0.0
         polled = since
         for s in group:
             if s["used_pct"] > highest:

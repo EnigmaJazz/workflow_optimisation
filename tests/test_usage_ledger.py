@@ -2728,6 +2728,15 @@ class Work(Case):
         self.quota("antigravity", 4, "02:10")
         self.assertEqual((self.used("one", "antigravity"), self.used("later", "antigravity")), (4, None))
 
+    def test_work_during_an_unused_time_after_a_reset_gets_no_antigravity(self):
+        self.quota("antigravity", 40, "00:10", resets="2026-12-04T01:00:00.000Z")
+        self.start("idle", self.a, at="02:00")
+        self.end("idle", at="03:00")
+        self.quota("antigravity", 0, "05:00", resets=None)
+        self.start("user", self.b, at="05:10")
+        self.quota("antigravity", 8, "06:00")
+        self.assertEqual((self.used("idle", "antigravity"), self.used("user", "antigravity")), (None, 8))
+
     def test_linked_folder_matches_both_names(self):
         link = self.tmp / "link"
         link.symlink_to(self.a)
