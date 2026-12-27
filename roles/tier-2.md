@@ -1,4 +1,4 @@
-version: 4
+version: 5
 
 # Tier 2: Claude Code, one session per repository
 
@@ -201,7 +201,8 @@ a hostile owner account, kernel or bwrap escapes, supply-chain attacks.
    with the `--config` of "Repository questions". Take the pools in its `ranked` list only, in order:
    - `antigravity`: the Tier 3 implementer, steps 2-7 below.
    - `claude`: the Claude `implementer` subagent, with the spec, the edit surfaces and the verification commands.
-   - `opencode`: the repository's retained OpenCode master, by "Delegating".
+   - `opencode-go` or `opencode-cc`: the repository's retained OpenCode master, by "Delegating". The two names show
+     the quota of OpenCode Go and Command Code separately. The proxy selects the subscription for each request.
    If a pool refuses or cannot take the unit, take the next one. Never route the Tier 3 hook, the test wrapper,
    `scripts/dispatch-worker.sh`, `roles/` or a protected path to Antigravity: take the next pool.
 2. **Gate.** Production implement dispatch stays off until the U4 live probe passes and the owner confirms. Only
@@ -279,6 +280,18 @@ route skills are unchanged until Q182.
    rechecks its own findings.
 5. **Owner commits, merges, derives and restarts**, as on every route.
 
+## Work record (Q112, owner 27/12/26)
+
+Record each change that the owner selects, so that Tier 1 can see its quota percentage. The program is
+`~/ai-workspace/workflow_optimisation-main/scripts/usage_ledger.py`.
+
+1. At the start, run `usage_ledger.py work start --name <change-id> --project <project page name> --size small|medium|large
+   --folder <worktree>`. If Tier 2 works from a different folder, add it with a second `--folder`.
+2. Select the size before the work starts. `small`: one understood change, under about 100 lines. `medium`: one
+   work unit, under about 400 lines. `large`: more than one work unit.
+3. When the change is merged, run `usage_ledger.py work end --name <change-id>`. If the owner stops it, add
+   `--result dropped`.
+
 ## Repository questions (Q183, owner 04/12/26)
 
 Plan: `docs/briefs/q183-plan.md`. A repository question is a question about code in a repository that
@@ -289,7 +302,7 @@ needs more than a quick lookup.
    `python3 ~/ai-workspace/workflow_optimisation-main/scripts/usage_ledger.py route --config ~/ai-workspace/workflow_optimisation-main/scripts/usage-ledger.thresholds.json`.
    `route` first gives quota that would expire at its long-window reset (Q187); then the most headroom.
    Use the route of the chosen pool:
-   - `opencode`: the repository's retained OpenCode master, through `dispatch-worker.sh --terminal`.
+   - `opencode-go` or `opencode-cc`: the repository's retained OpenCode master, through `dispatch-worker.sh --terminal`.
    - `codex`: a Run-bound Codex worker.
    - `claude`: a Claude Haiku subagent.
 3. If the chosen route cannot take the question now (the master is busy, the Codex slot is in use), use the

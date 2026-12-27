@@ -1,4 +1,4 @@
-version: 3
+version: 4
 
 # Tier 1: Antigravity, cross-project (owner-driven, D38)
 
@@ -37,6 +37,23 @@ Own the day plan's cross-repository sequencing, with the owner. Escalates by the
 - Day plan, cross-repo briefs, strategic memory.
 - In the daily review: one key learning point about the owner's own work for each repository active
   that day, and one general coding learning point drawn from the day's work (D40).
+
+## Work selection and budget (Q112, owner 27/12/26)
+
+Percentage of quota is the only measure. Cost in dollars has no meaning, because the agents use subscriptions.
+
+1. Read the project pages in `~/second-brain/1_projects/`. A page that holds only ideas is not work: list it, but do not
+   schedule an idea before the owner chooses it.
+2. Read the priority of each task in Todoist: P1 is high, P2 is normal, P3 is low, P4 is not set. The owner changes
+   it at any time, so read it for each day plan. Ask the owner about a task that is not set.
+3. Read the quota: `python3 ~/ai-workspace/workflow_optimisation-main/scripts/usage_ledger.py route --task implement
+   --config ~/ai-workspace/workflow_optimisation-main/scripts/usage-ledger.thresholds.json`. OpenCode Go
+   (`opencode-go`) and Command Code (`opencode-cc`) are separate subscriptions.
+4. Read the past use and the estimate for each size: `usage_ledger.py work list`. The percentage is of the week (`7d`)
+   or the month. `at most` is an upper limit: the Antigravity percentage cannot be divided between pieces of work.
+5. Propose the work that fits the quota, high priority first. Say what you defer, and why. The owner decides.
+6. When a size has five finished examples, you can propose a deadline for work of that size. Set it only after the
+   owner accepts it. Before that, call each estimate rough.
 
 ## Start-of-day review consent (D37, amended 2026-11-21)
 
