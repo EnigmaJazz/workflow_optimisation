@@ -1,0 +1,77 @@
+{
+  "schema": "workflow-changeset/v1",
+  "id": "claude-project-records",
+  "description": "One rule for the project page and Todoist, and a Claude Code hook that reminds a session of missing records (owner 28/12/26).",
+  "ops": [
+    {
+      "op": "file_remove",
+      "file": "~/.claude/rules/todoist.md",
+      "expect_sha256": "2ce102e834396383c0460fc556142049ef410b507ae418dee9e19c5271a6843f"
+    },
+    {
+      "op": "file_remove",
+      "file": "~/.claude/rules/second-brain-projects.md",
+      "expect_sha256": "dcb09c3298abc65cf715fd8d6e02fe6d41677d73cb533271fdf43447468788fe"
+    },
+    {
+      "op": "file_create",
+      "file": "~/.claude/rules/second-brain-projects.md",
+      "content_file": "second-brain-projects.md",
+      "mode": "0644"
+    },
+    {
+      "op": "file_create",
+      "file": "~/.claude/hooks/project-records.py",
+      "content_file": "project-records.py",
+      "mode": "0644"
+    },
+    {
+      "op": "json_set",
+      "file": "~/.claude/settings.json",
+      "path": "/hooks/SessionStart/4/hooks",
+      "expect_before": [
+        {
+          "type": "command",
+          "command": "python3 -I \"$HOME/.claude/hooks/claude-direct-window.py\" session-start",
+          "timeout": 10
+        }
+      ],
+      "value": [
+        {
+          "type": "command",
+          "command": "python3 -I \"$HOME/.claude/hooks/claude-direct-window.py\" session-start",
+          "timeout": 10
+        },
+        {
+          "type": "command",
+          "command": "python3 -I \"$HOME/.claude/hooks/project-records.py\" session-start",
+          "timeout": 15
+        }
+      ]
+    },
+    {
+      "op": "json_set",
+      "file": "~/.claude/settings.json",
+      "path": "/hooks/Stop/0/hooks",
+      "expect_before": [
+        {
+          "type": "command",
+          "command": "/home/james/.claude/hooks/codecast-status.sh",
+          "timeout": 10
+        }
+      ],
+      "value": [
+        {
+          "type": "command",
+          "command": "/home/james/.claude/hooks/codecast-status.sh",
+          "timeout": 10
+        },
+        {
+          "type": "command",
+          "command": "python3 -I \"$HOME/.claude/hooks/project-records.py\" stop",
+          "timeout": 15
+        }
+      ]
+    }
+  ]
+}
