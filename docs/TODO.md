@@ -43,6 +43,7 @@ Every source change needs the deploy step: `derive --apply`, then restart (`docs
 
 - **Status:** READY TO MERGE (28/12/26; Gemini review done, findings corrected, no recheck). Workflow branch `feat/project-records-check` at `8a23935f`: one rule file replaces two, and `project-records.py` checks at session start and at the end of a turn. Role text: `roles/tier-2.md` version 6.
 - **Reason:** sessions missed the records. Tesla had 7 commits and Second brain had no Todoist project before the owner saw it.
+- **Native review (28/12/26):** granted by the owner; approved, no blocker, acknowledgement open. Accepted limits: R3-001 (a commit message with `--dry-run` is not counted), R3-002 (failed tool calls count), R3-003 (a relative name in backticks on a `Repository:` line can match a wrong folder), R3-004 (tests need `~/.cache`).
 - **Owner:** approved option 2 (text and checks). The owner installs it with `scripts/changeset.py`.
 
 ### Q23. Magic Context mirror flattens tracker newlines
