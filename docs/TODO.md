@@ -332,6 +332,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
   - **Priority across projects.** Each queued unit carries a priority, a deadline if any, and a cost estimate. Tier 2 allocates against the limits that actually bind: remaining usage budget per subscription for the period, wall-clock time, and the worker cap (4 concurrent workers, to be confirmed against Orca and the subscriptions). Under tight limits it runs the highest-priority work that fits and says what was deferred and why.
   - **Plan for a period.** Given a window (a day, a week), produce the allocation: what fits, what is deferred, what the estimate error range is. The owner reviews it in the daily session.
   - **Open:** confirm the worker cap; decide where the ledger and estimates live (spec D25 says `workflow_optimisation`); decide the priority scale with the owner.
+- **Native review (28/12/26):** granted by the owner; state approved, no blocker, acknowledgement open. Full suite OK (1778 tests). Known limit R3-early-reset-start, accepted: if a provider starts a new period early, an old 0% sample can move part of the increase to earlier work. Fix it only if it occurs in real data. R3-existing-ledger-work-table is not a fault: `migrate` adds the table to a copy of the live ledger.
 
 ### Q185. ASD-STE100 and quiet reporting across all tiers (owner, 29/11/26)
 
