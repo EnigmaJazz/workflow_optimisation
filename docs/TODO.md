@@ -39,6 +39,12 @@ unverified" means the evidence is ambiguous; the line says what would confirm it
 
 Every source change needs the deploy step: `derive --apply`, then restart (`docs/upgrades/opencode-v2-operations.md`).
 
+### Q215. Project page and Todoist rules, with a reminder hook (owner 28/12/26)
+
+- **Status:** IN REVIEW (28/12/26). Workflow branch `feat/project-records-check` at `cae61853`: one rule file replaces two, and `project-records.py` checks at session start and at the end of a turn. Role text: `roles/tier-2.md` version 6.
+- **Reason:** sessions missed the records. Tesla had 7 commits and Second brain had no Todoist project before the owner saw it.
+- **Owner:** approved option 2 (text and checks). The owner installs it with `scripts/changeset.py`.
+
 ### Q23. Magic Context mirror flattens tracker newlines
 
 - **Detector (23/12/26):** DONE. Commit `2a37c601`, merged by the owner to `main` (`6678f6c4`). It holds the staged result `149fd5ce` (chain `cff0066b6a86f`, stage 1). The first complete staged native review (lineage `review-519c797fd5483fbd`) ended `correction_required` with one CRITICAL finding, R3-001. The finding is false: it says that the new test fails, but all 7 tests pass on the exact result. The refuter did not correct it. The owner accepted the stage over this finding.
