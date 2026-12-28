@@ -17,7 +17,8 @@ that got its task from another agent, does not change them: it reports the facts
    2. Look at the Todoist tasks. Add, change or complete the milestones that this work changed.
    3. Ask the "Save without a request" question in the master prompt, and save what passes its test.
 3. If an update is not necessary (for example, a small correction that changes no status), write nothing in the records.
-4. In the final report, name the records that you changed.
+4. If the project has a state file, update it at the same time.
+5. In the final report, name the records that you changed.
 
 The hook `~/.claude/hooks/project-records.py` checks steps 1 and 2. Its reminder is not an instruction to write empty updates.
 
@@ -40,7 +41,7 @@ The hook `~/.claude/hooks/project-records.py` checks steps 1 and 2. Its reminder
 ## Todoist
 
 1. To make a project: `td project create --name "<Project>" --parent id:6jCJ4phQ7rHcG5Gm`. Do not change `Computer`,
-   `Projects` or the projects of other sessions.
+   `Projects` or any other project.
 2. Write one task for each milestone, not for each queue item. Include each thing that waits for the owner.
 3. Set a deadline only when the owner gives a date or a step has a real date. The owner sets the priority.
 4. Complete a task only after you verify the result in git.

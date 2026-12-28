@@ -97,6 +97,12 @@ class Stop(HookCase):
         read = self.bash(3, "cat ~/second-brain/1_projects/demo.md 2>/dev/null")
         self.assertIsNone(self.stop(base + [write]))
         self.assertIsNotNone(self.stop(base + [read]))
+        (self.home / ".local/state/project-records/s1.json").unlink()
+        copy = self.bash(3, "cat ~/second-brain/1_projects/demo.md > /tmp/out.txt")
+        self.assertIsNotNone(self.stop(base + [copy]))
+        append = self.bash(3, "echo x >> ~/second-brain/1_projects/demo.md")
+        (self.home / ".local/state/project-records/s1.json").unlink()
+        self.assertIsNone(self.stop(base + [append]))
 
     def test_which_commits_count(self):
         orca = self.home / "orca"
@@ -106,6 +112,13 @@ class Stop(HookCase):
                 ("cd /tmp/x && git commit -m t", self.repo, False),
                 ("git commit --dry-run", self.repo, False),
                 ("git log --grep commit", self.repo, False),
+                ("grep -rn \"git commit\" scripts", self.repo, False),
+                ("git commit-tree abc -m x", self.repo, False),
+                ("(cd ~/orca && git commit -am state)", self.repo, False),
+                ("(cd ~/orca/workspaces/a/b && git commit -m x)", orca, True),
+                ("  cd /tmp/x\n  git commit -m t", self.repo, False),
+                ("if true; then git commit -m x; fi", self.repo, True),
+                ("GIT_EDITOR=true git commit -m x", self.repo, True),
                 ("git -C ~/orca/workspaces/a/b commit -m x", self.repo, True),
                 ("T=~/orca/workspaces/a/b\ngit -C $T commit -m x", orca, True),
                 ("T=~/orca; git -C \"$T\" commit -m x", self.repo, False),
@@ -183,6 +196,21 @@ class SessionStart(HookCase):
         self.assertIsNone(self.start(self.home))
         (self.pages / "demo.md").write_text(GOOD_PAGE.replace("`~/demo`", "`~/demo` and `~/notes`"))
         self.assertIn("1_projects/demo.md", self.start(notes))
+
+    def test_bold_or_listed_lines_are_read(self):
+        self.commit()
+        for form in ("**Repository:** `~/demo`\n**Todoist project:** Demo", "- Repository: `~/demo`\n- Todoist: Demo"):
+            (self.pages / "demo.md").write_text("# Demo\n" + form + "\n")
+            self.assertIn("1_projects/demo.md", self.start())
+            self.assertNotIn("names no Todoist", self.start())
+        (self.pages / "demo.md").write_text("# Demo\n**Repository:** `~/demo`\n**Todoist project:**\n")
+        self.assertIn("names no Todoist", self.start())
+
+    def test_state_notes_repository_is_silent(self):
+        orca = self.home / "orca"
+        orca.mkdir()
+        self.git("init", "-q", cwd=orca)
+        self.assertIsNone(self.start(orca))
 
     def test_repository_without_a_page_is_told_the_rule(self):
         self.commit()

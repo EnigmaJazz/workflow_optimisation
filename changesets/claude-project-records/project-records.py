@@ -24,9 +24,11 @@ GRACE = timedelta(minutes=10)  # records written just before the commit of the s
 QUIET = timedelta(minutes=60)
 KEEP = timedelta(days=30)
 
-COMMIT = re.compile(r"\bgit\b(?P<opts>(?:\s+-[cC]\s*(?:\"[^\"]*\"|'[^']*'|\S+))*)\s+commit\b(?![^\n;|&]*--dry-run)")
-CD = re.compile(r"(?:^|[;&\n]\s*)cd\s+(\"[^\"]*\"|'[^']*'|[^\s;&|]+)")
-PAGE_WRITE = re.compile(r"\bwrite(?:_text)?\(|\bsed\s+-i|(?<![0-9&])>>?\s*(?![&\s])|\btee\b|\bfact\.py\s+commit\b")
+START = r"(?:^|[;&|\n({]|\b(?:then|do|else)\s)\s*"  # a command position, not text inside an argument
+COMMIT = re.compile(START + r"(?:\w+=[^\s;&|]*\s+)*git\b(?P<opts>(?:\s+-[cC]\s*(?:\"[^\"]*\"|'[^']*'|\S+))*)\s+commit(?![\w-])"
+                    r"(?![^\n;|&]*--dry-run)")
+CD = re.compile(START + r"cd\s+(\"[^\"]*\"|'[^']*'|[^\s;&|)]+)")
+PAGE_WRITE = re.compile(r"\bwrite(?:_text)?\(|\bsed\s+-i|(?:>|\btee\b)[^\n;|&<>]*1_projects/|\bfact\.py\s+commit\b")
 TODOIST = re.compile(r"(?:^|[\s;&|(])td\s+(?:task|project|add|today|section)\b")
 IGNORED = (HOME / "orca", Path("/tmp"))  # Tier 2 state notes and scratch repositories
 
@@ -55,7 +57,7 @@ def expand(text):
 # --- session start -------------------------------------------------------------------------------------------------
 
 def page_paths(text):
-    line = next((l for l in text.splitlines() if l.lower().startswith("repository")), "")
+    line = next((l for l in text.splitlines() if re.match(r"[\s*-]*repository", l, re.I)), "")
     return [Path(expand(p)) for p in re.findall(r"`([^`]+)`", line)]
 
 
@@ -76,7 +78,7 @@ def start_text(cwd):
         return None
     page = find_page(cwd)
     if page is None:
-        if repository(cwd) is None or Path(cwd) == HOME:
+        if repository(cwd) is None or Path(cwd) == HOME or ignored(Path(cwd)):
             return None
         return (f"Project records: no page in ~/second-brain/1_projects/ lists this repository. If this is a development "
                 f"project of the owner, obey {RULE} before the first commit: look for a page with the same subject and "
@@ -87,7 +89,7 @@ def start_text(cwd):
     missing = [h for h in ("## Status", "## Next", "## Decisions", "## Ideas") if h not in text.splitlines()]
     if missing:
         notes.append("The page does not have: " + ", ".join(missing) + ".")
-    if not re.search(r"^todoist[^:\n]*:\s*\S", text, re.I | re.M):
+    if not re.search(r"^[\s*-]*todoist[^:\n]*:[\s*]*[^\s*]", text, re.I | re.M):
         notes.append("The page names no Todoist project. Look for it, or make it.")
     count = git(cwd, "rev-list", "--count", f"--since={changed.isoformat()}", "HEAD")
     if count and count != "0":
@@ -185,8 +187,11 @@ def stop_text(payload, now):
         return None
     STATE.mkdir(parents=True, exist_ok=True)
     for old in STATE.glob("*.json"):
-        if now.timestamp() - old.stat().st_mtime > KEEP.total_seconds():
-            old.unlink()
+        try:
+            if now.timestamp() - old.stat().st_mtime > KEEP.total_seconds():
+                old.unlink()
+        except OSError:  # a second session removed it at the same time
+            pass
     mark.write_text(json.dumps({"reported": commits[-1].isoformat(), "asked": now.isoformat()}))
     parts = []
     if late["page"]:
