@@ -41,7 +41,7 @@ Every source change needs the deploy step: `derive --apply`, then restart (`docs
 
 ### Q215. Project page and Todoist rules, with a reminder hook (owner 28/12/26)
 
-- **Status:** IN REVIEW (28/12/26). Workflow branch `feat/project-records-check` at `cae61853`: one rule file replaces two, and `project-records.py` checks at session start and at the end of a turn. Role text: `roles/tier-2.md` version 6.
+- **Status:** READY TO MERGE (28/12/26; Gemini review done, findings corrected, no recheck). Workflow branch `feat/project-records-check` at `8a23935f`: one rule file replaces two, and `project-records.py` checks at session start and at the end of a turn. Role text: `roles/tier-2.md` version 6.
 - **Reason:** sessions missed the records. Tesla had 7 commits and Second brain had no Todoist project before the owner saw it.
 - **Owner:** approved option 2 (text and checks). The owner installs it with `scripts/changeset.py`.
 
