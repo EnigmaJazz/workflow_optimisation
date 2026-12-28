@@ -2382,6 +2382,25 @@ class Route(Case):
         self.assertTrue(pools["opencode"]["eligible"])
         self.assertEqual(pools["opencode"]["headroom"], 46)
 
+    SPLIT = {"opencode-go": {"members": ["opencode-go"]}, "opencode-cc": {"members": ["opencode-cc"]},
+             "codex": {"members": ["openai"]}}
+    SPLIT_TASKS = {"route_tasks": {"question": ["opencode-go", "opencode-cc", "codex"]}}
+
+    def test_separate_go_and_cc_pools_rank_one_by_one(self):
+        self.put("opencode-go", 97)
+        self.put("opencode-cc", 54)
+        self.put("openai", 60)
+        choice, pools = self.route(pools=self.SPLIT, extra=self.SPLIT_TASKS)
+        self.assertEqual((choice, self.ranked), ("opencode-cc", ["opencode-cc", "codex"]))
+        self.assertEqual((pools["opencode-go"]["eligible"], pools["opencode-cc"]["headroom"]), (False, 46))
+
+    def test_peak_hours_stop_the_separate_pools_too(self):
+        for sub in ("opencode-go", "opencode-cc", "openai"):
+            self.put(sub, 10)
+        choice, pools = self.route(now=self.PEAK, pools=self.SPLIT, extra=self.SPLIT_TASKS)
+        self.assertEqual((choice, pools["opencode-go"]["reason"], pools["opencode-cc"]["reason"]),
+                         ("codex", "peak hours", "peak hours"))
+
     def test_go_only_member_list_is_not_eligible_at_go_97(self):
         self.put("opencode-go", 97)
         self.put("opencode-cc", 54)
@@ -2568,7 +2587,11 @@ class Route(Case):
 
     def test_real_config_loads_and_matches_live_v2_and_proxy(self):
         real = SCRIPT.parent / "usage-ledger.thresholds.json"
-        pool = json.loads(real.read_text())["route_pools"]["opencode"]
+        pools = json.loads(real.read_text())["route_pools"]
+        self.assertNotIn("opencode", pools)  # owner 27/12/26: Go and Command Code are separate
+        self.assertEqual([pools[p]["members"] for p in ("opencode-go", "opencode-cc")], [["opencode-go"], ["opencode-cc"]])
+        self.assertEqual(pools["opencode-go"]["model"], pools["opencode-cc"]["model"])
+        pool = {"model": pools["opencode-go"]["model"], "members": ["opencode-go", "opencode-cc"]}
         p = self.run_proc("route", "--config", real, "--now", self.NOW)
         self.assertIn(p.returncode, (0, 2), p.stderr)
         for task in ("plan", "implement"):
@@ -2576,7 +2599,7 @@ class Route(Case):
             self.assertIn(p.returncode, (0, 2), p.stderr)
         full = json.loads(real.read_text())
         self.assertEqual((full["route_tasks"]["implement"], full["min_elapsed_hours"]),
-                         (["antigravity", "claude", "opencode"], 12))
+                         (["antigravity", "claude", "opencode-go", "opencode-cc"], 12))
         v2 = Path.home() / ".local/share/opencode-v2/config/opencode/opencode.json"
         reg = Path.home() / "opencode-go-proxy-worktrees/live/src/registry.jsonc"
         if not (v2.is_file() and reg.is_file()):
@@ -2588,6 +2611,240 @@ class Route(Case):
         backends = json.loads(re.sub(r",(\s*[}\]])", r"\1", text))["models"][pool["model"]]["backends"]
         names = {"go": "opencode-go", "cc": "opencode-cc"}
         self.assertEqual({names[b] for b in backends}, set(pool["members"]))
+
+
+class Work(Case):
+    DAY = "2026-12-04T"
+    RESET = "2026-12-09T00:00:00.000Z"
+
+    def setUp(self):
+        super().setUp()
+        self.a, self.b = ((self.tmp / n).resolve() for n in ("a", "b"))
+        self.a.mkdir(), self.b.mkdir()
+        self.run_cli("report")  # creates the ledger
+        self.quota("claude", 10, "00:00")  # what came before the first sample is not known
+
+    def quota(self, sub, pct, at, window="7d", source="s", resets=RESET):
+        with contextlib.closing(sqlite3.connect(self.db)) as c:
+            c.execute("insert into quota values (?,?,?,?,?,?,null)",
+                      (source, sub, window, f"{self.DAY}{at}:00.000Z", pct, resets))
+            c.commit()
+
+    def use(self, folder, at, sub="claude", tokens=100, cost=None, **kw):
+        with contextlib.closing(sqlite3.connect(self.db)) as c:
+            c.execute("insert into usage (source,key,ts,subscription,project,input,output,cache_read,cost_usd)"
+                      " values ('t',hex(randomblob(8)),?,?,?,?,?,?,?)",
+                      (f"{self.DAY}{at}:00.000Z", sub, str(folder), tokens, kw.get("output", 0),
+                       kw.get("cache_read", 0), cost))
+            c.commit()
+
+    def start(self, name, *folders, at="01:00", size="small", project="p", expect=0):
+        args = [x for f in folders for x in ("--folder", f)]
+        return self.run_cli("work", "start", "--name", name, "--project", project, "--size", size,
+                            "--at", f"{self.DAY}{at}:00Z", *args, expect=expect)
+
+    def end(self, name, at="20:00", expect=0, **kw):
+        return self.run_cli("work", "end", "--name", name, "--at", f"{self.DAY}{at}:00Z",
+                            *(x for k, v in kw.items() for x in (f"--{k}", v)), expect=expect)
+
+    def doc(self, *args):
+        return json.loads(self.run_cli("work", "list", "--json", *args))
+
+    def used(self, name, sub="claude", window="7d"):
+        entry = next(w for w in self.doc()["work"] if w["name"] == name)["usage"].get(sub)
+        return entry and entry["windows"].get(window)
+
+    def test_increase_is_divided_by_tokens_between_folders(self):
+        self.start("one", self.a)
+        self.start("two", self.b)
+        self.use(self.a, "02:00", tokens=300)
+        self.use(self.b / "sub", "02:10", tokens=100)
+        self.quota("claude", 18, "03:00")
+        self.assertEqual((self.used("one"), self.used("two")), (6, 2))
+
+    def test_use_outside_the_time_or_folder_of_the_work_is_not_counted(self):
+        self.start("one", self.a, at="02:00")
+        self.end("one", at="03:00")
+        for folder, at in ((self.a, "01:30"), (self.a, "02:30"), (self.a, "03:00"), (f"{self.a}-other", "02:30")):
+            self.use(folder, at)
+        self.quota("claude", 18, "04:00")
+        self.assertEqual(self.used("one"), 2)
+
+    def test_most_exact_folder_owns_the_use(self):
+        self.start("outer", self.tmp.resolve())
+        self.start("inner", self.a)
+        self.use(self.a, "02:00")
+        self.quota("claude", 12, "03:00")
+        self.assertEqual((self.used("outer"), self.used("inner")), (None, 2))
+
+    def test_same_folder_at_the_same_time_is_divided_equally_and_marked(self):
+        self.start("one", self.a)
+        self.start("two", self.a)
+        self.use(self.a, "02:00")
+        self.quota("claude", 14, "03:00")
+        self.assertEqual((self.used("one"), self.used("two")), (2, 2))
+        self.assertIn("(shared folder)", self.run_cli("work", "list"))
+
+    def test_late_lower_samples_do_not_count_twice(self):
+        self.start("one", self.a)
+        self.use(self.a, "02:00")
+        for pct, at in ((14, "03:00"), (11, "03:10"), (14, "03:20"), (12, "03:30")):
+            self.quota("claude", pct, at)
+        self.assertEqual(self.used("one"), 4)
+
+    def test_a_new_quota_period_starts_from_zero(self):
+        self.start("one", self.a)
+        self.use(self.a, "02:00")
+        self.quota("claude", 14, "03:00")
+        self.use(self.a, "04:30")
+        self.quota("claude", 3, "05:00", resets="2026-12-11T04:00:00.000Z")
+        self.assertEqual(self.used("one"), 4 + 3)
+
+    def test_first_use_of_a_31_day_month_counts(self):
+        self.quota("opencode-go", 40, "00:10", window="month", resets="2026-12-04T01:30:00.000Z")
+        self.start("one", self.a)
+        self.use(self.a, "02:00", sub="opencode-go")
+        self.quota("opencode-go", 2, "02:30", window="month", resets="2027-01-04T01:30:00.000Z")
+        self.assertEqual(self.used("one", "opencode-go", "month"), 2)
+
+    def test_resets_that_differ_by_seconds_are_one_period(self):
+        self.start("one", self.a)
+        self.quota("openai", 50, "00:30")
+        self.use(self.a, "02:00", sub="openai")
+        self.quota("openai", 51, "03:00", resets="2026-12-09T00:00:02.000Z")
+        self.assertEqual(self.used("one", "openai"), 1)
+
+    def test_zero_cost_rows_are_divided_by_tokens(self):
+        self.start("one", self.a)
+        self.use(self.a, "02:00", cost=0.0)
+        self.quota("claude", 13, "03:00")
+        self.assertEqual(self.used("one"), 3)
+
+    def test_antigravity_increase_sampled_after_the_end_or_from_unused_counts(self):
+        self.quota("antigravity", 0, "01:50", resets=None)
+        self.start("one", self.a, at="02:01")
+        self.end("one", at="02:08")
+        self.start("later", self.b, at="02:30")
+        self.quota("antigravity", 4, "02:10")
+        self.assertEqual((self.used("one", "antigravity"), self.used("later", "antigravity")), (4, None))
+
+    def test_work_during_an_unused_time_after_a_reset_gets_no_antigravity(self):
+        self.quota("antigravity", 40, "00:10", resets="2026-12-04T01:00:00.000Z")
+        self.start("idle", self.a, at="02:00")
+        self.end("idle", at="03:00")
+        self.quota("antigravity", 0, "05:00", resets=None)
+        self.start("user", self.b, at="05:10")
+        self.quota("antigravity", 8, "06:00")
+        self.assertEqual((self.used("idle", "antigravity"), self.used("user", "antigravity")), (None, 8))
+
+    def test_linked_folder_matches_both_names(self):
+        link = self.tmp / "link"
+        link.symlink_to(self.a)
+        self.start("one", link)
+        self.use(link, "02:00")
+        self.use(self.a, "02:10")
+        self.use("/elsewhere", "02:20", tokens=200)
+        self.quota("claude", 14, "03:00")
+        self.assertEqual(self.used("one"), 2)
+
+    def test_go_and_command_code_are_separate_and_use_the_proxy_load(self):
+        self.start("one", self.a)
+        self.start("two", self.b)
+        for sub, pct in (("opencode-go", 6), ("opencode-cc", 2)):
+            self.quota(sub, 0, "00:30", window="month")
+            self.use(self.a, "02:00", sub=sub, tokens=1, cost=0.3)
+            self.use(self.b, "02:10", sub=sub, tokens=999, cost=0.1)
+            self.quota(sub, pct, "03:00", window="month")
+        self.assertAlmostEqual(self.used("one", "opencode-go", "month"), 4.5)
+        self.assertAlmostEqual(self.used("one", "opencode-cc", "month"), 1.5)
+
+    def test_antigravity_shows_an_upper_limit_and_deepseek_no_quota_data(self):
+        self.quota("antigravity", 0, "00:30")
+        self.start("one", self.a)
+        self.use(self.a, "02:00", sub="deepseek")
+        self.quota("antigravity", 5, "03:00")
+        text = self.run_cli("work", "list")
+        self.assertIn("antigravity at most 5.0% 7d; deepseek no quota data", text)
+
+    def test_small_use_shows_less_than_one_percent(self):
+        self.start("one", self.a)
+        self.use(self.a, "02:00")
+        self.assertIn("claude <1% 7d", self.run_cli("work", "list"))
+
+    def test_estimate_is_the_median_of_finished_work_of_the_same_size(self):
+        for i, (name, pct, result) in enumerate((("a1", 12, "done"), ("a2", 18, "done"), ("a3", 21, "done"),
+                                                 ("a4", 61, "dropped"))):
+            self.start(name, self.a, at=f"0{2 * i + 1}:00")
+            self.use(self.a, f"0{2 * i + 1}:30")
+            self.quota("claude", pct, f"0{2 * i + 1}:40")
+            self.end(name, at=f"0{2 * i + 2}:00", result=result)
+        self.assertIn("estimate from 3 finished: claude 3.0% 7d", self.start("next", self.b, at="10:00"))
+        self.start("big", self.b, at="10:00", size="large")
+        doc = self.doc()
+        work = {w["name"]: w for w in doc["work"]}
+        self.assertEqual((work["next"]["estimate"], work["big"]["estimate"]), ({"claude": {"7d": 3}}, {}))
+        self.assertEqual(doc["sizes"]["small"], {"finished": 3, "estimate": {"claude": {"7d": 3}}})
+
+    def test_list_filters_by_project_and_never_writes(self):
+        self.start("one", self.a, project="p1")
+        self.start("two", self.b, project="p2")
+        before = self.db.read_bytes()
+        self.assertEqual([w["name"] for w in self.doc("--project", "p2")["work"]], ["two"])
+        self.assertEqual(self.db.read_bytes(), before)
+        self.db.unlink()
+        self.assertEqual(self.doc()["work"], [])
+        self.assertFalse(self.db.exists())
+
+    def test_bad_input_is_refused_and_changes_nothing(self):
+        self.start("one", self.a)
+        before = self.rows("select * from work")
+        self.start("one", self.b, expect=3)
+        self.start("Private text", self.a, expect=3)
+        self.start("two", self.a, project="has space", expect=3)
+        self.run_cli("work", "start", "--name", "two", "--project", "p", "--size", "small",
+                     "--folder", self.tmp / "absent", expect=3)
+        self.run_cli("work", "start", "--name", "two", "--project", "p", "--size", "small",
+                     "--folder", self.a, "--at", "2999-01-01T00:00:00Z", expect=3)
+        self.end("absent", expect=3)
+        self.end("one", at="00:30", expect=3)
+        self.assertEqual(self.rows("select * from work"), before)
+        self.end("one")
+        self.end("one", expect=3)
+
+
+class OpenCodeFolders(Case):
+    def test_sync_reads_session_v2_and_fills_only_empty_folders(self):
+        oc = self.tmp / "oc.db"
+        with contextlib.closing(sqlite3.connect(oc)) as c:
+            for table in ("session", "session_v2"):
+                c.execute(f"create table {table} (id text primary key, directory text)")
+            c.execute("insert into session values ('old', '/work/old')")
+            c.execute("insert into session_v2 values ('new', '/work/new')")
+            c.commit()
+        self.run_cli("report")
+        with contextlib.closing(sqlite3.connect(self.db)) as c:
+            for key, source, session, project in (("1", "opencode", "old", None), ("2", "opencode", "new", None),
+                                                  ("3", "opencode-v2", "new", None), ("4", "opencode", "gone", None),
+                                                  ("5", "opencode", "new", "/kept"), ("6", "manual", "new", None)):
+                c.execute("insert into usage (source,key,ts,subscription,session,project)"
+                          " values (?,?,'2026-11-10T00:00:00.000Z','opencode-go',?,?)", (source, key, session, project))
+            c.commit()
+        proxy = self.tmp / "proxy.sqlite"
+        with contextlib.closing(sqlite3.connect(proxy)) as c:
+            c.execute("create table requests (id integer primary key, started_at text, session_key text, agent text,"
+                      " requested_model text, logical_model text, backend text, fresh_in int, cache_read int,"
+                      " cache_write int, output int)")
+            c.execute("insert into requests values (5,?,'gone','a','m',null,'go',1,1,1,1)", (iso(utcnow()),))
+            c.commit()
+        with contextlib.closing(sqlite3.connect(proxy)) as c:
+            c.execute("insert into requests values (6,?,'new','a','m',null,'go',1,1,1,1)", (iso(utcnow()),))
+            c.commit()
+        with contextlib.closing(sqlite3.connect(self.db)) as c:
+            c.execute("update usage set key='6' where key='5'")
+            c.commit()
+        self.sync("--proxy", proxy, "--opencode-db", oc, expect=3)  # this fixture has no session_message table
+        self.assertEqual({r["key"]: r["project"] for r in self.rows() if r["source"] != "manual"},
+                         {"1": "/work/old", "2": "/work/new", "3": "/work/new", "4": None, "5": None, "6": "/kept"})
 
 
 if __name__ == "__main__":

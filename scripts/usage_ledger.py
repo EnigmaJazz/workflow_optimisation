@@ -5,7 +5,8 @@ Stores usage counts only (never message content) in sqlite at $USAGE_LEDGER_DB
 (default ~/.local/state/usage-ledger/ledger.sqlite). Standard library only.
 
 Commands: sync, ingest-claude, ingest-codex, ingest-opencode, record, report, check,
-rollup. `rollup` derives per-day and period usage, quota and coverage from inclusive
+route, work, rollup. `work start|end|list` records pieces of work and gives each one its share
+of the quota percentage of each subscription; `work list` never writes the ledger. `rollup` derives per-day and period usage, quota and coverage from inclusive
 Europe/London calendar days (`--from`/`--to`); it never writes the ledger. Limits are
 stated, never enforced: cost-only subscriptions have no known budget, Antigravity and
 Jev ceilings are unknown, and historical Claude five-hour windows are legacy report
@@ -26,12 +27,14 @@ source.
 """
 
 import argparse
+import bisect
 import glob
 import json
 import math
 import os
 import re
 import sqlite3
+import statistics
 import subprocess
 import sys
 import uuid
@@ -75,6 +78,11 @@ QUOTA_SCHEMA = """CREATE TABLE IF NOT EXISTS quota (
   used_pct REAL NOT NULL CHECK (used_pct >= 0 AND used_pct <= 100),
   resets_at TEXT, cap_usd REAL CHECK (cap_usd IS NULL OR cap_usd >= 0),
   PRIMARY KEY (source, subscription, window, ts))"""
+WORK_SCHEMA = """CREATE TABLE IF NOT EXISTS work (
+  name TEXT PRIMARY KEY, project TEXT NOT NULL, folders TEXT NOT NULL,
+  size TEXT NOT NULL CHECK (size IN ('small','medium','large')),
+  started_at TEXT NOT NULL, ended_at TEXT, result TEXT CHECK (result IN ('done','dropped')),
+  estimate TEXT NOT NULL)"""
 
 
 class LedgerError(Exception):
@@ -149,7 +157,7 @@ def connect():
 
 
 def connect_read_only():
-    """For `route`: never create, migrate or write the ledger. A missing ledger or quota table reads as empty."""
+    """For `route` and `work list`: never create, migrate or write the ledger. A missing ledger or quota table reads as empty."""
     # realpath, not abspath: resolve "link/.." the way the kernel does, so the checked and opened file agree
     path = os.path.realpath(os.environ.get("USAGE_LEDGER_DB") or os.path.expanduser("~/.local/state/usage-ledger/ledger.sqlite"))
     if os.path.exists(path):
@@ -162,6 +170,7 @@ def connect_read_only():
         db.close()
     db = sqlite3.connect(":memory:")
     db.execute(QUOTA_SCHEMA)
+    db.execute(SCHEMA)
     return db
 
 
@@ -185,6 +194,7 @@ def migrate(db):
                 db.execute("UPDATE usage SET agent=COALESCE(agent, stage), stage=NULL WHERE source='opencode'")
             db.execute(CURSOR_SCHEMA)
             db.execute(QUOTA_SCHEMA)
+            db.execute(WORK_SCHEMA)
             db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
     except sqlite3.Error:
         db.rollback()
@@ -204,6 +214,8 @@ def put(db, **row):
         db.execute(f"INSERT INTO usage ({','.join(COLS)}) VALUES ({','.join(':' + c for c in COLS)})", v)
         return "inserted"
     old = dict(zip(COLS, old))
+    if v["project"] is None or (old["project"] and v["source"] in ("opencode", "opencode-v2")):  # keep a known folder
+        v["project"] = old["project"]
     try:
         stale = parse_ts(old["ts"]) > parse_ts(v["ts"])
     except (ValueError, TypeError):
@@ -321,12 +333,24 @@ def session_dirs(path):
 
 
 def session_dirs_conn(con):
-    try:
-        if not {"id", "directory"} <= {r[1] for r in con.execute("PRAGMA table_info(session)")}:
-            return {}
-        return {r[0]: r[1] for r in con.execute("SELECT id, directory FROM session")}
-    except sqlite3.Error:
-        return {}
+    """Session folders. OpenCode moved its session list to `session_v2`; `session` keeps only the older ones."""
+    dirs = {}
+    for table in ("session", "session_v2"):
+        try:
+            if {"id", "directory"} <= {r[1] for r in con.execute(f"PRAGMA table_info({table})")}:
+                dirs.update(con.execute(f"SELECT id, directory FROM {table} WHERE directory <> ''"))
+        except sqlite3.Error:
+            continue
+    return dirs
+
+
+def fill_projects(db, dirs):
+    """Add the folder to stored OpenCode rows that have none. A known folder never changes."""
+    missing = db.execute("SELECT DISTINCT session FROM usage WHERE project IS NULL"
+                         " AND source IN ('opencode', 'opencode-v2')").fetchall()
+    db.executemany("UPDATE usage SET project=? WHERE session=? AND project IS NULL"
+                   " AND source IN ('opencode', 'opencode-v2')",
+                   [(dirs[session], session) for session, in missing if session in dirs])
 
 
 def jsonl_files(root):
@@ -589,6 +613,7 @@ def proxy_sync(db, a, floor_ms, floor_day):
     prior = int(mark.get("watermark") or 0)
     lower = floor_ms if a.since else (max(floor_ms, prior - OVERLAP_MS) if prior else floor_ms)
     counts, last, seen, rejected, watermark = proxy_events(db, path, lower, True, a.opencode_db)
+    fill_projects(db, session_dirs(a.opencode_db))
     write_cursor(db, "opencode", path, {"schema_version": SCHEMA_VERSION,
                                         "watermark": watermark, "since_floor": floor_day,
                                         "pending_ids": []})
@@ -926,6 +951,7 @@ def v2_sync(db, a, floor_ms, floor_day):
             con.close()
     except sqlite3.Error:
         raise BadSource()
+    fill_projects(db, dirs)
     counts = {"inserted": 0, "updated": 0, "unchanged": 0}
     seen = len(rows) + bad
     rejected = bad
@@ -1216,7 +1242,8 @@ def check(db, a):
 
 # --------------------------------------------------------------------------- route
 
-ROUTE_POOLS = ("opencode", "codex", "claude", "antigravity", "antigravity-claude")  # the pools a route config may name
+OPENCODE_POOLS = ("opencode", "opencode-go", "opencode-cc")  # joined, or one for each subscription
+ROUTE_POOLS = (*OPENCODE_POOLS, "codex", "claude", "antigravity", "antigravity-claude")  # the pools a route config may name
 ROUTE_TASKS = {"question": ("opencode", "codex", "claude"),
                "plan": ("antigravity", "codex", "antigravity-claude", "claude"),
                "implement": ("antigravity", "claude", "opencode"), "advise": ("antigravity-claude", "claude")}
@@ -1329,7 +1356,7 @@ def route_pool(db, cfg, pool, spec, now):
     `rest` = the others. Mixed members take the worst member: any unknown pace is unknown, any over pace is over."""
     row = {"eligible": False, "headroom": None, "reason": None, "expiring": False, "surplus": None,
            "hours_left": None, "projected": None, "over_pace": None, "pace_class": None}
-    if pool == "opencode" and in_peak(cfg, now):
+    if pool in OPENCODE_POOLS and in_peak(cfg, now):
         return {**row, "reason": "peak hours"}
     members = {m: subscription_state(db, cfg, m, now) for m in spec["members"]}
     ok = {m: v for m, v in members.items() if v and v[1] < 2}
@@ -1399,6 +1426,206 @@ def route(db, a):
         print(f"ranked {','.join(ranked) or 'none'}")
         print(f"choice {choice or 'none'}")
     return 0 if choice else 2
+
+
+# --------------------------------------------------------------------------- work
+
+WORK_NAME = r"[a-z0-9][a-z0-9-]{0,63}"
+WORK_WINDOWS = ("7d", "month")  # a 5h percentage has no meaning for work that takes days
+RESET_JITTER = timedelta(minutes=5)  # one period can report resets that differ by seconds
+UNDIVIDED = ("antigravity", "antigravity-3p")  # quota only, no token rows: the increase is an upper limit
+
+
+def work_rows(db):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='work'").fetchone():
+        return []
+    cols = ("name", "project", "folders", "size", "started_at", "ended_at", "result", "estimate")
+    rows = [dict(zip(cols, r)) for r in db.execute(f"SELECT {','.join(cols)} FROM work ORDER BY started_at, name")]
+    return [dict(r, folders=json.loads(r["folders"]), estimate=json.loads(r["estimate"])) for r in rows]
+
+
+def token_weight(r):
+    """Relative load of one row, at the usual price ratios. It only divides a percentage; it is never a result."""
+    return r["input"] + 5 * r["output"] + 0.1 * r["cache_read"] + 1.25 * r["cache_write"]
+
+
+def quota_periods(samples):
+    """[(reset, samples)] in time order. Resets that differ by a few minutes are one period."""
+    known = [dict(s, when=parse_ts(s["ts"]), reset=parse_ts(s["resets_at"]))
+             for s in merge_estimated_resets(samples) if s["resets_at"] is not None]
+    periods, previous = [], None
+    for s in sorted(known, key=lambda s: s["reset"]):
+        if previous is None or s["reset"] - previous > RESET_JITTER:
+            periods.append((s["reset"], []))
+        periods[-1][1].append(s)
+        previous = s["reset"]
+    return [(reset, sorted(group, key=lambda s: s["when"])) for reset, group in periods]
+
+
+def quota_rises(samples):
+    """(since, polled, until, points) for each new highest percentage in each quota period.
+
+    `since` is the previous highest value, or the start of the period; `polled` is the previous sample.
+    Late, lower samples do not count. What came before the first sample of the ledger is not known."""
+    rises, last_reset = [], None
+    # an unused subscription can report 0% without a reset time
+    unused = [parse_ts(s["ts"]) for s in samples if s["resets_at"] is None and s["used_pct"] == 0]
+    seen = list(unused)
+    for reset, group in quota_periods(samples):
+        first = group[0]["when"]
+        before = max((t for t in seen if t < first), default=None)
+        if before is None:
+            since, highest = first, group[0]["used_pct"]
+        else:  # a period starts at the reset of the period before it, or earlier if the provider gives a new one
+            starts = [t for t in unused if t < first] + ([last_reset] if last_reset and last_reset < first else [])
+            since, highest = max(starts, default=before), 0.0
+        polled = since
+        for s in group:
+            if s["used_pct"] > highest:
+                rises.append((since, polled, s["when"], s["used_pct"] - highest))
+                since, highest = s["when"], s["used_pct"]
+            polled = s["when"]
+        seen += [s["when"] for s in group]
+        last_reset = reset
+    return rises
+
+
+def work_owners(works, when, folder):
+    """The open work with the most exact folder. Two with the same folder at the same time are both owners."""
+    best, owners = 0, []
+    for w in works:
+        if not w["from"] <= when < w["to"]:
+            continue
+        size = max((len(f) for f in w["folders"] if folder == f or folder.startswith(f.rstrip("/") + "/")), default=0)
+        if size and size >= best:
+            owners = [w["name"]] + (owners if size == best else [])
+            best = size
+    return owners
+
+
+def work_usage(db, works, now):
+    """{name: {subscription: {"windows": {window: points}, "shared": bool}}}"""
+    works = [dict(w, **{"from": parse_ts(w["started_at"]), "to": parse_ts(w["ended_at"]) if w["ended_at"] else now})
+             for w in works]
+    out = {w["name"]: {} for w in works}
+    if not works:
+        return out
+    usage, quota = {}, {}
+    for r in db.execute(f"SELECT {','.join(COLS)} FROM usage"):
+        r = dict(zip(COLS, r))
+        r["when"] = parse_ts(r["ts"])
+        r["owners"] = work_owners(works, r["when"], r["project"]) if r["project"] else []
+        usage.setdefault(r["subscription"], []).append(r)
+        for name in r["owners"]:
+            entry = out[name].setdefault(r["subscription"], {"windows": {}, "shared": False})
+            entry["shared"] |= len(r["owners"]) > 1
+    for r in db.execute(f"SELECT {','.join(QUOTA_COLS)} FROM quota"):
+        r = dict(zip(QUOTA_COLS, r))
+        if r["window"] in WORK_WINDOWS:
+            quota.setdefault((r["subscription"], r["window"]), []).append(r)
+    for (sub, window), samples in quota.items():
+        for entries in out.values():
+            if sub in entries:
+                entries[sub]["windows"][window] = 0.0
+        rows = sorted(usage.get(sub, []), key=lambda r: r["when"])
+        times = [r["when"] for r in rows]
+        for since, polled, until, points in quota_rises(samples):
+            if sub in UNDIVIDED:
+                for w in works:
+                    if w["from"] < until and polled < w["to"]:
+                        entry = out[w["name"]].setdefault(sub, {"windows": {}, "shared": False})
+                        entry["windows"][window] = entry["windows"].get(window, 0.0) + points
+                continue
+            inside = rows[bisect.bisect_right(times, since):bisect.bisect_right(times, until)]
+            # the proxy knows the exact load of its rows; one interval never mixes the two measures
+            exact = all(r["cost_usd"] is not None for r in inside) and any(r["cost_usd"] for r in inside)
+            loads = [r["cost_usd"] if exact else token_weight(r) for r in inside]
+            total = sum(loads)
+            for r, load in zip(inside, loads):
+                for name in r["owners"] if total else ():
+                    out[name][sub]["windows"][window] += points * load / total / len(r["owners"])
+    return out
+
+
+def work_estimates(works, usage):
+    """{size: {"finished": n, "estimate": {subscription: {window: median points}}}} from work with result `done`."""
+    out = {}
+    for size in ("small", "medium", "large"):
+        done = [usage[w["name"]] for w in works if w["size"] == size and w["result"] == "done"]
+        keys = {(sub, window) for u in done for sub, e in u.items() for window in e["windows"]}
+        estimate = {}
+        for sub, window in sorted(keys):
+            values = [u.get(sub, {"windows": {}})["windows"].get(window, 0.0) for u in done]
+            estimate.setdefault(sub, {})[window] = round(statistics.median(values), 2)
+        out[size] = {"finished": len(done), "estimate": estimate}
+    return out
+
+
+def work_time(a):
+    if not a.at:
+        return datetime.now(timezone.utc)
+    try:
+        when = parse_ts(a.at)
+    except (ValueError, OverflowError):
+        die("bad --at (expected an ISO time)")
+    if when > datetime.now(timezone.utc):
+        die("--at must not be in the future")
+    return when
+
+
+def work_start(db, a):
+    if not re.fullmatch(WORK_NAME, a.name) or not re.fullmatch(WORK_NAME, a.project):
+        die("--name and --project allow only lower-case letters, digits and hyphens")
+    when, folders = work_time(a), sorted({  # agents record a linked folder by either name
+        path(os.path.expanduser(f)) for f in a.folder for path in (os.path.abspath, os.path.realpath)})
+    absent = [f for f in folders if not os.path.isdir(f)]
+    if absent and not a.at:  # the worktree of past work can be gone
+        die(f"folder not found: {absent[0]}")
+    works = work_rows(db)
+    if any(w["name"] == a.name for w in works):
+        die(f"work {a.name} exists")
+    size = work_estimates(works, work_usage(db, works, when))[a.size]
+    db.execute("INSERT INTO work (name, project, folders, size, started_at, estimate) VALUES (?,?,?,?,?,?)",
+               (a.name, a.project, json.dumps(folders), a.size, iso_utc(when), json.dumps(size["estimate"])))
+    print(f"started {a.name} ({a.size}); estimate from {size['finished']} finished: {work_text(size['estimate'])}")
+
+
+def work_end(db, a):
+    row = next((w for w in work_rows(db) if w["name"] == a.name), None)
+    if row is None or row["ended_at"]:
+        die(f"no open work {a.name}")
+    when = work_time(a)
+    if when <= parse_ts(row["started_at"]):
+        die("the end must be after the start")
+    db.execute("UPDATE work SET ended_at=?, result=? WHERE name=?", (iso_utc(when), a.result, a.name))
+    print(f"ended {a.name} ({a.result})")
+
+
+def work_text(subs, entries=None):
+    parts = []
+    for sub, windows in sorted(subs.items()):
+        entry = (entries or {}).get(sub, {})
+        points = [f"{'at most ' if sub in UNDIVIDED else ''}{'<1' if v < 1 else format(v, '.1f')}% {window}"
+                  for window, v in sorted(windows.items())]
+        parts.append(f"{sub} {', '.join(points) or 'no quota data'}{' (shared folder)' if entry.get('shared') else ''}")
+    return "; ".join(parts) or "none"
+
+
+def work_list(db, a):
+    works = work_rows(db)
+    usage = work_usage(db, works, datetime.now(timezone.utc))
+    sizes = work_estimates(works, usage)
+    if a.project:
+        works = [w for w in works if w["project"] == a.project]
+    if a.json_out:
+        print(json.dumps({"work": [dict(w, usage=usage[w["name"]]) for w in works], "sizes": sizes}))
+        return
+    for w in works:
+        used = {sub: e["windows"] for sub, e in usage[w["name"]].items()}
+        print(f"{w['name']}\t{w['project']}\t{w['size']}\t{w['result'] or 'open'}\t"
+              f"used: {work_text(used, usage[w['name']])}\testimate: {work_text(w['estimate'])}")
+    for size, e in sizes.items():
+        print(f"size {size}\t{e['finished']} finished\testimate: {work_text(e['estimate'])}")
 
 
 # --------------------------------------------------------------------------- rollup
@@ -1707,6 +1934,26 @@ def main(argv=None):
     s.add_argument("--config", required=True)
     s.add_argument("--task", default="question", help="question (default), plan or implement")
     s.add_argument("--json", action="store_true", dest="json_out")
+    work = sub.add_parser("work", help="record pieces of work and show their quota percentage"
+                          ).add_subparsers(dest="work_cmd", required=True)
+    s = work.add_parser("start", help="record the start of a piece of work")
+    s.set_defaults(fn=work_start)
+    s.add_argument("--name", required=True, help="unique name, for example the change id")
+    s.add_argument("--project", required=True, help="project page name, for example weight-loss-tracker")
+    s.add_argument("--folder", required=True, action="append",
+                   help="folder where the agents work; repeat it for more than one")
+    s.add_argument("--size", required=True, choices=("small", "medium", "large"))
+    s.add_argument("--at", default=None, help="ISO time of a past start (default now)")
+    s = work.add_parser("end", help="record the end of a piece of work")
+    s.set_defaults(fn=work_end)
+    s.add_argument("--name", required=True)
+    s.add_argument("--result", choices=("done", "dropped"), default="done",
+                   help="dropped work does not change the estimates")
+    s.add_argument("--at", default=None, help="ISO time of a past end (default now)")
+    s = work.add_parser("list", help="show the work, its percentages and the estimate for each size (read only)")
+    s.set_defaults(fn=work_list)
+    s.add_argument("--project", default=None)
+    s.add_argument("--json", action="store_true", dest="json_out")
     s = sub.add_parser("rollup", help="derive usage, quota and coverage for inclusive local days")
     s.set_defaults(fn=rollup)
     s.add_argument("--from", dest="date_from", required=True, help="first local day YYYY-MM-DD")
@@ -1723,7 +1970,7 @@ def main(argv=None):
             print("usage_ledger: rollup dates are outside the supported range", file=sys.stderr)
             sys.exit(2)
     try:
-        db = connect_read_only() if a.cmd == "route" else connect()
+        db = connect_read_only() if a.cmd == "route" or a.fn is work_list else connect()
     except LedgerError:
         die("incompatible ledger database")
     try:
