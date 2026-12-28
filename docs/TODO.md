@@ -35,7 +35,7 @@ unverified" means the evidence is ambiguous; the line says what would confirm it
 3. **Q197** final Sonnet and Opus split: approved; apply on 03/01/27 at 12:00, or earlier if the usage check warns.
 - **First live use:** DONE 23/12/26 for Q195, Q108 and Q102 R1 (chain `c97650265f54f`). The Q185 report check is also done.
 - **Other repository or upstream:** Q118 (sandbox), Q194 (gentle-ai).
-- **Parked:** Q112, Q119. Q101 (one-week usage ledger and a role umbrella) closes with Q119.
+- **Parked:** Q119. Q112 first version is live and collects records. Q101 (one-week usage ledger and a role umbrella) closes with Q119.
 
 Every source change needs the deploy step: `derive --apply`, then restart (`docs/upgrades/opencode-v2-operations.md`).
 
@@ -319,7 +319,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
 
 ### Q112. Cost learning, estimation and cross-project prioritisation (owner, 2026-11-07)
 
-- **Status:** READY TO MERGE (27/12/26). First version on workflow branch `feat/q112-work-units` at `0ba212e8`; Gemini review and recheck done, all findings corrected or accepted; role text at tracker `029cbeaf`.
+- **Status:** FIRST VERSION LIVE (28/12/26), workflow main `ef12f2a4`; collecting work records. First version on workflow branch `feat/q112-work-units` at `0ba212e8`; Gemini review and recheck done, all findings corrected or accepted; role text at tracker `029cbeaf`.
 - **Owner 27/12/26:** resumed, small first version approved. Percentage of quota is the only measure; cost in dollars is not used.
   OpenCode Go and Command Code are separate. Priority is the Todoist priority (P1 high, P2 normal, P3 low, P4 not set) and changes often.
   Projects come from `~/second-brain/1_projects/`. Deadlines come after five finished examples of a size. Automatic allocation is not built.
@@ -332,7 +332,7 @@ Status: DONE 23/12/26, deployed by the owner (sandbox `6ef7f1b8`). The owner acc
   - **Priority across projects.** Each queued unit carries a priority, a deadline if any, and a cost estimate. Tier 2 allocates against the limits that actually bind: remaining usage budget per subscription for the period, wall-clock time, and the worker cap (4 concurrent workers, to be confirmed against Orca and the subscriptions). Under tight limits it runs the highest-priority work that fits and says what was deferred and why.
   - **Plan for a period.** Given a window (a day, a week), produce the allocation: what fits, what is deferred, what the estimate error range is. The owner reviews it in the daily session.
   - **Open:** confirm the worker cap; decide where the ledger and estimates live (spec D25 says `workflow_optimisation`); decide the priority scale with the owner.
-- **Native review (28/12/26):** granted by the owner; state approved, no blocker, acknowledgement open. Full suite OK (1778 tests). Known limit R3-early-reset-start, accepted: if a provider starts a new period early, an old 0% sample can move part of the increase to earlier work. Fix it only if it occurs in real data. R3-existing-ledger-work-table is not a fault: `migrate` adds the table to a copy of the live ledger.
+- **Native review (28/12/26):** granted by the owner; state approved, no blocker, acknowledged. Full suite OK (1778 tests). Known limit R3-early-reset-start, accepted: if a provider starts a new period early, an old 0% sample can move part of the increase to earlier work. Fix it only if it occurs in real data. R3-existing-ledger-work-table is not a fault: `migrate` adds the table to a copy of the live ledger.
 
 ### Q185. ASD-STE100 and quiet reporting across all tiers (owner, 29/11/26)
 
